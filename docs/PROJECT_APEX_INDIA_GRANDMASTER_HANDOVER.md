@@ -155,3 +155,33 @@ Both remaining institutional data prerequisites have now been completed (`resear
   | **`BANKBEES`** | **`09:25`** | 144 | **+21.5** | **59.0%** | **+5.46%** | **1.32** | **`1.83 / 0.75`** |
   | **`BANKBEES`** | **`09:30`** | 144 | **+21.6** | **60.4%** | **+5.48%** | **1.24** | **`1.77 / 0.64`** |
 - **Audit Conclusion:** Ignoring the noisy `09:15:00` opening ETF print, **actual executable `BANKBEES` (`15:20 → 09:20/09:25/09:30 IST`) holds `+19.4` to `+21.6 bps` NET (`1.19–1.32` Sharpe across BOTH halves)** and `NIFTYBEES` holds `+6.9` to `+7.9 bps` (`0.58–0.63` Sh). Pod 3 remains **FROZEN for prospective shadow collection** (zero further parameter tuning).
+
+
+---
+
+## 8. Rounds 13 & 14 — Exhaustive Orthogonal India-Exclusive Data Audits
+
+To verify no genuinely orthogonal Indian alpha was left unexplored, we audited **3 additional 100% free official NSE datasets** (strictly pre-registered, `NEXT_OPEN` + `₹15.93` DP charges, 100% survivorship-free, zero parameter tuning of Frozen Core):
+
+| Round | Official NSE Dataset | Scope | Outcome |
+| :---: | :--- | :--- | :--- |
+| **R13A** | `fao_participant_oi` (`10,832` rows, `2016–2026`) | FII Net Index Futures Regime & FII `<25%` Capitulation | **REJECTED:** `ORTH1` `-10.05%` (`0.11` Sh); `ORTH2` `8.23%` (`0.80` Sh, `80/20` blend `P=83.2% < 90%`). |
+| **R13B** | `sec_bhavdata_full` Physical Delivery % (`541,800` rows, `2,150` stocks, `2020–2026`) | Pure Delivery Accumulation & Pod 1 `DELIV_PER >= 35%` filter | **REJECTED:** `ORTH3` `15.94%` (`0.99` Sh, `P=7.0%`); `ORTH4` `22.55%` (`1.37` Sh vs Frozen Pod 1 `25.76%`/`1.39` Sh, `P=44.0%`). |
+| **R14** | `corporates-pit` SEBI Insider Trading (`137,855` filings, `3,555` Promoter Market Purchases `>= ₹1 Cr`, `2020–2026`) | Broad Bhavcopy Top-500 match (`28.2%` missing-day rate) | Printed `35.9%` (`2.21` Sh) — **FLAGGED by our own audit** for Top-500 turnover selection bias (`28.2%` missing rate). |
+| **R14B** | `corporates-pit` Restricted to **Liquid Top-200 (`0.84%` miss)** & **Top-150 (`0.00%` miss)** + `-50 bps/miss` penalty | Airtight liquid execution (`679` / `581` triggers, `NEXT_OPEN` + DP) | **REAL DIVERSIFIER (`1.21–1.25` Sh, `-12.0%` MDD, `0.50` corr, `+10.1%` in 2026)**; `65/35` blend lifts Core Sh `1.64 → 1.71` & cuts MDD `-15.38% → -11.73%`, but `P(Beat Core)=63.9% < 90%` → **KEPT AS OPTIONAL DIVERSIFIER ONLY.** |
+
+---
+
+## 9. Final Verified Numbers (100% Survivorship-Free + Actual Executable ETF 5m + Real Zerodha Free-Cash MTF)
+
+Total official Indian exchange data audited across **14 Rounds**: **`2,911,000+` rows** (`1,479,000` NSE EQ Bhavcopy + `541,800` NSE Delivery % + `323,082` Kite 5m Executable ETFs + `215,345` Kite 5m Indices + `200,936` NSE F&O Options + `137,855` SEBI PIT Filings + `10,832` NSE Participant OI).
+
+| Portfolio (`₹3,00,000` Starting Capital, Pre-Tax, `NEXT_OPEN` + `₹15.93` DP) | **CAGR** | Vol | **Sharpe** | **Max DD** | **Calmar** | **`₹3L →`** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Nifty 50 (2016–2026, 10.5y)` | 11.48% | 16.12% | 0.76 | -38.44% | 0.30 | ₹9.65L |
+| **`Core P1+P2 (2016–2026, 10.5y, 0× Lev)`** *(100% Survivorship-Free)* | **18.72%** | **14.15%** | **1.28** | **-24.98%** | **0.75** | **₹18.99L** *(6.33×)* |
+| `Nifty 50 (2021–2026, 6y)` | 10.87% | 14.16% | 0.80 | -17.23% | 0.63 | ₹5.48L |
+| `Core P1+P2 (2021–2026, 6y, 0× Lev)` *(100% Survivorship-Free)* | 25.99% | 14.72% | 1.64 | -15.38% | 1.69 | ₹11.59L *(3.86×)* |
+| **`Unified P1+P2+P3 Real ETF & Cash MTF (2021–2026, 6y)`** *(P3 Frozen Prospective)* | **28.48%** | **15.10%** | **1.74** | **-14.16%** | **2.01** | **₹12.99L** *(4.33×)* |
+
+**Research Status:** **FORMALLY CLOSED** after 14 institutional rounds. Ready for prospective shadow tracking (upgrading `src/apex_india_3l_shadow.py` to pull live official NSE daily Bhavcopy instead of Yahoo cache as the next operational deployment step).
