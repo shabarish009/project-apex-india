@@ -1,0 +1,7 @@
+overnight_strategy,trades_per_yr,mean_net_bps,win_rate%,cagr%_1x,sharpe,sh_21_23,sh_24_26
+ON_1A_WASHOUT_LT_-0.50% (Net 5bps),49.4,-9.2,48.1,-4.59,-0.87,-1.02,-0.71
+ON_1B_WASHOUT_LT_-0.75% (Net 5bps),29.9,-10.8,47.4,-3.27,-0.73,-0.96,-0.47
+ON_1C_WASHOUT_LT_-1.00% (Net 5bps),18.9,3.3,52.8,0.56,0.19,-0.26,1.07
+ON_2_SIP_WINDOW_ONLY (Net 5bps),88.0,1.5,53.4,1.18,0.22,1.07,-0.56
+ON_3_BULL_AND_DIP_-0.50% (Net 5bps),31.6,-4.3,47.0,-1.39,-0.41,-0.93,0.4
+ON_4_RIP_FADE_GT_+0.75% (Short ON),25.3,-25.9,31.7,-6.42,-1.9,-1.94,-1.85
