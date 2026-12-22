@@ -98,3 +98,30 @@ We explicitly invite adversarial scrutiny on these **5 real-world risks**:
 3. **ETF Liquidity & `15:20` / `09:15` Spreads (`NIFTYBEES` / `BANKBEES`):** Real ETF fills can deviate from index spot by `3–8 bps` during volatile closes/opens. We stress-tested up to **`19 bps` RT (`3×` slip)** where Pod 3 remained positive (`0.53` Sh), and recommend **limit orders at `15:20–15:25 IST` and `09:18–09:22 IST`** (never market orders at `09:15:00`).
 4. **Indian Equity Taxation (STCG 20%):** Monthly rebalancing in Pod 1 and 1-night holding in Pod 3 realize Short-Term Capital Gains (**20% STCG + cess** in India post-Budget 2024). Post-tax CAGR on a `30%–35%` pre-tax unified return is still **`~24%–28%` net post-tax** — far above Nifty 50's post-tax return (~8.5%).
 5. **MTF Pledge / Collateral Mechanics at Zerodha:** To run `1.5×` Pod 3 (`₹4.5L` max when both `NIFTY` & `BANKNIFTY` trigger simultaneously on `₹3L` account), the operator needs **20–25% margin** (`~₹1.0L`), which is covered by Pod 2's `LIQUIDBEES` (`₹90k`, 90% cash-equivalent collateral) + pledged Pod 1 equity (`₹2.1L`, 85% non-cash collateral). On rare days when Pod 2 is in `JUNIORBEES` (`[T-2, T+5]`) AND both Pod 3 legs trigger, cap Pod 3 to `1.0×` (`₹3L`) to guarantee zero margin shortfall.
+
+
+---
+
+## 6. Post-Audit Remediation Gate (Independent Audit Findings Addressed)
+
+Following an independent adversarial audit of commit `9c77527`, the following binding status and code remediations have been applied (`research/run_india_auditor_remediation_gate.py`, `src/apex_india_3l_shadow.py` v2.1, `tests/test_apex_india_3l_shadow.py` — **6/6 pytest PASS**):
+
+### Binding Deployment Status (Honest Institutional Sign-Off)
+- **Pod 1 (`Ex-Top30` Sortino-`VR(5)` + 52W-High):** **HOLD** — `NEXT_OPEN` execution, fixed `₹15.93` DP charges, and `0.00e+00` causality are now verified, **but full 2015–2026 official NSE Equity Bhavcopy security-master reconstruction is still required** to remove curated-universe survivorship bias.
+- **Pod 2 (`P4_SIP_CALENDAR`):** **PROVISIONAL PASS** — low-dimensional, early-stage hypothesis.
+- **Pod 3 (`IND_ON_RIP`):** **RESEARCH-ONLY / PROSPECTIVE FREEZE** — discovered by reversing Round 10's losing short (`-1.90` Sh); zero further parameter tuning permitted. Requires actual executable `NIFTYBEES`/`BANKBEES` 5m bars (not index spot) and 12–24 months of prospective evidence.
+- **Unified 3-Pod:** **NO-GO for live capital** until the remaining two data prerequisites (full NSE Bhavcopy Pod 1 backfill + real `NIFTYBEES`/`BANKBEES` 5m audit) are completed.
+
+### Verified Remediation Gate Numbers (`results/india_auditor_remediation_gate.csv`)
+| Remediation Test | CAGR | Vol | Sharpe | Max DD | Calmar |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `0_NIFTY50 (11.5y)` | 9.70% | 15.68% | 0.67 | -38.44% | 0.25 |
+| `1_POD1_NEXT_OPEN_DP (100%, 11.5y)` *(exact Open[t] + ₹15.93 DP)* | 29.27% | 16.83% | 1.61 | -22.43% | 1.30 |
+| `2_CORE_70P1_30P2_NEXT_OPEN (11.5y)` | 25.50% | 12.89% | 1.83 | -14.16% | 1.80 |
+| `3_CORE_70P1_30P2_NEXT_OPEN (6y 21-26)` | 32.95% | 13.38% | 2.20 | -14.16% | 2.33 |
+| `4_UNIFIED_REAL_ZERODHA_CASH_MTF (6y 21-26)` *(Free-Cash MTF Only)* | 35.84% | 13.83% | 2.29 | -13.76% | 2.60 |
+
+- **Causality Perturbation Test:** `max_abs_diff = 0.00e+00` (**PASS**).
+- **Real Zerodha Free-Cash MTF State Machine (`2021–2026`):** `126` executed days, **`79` days rejected** (`Pod 2` in `JUNIORBEES` → `₹0` free cash), **`48` days scaled down** to `₹81,000` usable free cash (`20.0%` `NIFTYBEES` / `26.5%` `BANKBEES` cash margin + 10% RMS buffer).
+- **Hardened Shadow Engine (`src/apex_india_3l_shadow.py` v2.1):** Enforces real Zerodha free-cash MTF rejection/scaling, hard `<= 2.50×` combined overnight leverage cap, stale-data fail-closed guard (`>5d`), NaN/non-positive price guard, and 6/6 automated pytest tests.
+- **Tax Claim Removed:** All reported CSV figures are strictly **pre-tax**; exact path-dependent Section 111A (20% STCG) tax-drag simulation is deferred to post-Bhavcopy reconstruction.

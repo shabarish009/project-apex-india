@@ -1,19 +1,18 @@
 """
-Project APEX-India — Locked Grandmaster Champion Shadow Engine & SHA-256 Evidence Ledger.
+Project APEX-India — Hardened Prospective Shadow Engine & SHA-256 Evidence Ledger (Post-Audit v2.1).
 
-Locked Champion (Round 12 Operational Matrix, ZERO Signal Tuning):
-  Top8 | P1(70% @ 1.00x) + P2(30%) + P3(1.5x) on ₹3,00,000 INR
-    - Pod 1 (70%, 0x MTF): Ex-Top30 (Dynamic Turnover Ranks #31-#125, Price >= ₹50, Vol <= 80%),
-      Asymmetric Downside Semi-Variance Sortino-VR(5) x (Price / 52W_High)^2, Top-8 stocks,
-      Inverse-Downside-Vol weighted, Monthly stock refresh + WEEKLY Dual Crash Shield
-      (Nifty > 200 DMA AND Ex-Top30 Breadth >= 45%, rotating into GOLDBEES / LIQUIDBEES).
-    - Pod 2 (30%, 0x MTF): P4_SIP_CALENDAR ([T-2, T+5] JUNIORBEES, else LIQUIDBEES).
-    - Pod 3 (1.5x 1-Night MTF Overlay): IND_ON_RIP (NIFTY 09:20->15:20 > +0.75% -> NIFTYBEES;
-      BANKNIFTY 09:20->15:20 > +1.00% -> BANKBEES; enter 15:20 IST, exit 09:15-09:20 IST next day).
+Audit Status (Independent Adversarial Review):
+  - Pod 1 (70%): HOLD pending full 2015-2026 official NSE Bhavcopy security-master reconstruction.
+                 NEXT_OPEN execution + ₹15.93 DP charges + 0.00e+00 causality verified.
+  - Pod 2 (30%): PROVISIONAL PASS (P4_SIP_CALENDAR [T-2, T+5] JUNIORBEES / Free Cash).
+  - Pod 3 (Overlay): RESEARCH-ONLY / PROSPECTIVE FREEZE (in-sample reversal discovery; zero further tuning;
+                     enforces real Zerodha FREE-CASH MTF margins: 20.0% NIFTYBEES, 26.5% BANKBEES).
 
 Governance:
 - STRICT PROSPECTIVE SHADOW / PAPER ONLY — ZERO LIVE ORDER PLACEMENT.
 - ZERO hardcoded broker credentials or PII.
+- Hard fail-closed guards: stale data (>5d), NaN/non-positive prices, real Zerodha free-cash MTF check,
+  and enforced <= 2.50x combined overnight leverage ceiling.
 """
 from __future__ import annotations
 
@@ -21,6 +20,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -30,9 +30,12 @@ import pandas as pd
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_LEDGER_PATH = REPO / "results" / "apex_india_3l_prospective_ledger.jsonl"
 
-STRATEGY_ID = "APEX_INDIA_3L_GRANDMASTER_TOP8_70P1_30P2_150P3"
+STRATEGY_ID = "APEX_INDIA_3L_GRANDMASTER_TOP8_70P1_30P2_150P3_AUDITED"
 MODE = "PROSPECTIVE_SHADOW_ONLY_ZERO_LIVE_ORDERS"
 DEFAULT_CAPITAL_INR = 300_000.0
+MTF_MARGIN_NIFTYBEES = 0.20
+MTF_MARGIN_BANKBEES = 0.265
+MTF_RMS_CASH_BUFFER = 0.10  # Keep 10% of free cash untouched as RMS buffer
 
 FROZEN_PARAMS = {
     "strategy_id": STRATEGY_ID,
@@ -48,14 +51,21 @@ FROZEN_PARAMS = {
     "pod1_shield_cadence": "WEEKLY_DUAL_NIFTY200_AND_BREADTH45",
     "pod2_weight": 0.30,
     "pod2_sip_window": "T-2_to_T+5",
+    "pod3_status": "RESEARCH_ONLY_PROSPECTIVE_FREEZE",
     "pod3_overlay_notional_x": 1.50,
     "pod3_nifty_trigger": 0.0075,
     "pod3_banknifty_trigger": 0.0100,
+    "pod3_mtf_margin_niftybees": MTF_MARGIN_NIFTYBEES,
+    "pod3_mtf_margin_bankbees": MTF_MARGIN_BANKBEES,
     "pod3_entry_ist": "15:20",
     "pod3_exit_ist": "09:20",
     "max_combined_overnight_lev": 2.50,
     "sizing_mode": "TRUNC",
 }
+
+
+class IndiaShadowDataError(RuntimeError):
+    """Fail-closed exception raised on stale, NaN, or non-positive market data."""
 
 
 def canonical_json(obj: Any) -> str:
@@ -68,23 +78,69 @@ PARAMETER_HASH = hashlib.sha256(canonical_json(FROZEN_PARAMS).encode("utf-8")).h
 def evaluate_pod3_ind_on_rip(
     nifty_ret_0920_1520: float,
     banknifty_ret_0920_1520: float,
+    free_cash_inr: float,
+    core_invested_inr: float,
     capital_inr: float = DEFAULT_CAPITAL_INR,
     overlay_x: float = 1.50,
 ) -> dict[str, Any]:
-    """Strictly causal 15:20 IST Pod 3 evaluation (NIFTY > +0.75% / BANKNIFTY > +1.00%)."""
+    """
+    Strictly causal 15:20 IST Pod 3 evaluation enforcing:
+      1. Real Zerodha MTF rule: FREE CASH ONLY (20.0% NIFTYBEES, 26.5% BANKBEES, 10% RMS buffer).
+         Pledged equity / LIQUIDBEES collateral CANNOT be used to initiate MTF.
+      2. Hard combined overnight leverage cap <= 2.50x.
+    """
+    for nm, v in (("nifty_ret", nifty_ret_0920_1520), ("banknifty_ret", banknifty_ret_0920_1520), ("free_cash_inr", free_cash_inr)):
+        if not math.isfinite(float(v)):
+            raise IndiaShadowDataError(f"Non-finite input for {nm}: {v}")
+    if free_cash_inr < 0.0 or capital_inr <= 0.0:
+        raise IndiaShadowDataError(f"Invalid cash/capital: free_cash={free_cash_inr}, capital={capital_inr}")
+
     n_trig = bool(nifty_ret_0920_1520 > FROZEN_PARAMS["pod3_nifty_trigger"])
     b_trig = bool(banknifty_ret_0920_1520 > FROZEN_PARAMS["pod3_banknifty_trigger"])
-    leg_notional = 0.50 * overlay_x * capital_inr
+    target_leg = 0.50 * overlay_x * capital_inr
+
+    usable_cash = free_cash_inr * (1.0 - MTF_RMS_CASH_BUFFER)
+    req_cash = (target_leg * MTF_MARGIN_NIFTYBEES if n_trig else 0.0) + (target_leg * MTF_MARGIN_BANKBEES if b_trig else 0.0)
+
+    # 1. Enforce FREE CASH MTF feasibility
+    if req_cash <= 0.0 or usable_cash <= 0.0:
+        cash_scale = 0.0
+    else:
+        cash_scale = min(1.0, usable_cash / req_cash)
+
+    # 2. Enforce hard <= 2.50x combined overnight leverage cap
+    max_total_notional = FROZEN_PARAMS["max_combined_overnight_lev"] * capital_inr
+    headroom_notional = max(0.0, max_total_notional - max(0.0, core_invested_inr))
+    target_total = (target_leg if n_trig else 0.0) + (target_leg if b_trig else 0.0)
+    lev_scale = min(1.0, headroom_notional / target_total) if target_total > 0.0 else 0.0
+
+    final_scale = min(cash_scale, lev_scale)
+    n_notional = target_leg * final_scale if n_trig else 0.0
+    b_notional = target_leg * final_scale if b_trig else 0.0
+    tot_notional = n_notional + b_notional
+    req_cash_used = n_notional * MTF_MARGIN_NIFTYBEES + b_notional * MTF_MARGIN_BANKBEES
+    comb_lev = (core_invested_inr + tot_notional) / capital_inr
+
+    rejected_reason = None
+    if (n_trig or b_trig) and tot_notional == 0.0:
+        rejected_reason = "INSUFFICIENT_FREE_CASH_FOR_ZERODHA_MTF" if usable_cash <= 0.0 else "LEVERAGE_CAP_REACHED"
+
     return {
+        "status": FROZEN_PARAMS["pod3_status"],
         "entry_ist": FROZEN_PARAMS["pod3_entry_ist"],
         "exit_ist": FROZEN_PARAMS["pod3_exit_ist"],
         "nifty_ret_pct": round(nifty_ret_0920_1520 * 100.0, 3),
         "nifty_triggered": n_trig,
-        "niftybees_notional_inr": round(leg_notional if n_trig else 0.0, 2),
+        "niftybees_notional_inr": round(n_notional, 2),
         "banknifty_ret_pct": round(banknifty_ret_0920_1520 * 100.0, 3),
         "banknifty_triggered": b_trig,
-        "bankbees_notional_inr": round(leg_notional if b_trig else 0.0, 2),
-        "total_overlay_notional_inr": round((leg_notional if n_trig else 0.0) + (leg_notional if b_trig else 0.0), 2),
+        "bankbees_notional_inr": round(b_notional, 2),
+        "total_overlay_notional_inr": round(tot_notional, 2),
+        "free_cash_available_inr": round(free_cash_inr, 2),
+        "mtf_cash_margin_required_inr": round(req_cash_used, 2),
+        "scale_factor": round(final_scale, 4),
+        "combined_overnight_lev": round(comb_lev, 4),
+        "rejected_reason": rejected_reason,
     }
 
 
@@ -95,13 +151,21 @@ def compute_apex_india_3l_signal(
     capital_inr: float = DEFAULT_CAPITAL_INR,
     intraday_index_rets: tuple[float, float] | None = None,
     as_of_utc: dt.datetime | None = None,
+    max_staleness_days: int = 5,
 ) -> dict[str, Any]:
-    """Strictly causal signal + exact integer-share TRUNC order sheet for ₹3,00,000 INR."""
-    if capital_inr <= 0.0:
-        raise ValueError(f"capital_inr must be positive, got {capital_inr}")
+    """Strictly causal signal + exact integer-share TRUNC order sheet with fail-closed data/cash/leverage guards."""
+    if capital_inr <= 0.0 or not math.isfinite(capital_inr):
+        raise IndiaShadowDataError(f"capital_inr must be positive, got {capital_inr}")
+    for col in ("NIFTY", "GOLDBEES", "JUNIORBEES"):
+        if col not in macro.columns or macro[col].iloc[-1] <= 0.0 or not math.isfinite(float(macro[col].iloc[-1])):
+            raise IndiaShadowDataError(f"Invalid or NaN macro price in {col}")
+
     now_utc = as_of_utc or dt.datetime.now(dt.timezone.utc)
     idx = macro.index
     last_dt = pd.Timestamp(idx[-1])
+    age_days = (now_utc.date() - last_dt.date()).days
+    if age_days > max_staleness_days:
+        raise IndiaShadowDataError(f"Stale market data: last bar {last_dt.date()} is {age_days}d old (> {max_staleness_days}d)")
 
     rets = stk_c.pct_change().fillna(0.0)
     vol60 = rets.rolling(60).std().shift(1) * np.sqrt(252.0)
@@ -127,16 +191,12 @@ def compute_apex_india_3l_signal(
     nifty_ok = bool(nifty.iloc[-1] > nifty.rolling(200).mean().iloc[-1])
     gold_up = bool(macro["GOLDBEES"].ewm(span=20, adjust=False).mean().iloc[-1] > macro["GOLDBEES"].ewm(span=60, adjust=False).mean().iloc[-1])
 
-    # Dual Weekly Crash Shield regime
     if nifty_ok and breadth >= 0.45:
-        eq_frac, gold_frac = 1.0, 0.0
-        regime_label = "RISK_ON_FULL"
+        eq_frac, gold_frac, regime_label = 1.0, 0.0, "RISK_ON_FULL"
     elif nifty_ok or breadth >= 0.35:
-        eq_frac, gold_frac = 0.50, (0.25 if gold_up else 0.0)
-        regime_label = "HALF_DEFENSIVE"
+        eq_frac, gold_frac, regime_label = 0.50, (0.25 if gold_up else 0.0), "HALF_DEFENSIVE"
     else:
-        eq_frac, gold_frac = 0.0, (0.50 if gold_up else 0.0)
-        regime_label = "BEAR_SHIELD_GOLD_LIQUID"
+        eq_frac, gold_frac, regime_label = 0.0, (0.50 if gold_up else 0.0), "BEAR_SHIELD_GOLD_LIQUID"
 
     p1_budget = capital_inr * FROZEN_PARAMS["pod1_weight"]
     p2_budget = capital_inr * FROZEN_PARAMS["pod2_weight"]
@@ -151,6 +211,8 @@ def compute_apex_india_3l_signal(
             wt = (iv / iv.sum()) * (p1_budget * eq_frac)
             for sym, alloc_inr in wt.items():
                 px = float(stk_c[sym].iloc[-1])
+                if not math.isfinite(px) or px <= 0.0:
+                    raise IndiaShadowDataError(f"Invalid price for {sym}: {px}")
                 qty = int(np.trunc(alloc_inr / px))
                 val = qty * px
                 p1_spent += val
@@ -163,7 +225,6 @@ def compute_apex_india_3l_signal(
         p1_spent += val
         p1_orders["GOLDBEES.NS"] = {"qty": qty, "ref_price_inr": round(px, 2), "value_inr": round(val, 2)}
 
-    # Pod 2: P4 SIP Calendar window check ([T-2, T+5])
     ym = idx.to_period("M")
     td_in_m = int((idx.to_series().groupby(ym).cumcount() + 1).iloc[-1])
     td_from_end = int(idx.to_series().groupby(ym).cumcount(ascending=False).iloc[-1])
@@ -178,15 +239,23 @@ def compute_apex_india_3l_signal(
         p2_spent += val
         p2_orders["JUNIORBEES.NS"] = {"qty": qty, "ref_price_inr": round(px, 2), "value_inr": round(val, 2)}
 
-    liquid_cash = round(capital_inr - p1_spent - p2_spent, 2)
+    free_cash_inr = round(capital_inr - p1_spent - p2_spent, 2)
+    core_invested_inr = round(p1_spent + p2_spent, 2)
+
     pod3_block = (
-        evaluate_pod3_ind_on_rip(intraday_index_rets[0], intraday_index_rets[1], capital_inr=capital_inr)
+        evaluate_pod3_ind_on_rip(
+            intraday_index_rets[0],
+            intraday_index_rets[1],
+            free_cash_inr=free_cash_inr,
+            core_invested_inr=core_invested_inr,
+            capital_inr=capital_inr,
+        )
         if intraday_index_rets is not None
         else None
     )
 
     return {
-        "schema_version": "apex_india_3l_grandmaster_v2",
+        "schema_version": "apex_india_3l_grandmaster_v2_1_audited",
         "mode": MODE,
         "strategy_id": STRATEGY_ID,
         "parameter_hash": PARAMETER_HASH,
@@ -202,7 +271,7 @@ def compute_apex_india_3l_signal(
         },
         "pod1_ex_top30_orders": p1_orders,
         "pod2_sip_orders": p2_orders,
-        "liquid_bees_cash_inr": liquid_cash,
+        "free_cash_inr": free_cash_inr,
         "pod3_ind_on_rip": pod3_block,
     }
 
@@ -254,10 +323,11 @@ def verify_ledger(ledger_path: Path = DEFAULT_LEDGER_PATH) -> dict[str, Any]:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="APEX-INDIA-3L Grandmaster Prospective Shadow Engine")
+    parser = argparse.ArgumentParser(description="APEX-INDIA-3L Hardened Shadow Engine (Post-Audit v2.1)")
     parser.add_argument("--capital-inr", type=float, default=DEFAULT_CAPITAL_INR)
-    parser.add_argument("--nifty-id-ret", type=float, default=None, help="NIFTY 09:20->15:20 return (e.g. 0.0085)")
-    parser.add_argument("--bn-id-ret", type=float, default=None, help="BANKNIFTY 09:20->15:20 return (e.g. 0.0120)")
+    parser.add_argument("--nifty-id-ret", type=float, default=None)
+    parser.add_argument("--bn-id-ret", type=float, default=None)
+    parser.add_argument("--allow-stale", action="store_true")
     parser.add_argument("--write-ledger", action="store_true")
     args = parser.parse_args()
 
@@ -267,7 +337,12 @@ def main():
     macro, _, _ = download_and_cache()
     stk_c, _, stk_v = load_dynamic_pool(macro.index)
     id_rets = (args.nifty_id_ret, args.bn_id_ret) if (args.nifty_id_ret is not None and args.bn_id_ret is not None) else None
-    rec = compute_apex_india_3l_signal(macro, stk_c, stk_v, capital_inr=args.capital_inr, intraday_index_rets=id_rets)
+    rec = compute_apex_india_3l_signal(
+        macro, stk_c, stk_v,
+        capital_inr=args.capital_inr,
+        intraday_index_rets=id_rets,
+        max_staleness_days=36500 if args.allow_stale else 5,
+    )
     if args.write_ledger:
         rec = append_ledger(rec)
     print(json.dumps(rec, indent=2))
