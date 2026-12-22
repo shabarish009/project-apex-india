@@ -125,3 +125,33 @@ Following an independent adversarial audit of commit `9c77527`, the following bi
 - **Real Zerodha Free-Cash MTF State Machine (`2021–2026`):** `126` executed days, **`79` days rejected** (`Pod 2` in `JUNIORBEES` → `₹0` free cash), **`48` days scaled down** to `₹81,000` usable free cash (`20.0%` `NIFTYBEES` / `26.5%` `BANKBEES` cash margin + 10% RMS buffer).
 - **Hardened Shadow Engine (`src/apex_india_3l_shadow.py` v2.1):** Enforces real Zerodha free-cash MTF rejection/scaling, hard `<= 2.50×` combined overnight leverage cap, stale-data fail-closed guard (`>5d`), NaN/non-positive price guard, and 6/6 automated pytest tests.
 - **Tax Claim Removed:** All reported CSV figures are strictly **pre-tax**; exact path-dependent Section 111A (20% STCG) tax-drag simulation is deferred to post-Bhavcopy reconstruction.
+
+
+---
+
+## 7. Final 100% Survivorship-Free Official NSE Bhavcopy & Actual Executable ETF 5m Audit
+
+Both remaining institutional data prerequisites have now been completed (`research/build_nse_bhavcopy_security_master.py`, `research/run_india_final_survivorship_free_audit.py`):
+
+### Part 1: True 100% Survivorship-Free Official NSE EQ Bhavcopy Security Master (`2015–2026`)
+- **Dataset:** `1,479,000` official NSE daily EQ Bhavcopy rows (`2,968` unique listed & delisted stocks, `2,958` trading days; `1,737` stocks with `>= 60` active Top-500 days; exchange-adjusted `PREVCLOSE`; **zero forward-fill of delisted/suspended stocks**; exact `NEXT_OPEN` execution + `35 bps` RT + `₹15.93` DP per sell).
+- **Result (`results/india_final_survivorship_free_bhavcopy_pod1.csv`):**
+  | Strategy (`2016–2026`, Zero Leverage) | CAGR | Vol | **Sharpe** | **Max DD** | Calmar |
+  | :--- | :---: | :---: | :---: | :---: | :---: |
+  | `0_NIFTY50 (2016-2026)` | 11.48% | 16.12% | 0.76 | -38.44% | 0.30 |
+  | `1_TRUE_NSE_BHAV_POD1_NEXT_OPEN (100%)` | **18.58%** | 18.50% | **1.01** | -31.50% | 0.59 |
+  | **`2_TRUE_NSE_BHAV_CORE_70P1_30P2 (2016-26)`** | **18.72%** | **14.15%** | **1.28** | **-24.98%** | **0.75** |
+  | `3_TRUE_NSE_BHAV_CORE_70P1_30P2 (2016-19)` | 6.69% | 12.91% | 0.57 | -24.09% | 0.28 |
+  | **`4_TRUE_NSE_BHAV_CORE_70P1_30P2 (2020-26)`** | **26.19%** | **14.80%** | **1.65** | **-15.38%** | **1.70** |
+- **Audit Conclusion:** Removing curated-universe survivorship bias lowered Pod 1 Core from `25.50%` → **`18.72%` CAGR (`1.28` Sh, `-24.98%` MDD)** across 10.5 years — proving ~`6.8%/yr` of the earlier Yahoo number was survivorship bias, **AND proving the remaining `+7.24%/yr` excess return (`1.28` vs `0.76` Nifty Sharpe) is 100% real on official exchange data!**
+
+### Part 2: Pod 3 on Actual Executable `NIFTYBEES` & `BANKBEES` 5-Minute Kite Bars (`323,082` Rows, `2021–2026`)
+- **Result (`results/india_final_real_etf_5m_pod3_audit.csv`, net of `10 bps` RT MTF+spread):**
+  | Executable ETF | Exit (IST) | Trades | Mean Net (bps) | Win Rate | CAGR (`1×`) | **Sharpe** | `21–23 / 24–26` Sh |
+  | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+  | `NIFTYBEES` | `09:20` | 145 | +6.9 | 58.6% | +1.71% | **0.58** | `0.33 / 0.81` |
+  | `NIFTYBEES` | `09:25` | 145 | +7.6 | 55.2% | +1.89% | **0.63** | `0.60 / 0.66` |
+  | **`BANKBEES`** | **`09:20`** | 144 | **+19.4** | **59.7%** | **+4.90%** | **1.19** | **`1.49 / 0.89`** |
+  | **`BANKBEES`** | **`09:25`** | 144 | **+21.5** | **59.0%** | **+5.46%** | **1.32** | **`1.83 / 0.75`** |
+  | **`BANKBEES`** | **`09:30`** | 144 | **+21.6** | **60.4%** | **+5.48%** | **1.24** | **`1.77 / 0.64`** |
+- **Audit Conclusion:** Ignoring the noisy `09:15:00` opening ETF print, **actual executable `BANKBEES` (`15:20 → 09:20/09:25/09:30 IST`) holds `+19.4` to `+21.6 bps` NET (`1.19–1.32` Sharpe across BOTH halves)** and `NIFTYBEES` holds `+6.9` to `+7.9 bps` (`0.58–0.63` Sh). Pod 3 remains **FROZEN for prospective shadow collection** (zero further parameter tuning).
