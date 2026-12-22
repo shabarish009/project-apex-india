@@ -184,4 +184,48 @@ Total official Indian exchange data audited across **14 Rounds**: **`2,911,000+`
 | `Core P1+P2 (2021–2026, 6y, 0× Lev)` *(100% Survivorship-Free)* | 25.99% | 14.72% | 1.64 | -15.38% | 1.69 | ₹11.59L *(3.86×)* |
 | **`Unified P1+P2+P3 Real ETF & Cash MTF (2021–2026, 6y)`** *(P3 Frozen Prospective)* | **28.48%** | **15.10%** | **1.74** | **-14.16%** | **2.01** | **₹12.99L** *(4.33×)* |
 
-**Research Status:** **FORMALLY CLOSED** after 14 institutional rounds. Ready for prospective shadow tracking (upgrading `src/apex_india_3l_shadow.py` to pull live official NSE daily Bhavcopy instead of Yahoo cache as the next operational deployment step).
+**Research Status:** **FORMALLY CLOSED** after 14 institutional rounds.
+
+---
+
+## 10. Post-Re-Audit Engineering Remediation Complete (v3.0 — Ready for Prospective Shadow Day 1)
+
+Following the second independent adversarial re-audit of commit `607394c`, **all 10 engineering remediation items** have been implemented, verified, and locked with **zero strategy parameter changes** and **zero new alpha research**:
+
+1. **Complete Official NSE EQ Bhavcopy Security Master (Zero Top-500 Daily Truncation):**
+   - [`research/build_nse_bhavcopy_security_master.py`](../research/build_nse_bhavcopy_security_master.py) and [`src/nse_bhavcopy_loader.py`](../src/nse_bhavcopy_loader.py) now preserve **100% of daily NSE EQ rows on disk** (`5,080,982` rows across `3,908` unique symbols and `2,959` trading days, `2015–2026`), plus official NSE Nifty 50 Index Bhavcopy closes (`ind_close_all_DDMMYYYY.csv`).
+   - True 60-day median Rupee turnover is computed on complete histories, retaining `894` complete-history candidate symbols (ever `<=` rank `#250`) with zero rank-cutoff missing-day holes. `GOLDBEES`, `JUNIORBEES`, `NIFTYBEES`, and `BANKBEES` all have `2,959/2,959` (`100.0%`) official NSE CM Bhavcopy coverage.
+2. **Corrected `NEXT_OPEN` Gold Accounting:**
+   - In [`research/run_india_final_frozen_unified_audit.py`](../research/run_india_final_frozen_unified_audit.py), `GOLDBEES` now mirrors equities using official NSE CM Bhavcopy `r_co = open / prev_close - 1` and `r_oc = close / open - 1` (`W_prev_gold` earns `gold_co`; transition at `Open[t]` incurs `5 bps` ETF cost + `₹15.93` DP on sell; `W_new_gold` earns `gold_oc`).
+3. **Corrected `NEXT_OPEN` Pod 2 (`P4_SIP_CALENDAR`) State Machine:**
+   - Pod 2 now mirrors Pod 1 using official NSE CM Bhavcopy `JUNIORBEES` `r_co`/`r_oc`: old state `w_prev` earns overnight `jb_co`, transitions occur at `Open[t]` with `5 bps` ETF cost + `₹15.93` DP on sell, and new state `w_new` earns intraday `jb_oc` + `(1 - w_new) * RF_DAILY`.
+4. **Single Canonical Reproducible Unified Audit Script & CSV:**
+   - [`research/run_india_final_frozen_unified_audit.py`](../research/run_india_final_frozen_unified_audit.py) mechanically composes Complete-History Pod 1 + `NEXT_OPEN` Gold + `NEXT_OPEN` Pod 2 + Frozen `09:20 IST` Real-ETF 5m Pod 3 under the exact Zerodha Free-Cash MTF State Machine (`205` triggered days, `143` executed, `62` rejected for zero free cash, `43` scaled down) and emits [`results/india_final_frozen_unified_audit.csv`](../results/india_final_frozen_unified_audit.csv) (`max_abs_diff = 0.00e+00` causality gate PASS):
+
+   | Strategy (`₹3,00,000` Starting Capital, Pre-Tax) | **CAGR** | Vol | **Sharpe** | **Max DD** | **Calmar** | **`₹3L →`** |
+   | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+   | `0_NIFTY50 (2016–2026, 10.5y)` | 11.43% | 16.11% | 0.75 | -38.44% | 0.30 | ₹9.61L |
+   | `1_POD1_COMPLETE_BHAV_NEXT_OPEN_GOLD (100%, 2016–26)` | 18.11% | 19.95% | 0.94 | -30.29% | 0.60 | ₹17.98L |
+   | `2_POD2_P4_SIP_NEXT_OPEN (100%, 2016–26)` | 13.70% | 17.02% | 0.84 | -26.90% | 0.51 | ₹11.94L |
+   | **`3_CORE_70P1_30P2_NEXT_OPEN (2016–26, 10.5y, 0× Lev)`** | **17.51%** | **15.54%** | **1.12** | **-26.63%** | **0.66** | **₹17.02L** |
+   | `4_CORE_70P1_30P2_NEXT_OPEN (2016–19)` | 6.29% | 13.77% | 0.51 | -23.93% | 0.26 | ₹3.81L |
+   | `5_CORE_70P1_30P2_NEXT_OPEN (2020–26)` | 24.43% | 16.45% | 1.41 | -15.04% | 1.62 | ₹13.41L |
+   | `6_NIFTY50 (2021–2026, 6y)` | 10.79% | 14.16% | 0.79 | -17.23% | 0.63 | ₹5.46L |
+   | `7_CORE_70P1_30P2_NEXT_OPEN (2021–26, 6y, 0× Lev)` | 23.74% | 16.29% | 1.39 | -15.04% | 1.58 | ₹10.44L |
+   | **`8_UNIFIED_FROZEN_0920_REAL_ETF_CASH_MTF (2021–26, 6y)`** | **29.01%** | **16.96%** | **1.59** | **-14.75%** | **1.97** | **₹13.32L** |
+
+5. **Stateful Official NSE Shadow Engine (`src/apex_india_3l_shadow.py` v3.0 — Zero Yahoo Live Dependency):**
+   - Migrated completely off Yahoo Finance (`download_and_cache` / `load_dynamic_pool`) to [`src/nse_bhavcopy_loader.py`](../src/nse_bhavcopy_loader.py) with SHA-256 data snapshot hashes.
+   - Fixed the mixed-shift timestamp mismatch: ALL signals evaluate at the exact same `cutoff_dt = cal[-1]` for next-session open execution, verified bit-for-bit identical to the canonical backtest (`test_09`).
+   - Persists full operational state (`current_picks`, `pick_rebalance_date`, `current_weekly_regime`, `regime_rebalance_date`, `positions`, `free_cash_inr`, `pending_pod3_overnight`, `parameter_hash`, `data_snapshot_hashes`), refreshing Top-8 picks **only monthly** and Dual Crash Shield **only weekly** (`test_08`).
+6. **Frozen `09:20` Pod 3 & Dated Broker MTF Eligibility Snapshot:**
+   - Pod 3 remains strictly frozen (`+0.75%`, `+1.00%`, `15:20 -> 09:20 IST`, `1.50x` overlay, `<= 2.50x` combined leverage cap).
+   - Mutable Zerodha MTF eligibility and margin percentages (`20.0%` `NIFTYBEES`, `26.5%` `BANKBEES`, `10%` RMS cash buffer) are now passed as an external dated `broker_mtf_snapshot` preserved inside every SHA-256 ledger entry, failing closed if any triggered ETF is marked ineligible (`test_04`).
+7. **Concurrent FIFO Indian Section 111A / 112A Tax Ledger (`src/india_tax_ledger.py`):**
+   - Tracks lot-level FIFO buys/sells, holding period (`<= 365d` Section 111A STCG @ 20% + 4% cess vs `> 365d` Section 112A LTCG @ 12.5% above `₹1.25L` exemption), intra-year setoff, and 8-FY STCL/LTCL carry-forward (`test_12`).
+8. **Round 14B Archive Governance:**
+   - Round 14B (SEBI PIT Promoter Buying) is permanently archived as **Independent challenger, no capital allocation**.
+9. **Expanded Automated Institutional Test Suite (`12/12` pytest PASS):**
+   - [`tests/test_apex_india_3l_shadow.py`](../tests/test_apex_india_3l_shadow.py) verifies all 12 invariants end-to-end (`pytest -q`: **12 passed**).
+
+**Operational Sign-Off:** Engineering remediation is complete. The system is ready to start **Official Prospective Shadow Day 1** with zero further strategy modifications.

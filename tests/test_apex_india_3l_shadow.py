@@ -1,10 +1,29 @@
-"""Institutional Automated Test Suite for APEX-INDIA-3L Hardened Shadow Engine (Post-Audit v2.1)."""
+"""
+Institutional Automated Test Suite for Project APEX-India (v3.0 Re-Audit Remediation).
+
+12 Institutional Invariants Tested:
+  01. Exact ₹3,00,000 integer-share TRUNC budget conservation on official NSE Bhavcopy data
+  02. Real Zerodha Free-Cash MTF rejection (₹0 cash) & pro-rata scaling (10% RMS buffer)
+  03. Hard <= 2.50x combined overnight leverage ceiling
+  04. Dated Broker MTF Eligibility Snapshot preservation & fail-closed ineligible symbol rejection
+  05. Simultaneous future-perturbation causality gate (0.00e+00 drift) on complete NSE Bhavcopy
+  06. Fail-closed stale (>5d) and NaN/non-positive official NSE data guards
+  07. SHA-256 hash-chained prospective ledger idempotency & tamper detection
+  08. Stateful cadence enforcement: monthly Top-8 pick persistence & weekly Dual Crash Shield persistence
+  09. Exact timestamp alignment parity: shadow engine == canonical backtest at same cutoff date
+  10. NEXT_OPEN transition accounting for GOLDBEES and Pod 2 JUNIORBEES (no close-to-close phantom fill)
+  11. Complete-history NSE EQ Bhavcopy zero Top-500 truncation invariant (JUNIORBEES/GOLDBEES continuity)
+  12. Exact FIFO Indian Section 111A (20% STCG) / 112A (12.5% LTCG) tax ledger with setoff & carry-forward
+"""
 from __future__ import annotations
 
 import datetime as dt
 import json
 import sys
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -14,31 +33,64 @@ from src.apex_india_3l_shadow import (
     PARAMETER_HASH,
     IndiaShadowDataError,
     append_ledger,
-    compute_apex_india_3l_signal,
+    compute_stateful_shadow_signal,
+    default_zerodha_mtf_snapshot,
     evaluate_pod3_ind_on_rip,
+    load_shadow_state,
+    save_shadow_state,
     verify_ledger,
 )
-from src.data_loader import download_and_cache
-from research.run_india_auditor_remediation_gate import simulate_pod1_next_open
-from research.run_india_championship_round4_mathematical import load_dynamic_pool
+from src.india_tax_ledger import IndiaFIFOTaxLedger
+from src.nse_bhavcopy_loader import load_complete_bhavcopy_panel, load_nifty50_official
+from research.run_india_final_frozen_unified_audit import (
+    simulate_pod1_complete_next_open,
+    simulate_pod2_next_open,
+)
 
 
 @pytest.fixture(scope="module")
-def data():
-    macro, _, _ = download_and_cache()
-    stk_c, stk_o, stk_v = load_dynamic_pool(macro.index)
-    return macro, stk_c, stk_o, stk_v
+def official_nse_data():
+    panel = load_complete_bhavcopy_panel()
+    nifty = load_nifty50_official(panel["cal"])
+    return panel, nifty
 
 
-def test_01_exact_3l_trunc_budget_conservation(data):
-    macro, stk_c, _, stk_v = data
-    rec = compute_apex_india_3l_signal(macro, stk_c, stk_v, capital_inr=DEFAULT_CAPITAL_INR)
+def _slice_panel(panel: dict, end_idx: int) -> dict:
+    """Slice all panel DataFrames strictly through index `end_idx` (exclusive)."""
+    cal_sub = panel["cal"][:end_idx]
+    return {
+        "cal": cal_sub,
+        "r_cc": panel["r_cc"].iloc[:end_idx],
+        "r_co": panel["r_co"].iloc[:end_idx],
+        "r_oc": panel["r_oc"].iloc[:end_idx],
+        "tr_px": panel["tr_px"].iloc[:end_idx],
+        "raw_c": panel["raw_c"].iloc[:end_idx],
+        "raw_o": panel["raw_o"].iloc[:end_idx],
+        "tval": panel["tval"].iloc[:end_idx],
+        "etfs": {k: v.iloc[:end_idx] for k, v in panel["etfs"].items()},
+        "total_eq_symbols_on_disk": panel["total_eq_symbols_on_disk"],
+        "total_eq_rows_on_disk": panel["total_eq_rows_on_disk"],
+        "retained_candidate_symbols": panel["retained_candidate_symbols"],
+    }
+
+
+def test_01_exact_3l_trunc_budget_conservation(official_nse_data):
+    panel, nifty = official_nse_data
+    last_dt = pd.Timestamp(panel["cal"][-1])
+    rec, state = compute_stateful_shadow_signal(
+        panel,
+        nifty,
+        capital_inr=DEFAULT_CAPITAL_INR,
+        as_of_utc=dt.datetime(last_dt.year, last_dt.month, last_dt.day, 18, 0, tzinfo=dt.timezone.utc),
+    )
     assert rec["parameter_hash"] == PARAMETER_HASH
+    assert rec["data_source"] == "OFFICIAL_NSE_EQ_AND_INDEX_BHAVCOPY_ZERO_YAHOO"
     assert rec["free_cash_inr"] >= 0.0
     spent = sum(v["value_inr"] for v in rec["pod1_ex_top30_orders"].values()) + sum(
         v["value_inr"] for v in rec["pod2_sip_orders"].values()
     )
     assert abs((spent + rec["free_cash_inr"]) - DEFAULT_CAPITAL_INR) < 1.0
+    assert state["parameter_hash"] == PARAMETER_HASH
 
 
 def test_02_zerodha_mtf_free_cash_rejection_and_scaling():
@@ -55,39 +107,77 @@ def test_02_zerodha_mtf_free_cash_rejection_and_scaling():
 
 
 def test_03_hard_250x_combined_overnight_leverage_cap():
-    # Even with huge free cash, combined overnight leverage MUST stay <= 2.50x
     r_cap = evaluate_pod3_ind_on_rip(
         0.010, 0.015, free_cash_inr=200_000.0, core_invested_inr=300_000.0, capital_inr=300_000.0, overlay_x=3.0
     )
     assert r_cap["combined_overnight_lev"] <= 2.5001
 
 
-def test_04_simultaneous_future_perturbation_causality(data):
-    macro, stk_c, stk_o, stk_v = data
-    _, W0 = simulate_pod1_next_open(macro, stk_c, stk_o, stk_v)
-    stk_c_p = stk_c.copy()
-    stk_c_p.loc["2022-01-03":] = stk_c_p.loc["2022-01-03":] * 2.9 + 15.0
-    _, W1 = simulate_pod1_next_open(macro, stk_c_p, stk_o, stk_v)
+def test_04_broker_mtf_eligibility_snapshot_and_ineligible_rejection():
+    snap_inelig = default_zerodha_mtf_snapshot(niftybees_eligible=False, bankbees_eligible=False)
+    r_in = evaluate_pod3_ind_on_rip(
+        0.012, 0.015, free_cash_inr=120_000.0, core_invested_inr=180_000.0, mtf_snapshot=snap_inelig
+    )
+    assert r_in["total_overlay_notional_inr"] == 0.0
+    assert r_in["rejected_reason"] == "MTF_SYMBOL_INELIGIBLE_IN_BROKER_SNAPSHOT"
+    assert r_in["broker_mtf_snapshot"]["symbols"]["NIFTYBEES"]["eligible"] is False
+
+    # Partial eligibility: BANKBEES ineligible, NIFTYBEES eligible at 25% margin
+    snap_part = default_zerodha_mtf_snapshot(niftybees_eligible=True, niftybees_margin_pct=25.0, bankbees_eligible=False)
+    r_pt = evaluate_pod3_ind_on_rip(
+        0.012, 0.015, free_cash_inr=100_000.0, core_invested_inr=200_000.0, mtf_snapshot=snap_part
+    )
+    assert r_pt["niftybees_notional_inr"] > 0.0
+    assert r_pt["bankbees_notional_inr"] == 0.0
+    assert r_pt["broker_mtf_snapshot"]["symbols"]["NIFTYBEES"]["margin_pct"] == 25.0
+
+
+def test_05_simultaneous_future_perturbation_causality_on_complete_bhavcopy(official_nse_data):
+    panel, nifty = official_nse_data
+    _, W0, _ = simulate_pod1_complete_next_open(panel, nifty)
+    p2 = dict(panel)
+    p2["r_cc"] = panel["r_cc"].copy()
+    p2["tr_px"] = panel["tr_px"].copy()
+    p2["raw_c"] = panel["raw_c"].copy()
+    p2["tval"] = panel["tval"].copy()
+    p2["r_cc"].loc["2022-01-03":] = -p2["r_cc"].loc["2022-01-03":]
+    p2["tr_px"].loc["2022-01-03":] = p2["tr_px"].loc["2022-01-03":] * 2.9 + 15.0
+    p2["raw_c"].loc["2022-01-03":] = p2["raw_c"].loc["2022-01-03":] * 2.9 + 15.0
+    p2["tval"].loc["2022-01-03":] = p2["tval"].loc["2022-01-03":] * 3.0
+    _, W1, _ = simulate_pod1_complete_next_open(p2, nifty)
     assert float((W0.loc[:"2021-12-31"] - W1.loc[:"2021-12-31"]).abs().max().max()) == 0.0
 
 
-def test_05_fail_closed_stale_and_nan_data(data):
-    macro, stk_c, _, stk_v = data
+def test_06_fail_closed_stale_and_nan_data(official_nse_data):
+    panel, nifty = official_nse_data
     future_utc = dt.datetime(2027, 6, 1, tzinfo=dt.timezone.utc)
-    with pytest.raises(IndiaShadowDataError, match="Stale market data"):
-        compute_apex_india_3l_signal(macro, stk_c, stk_v, as_of_utc=future_utc, max_staleness_days=5)
+    with pytest.raises(IndiaShadowDataError, match="Stale official NSE Bhavcopy"):
+        compute_stateful_shadow_signal(panel, nifty, as_of_utc=future_utc, max_staleness_days=5)
 
-    bad_macro = macro.copy()
-    bad_macro.iloc[-1, bad_macro.columns.get_loc("NIFTY")] = float("nan")
-    with pytest.raises(IndiaShadowDataError, match="Invalid or NaN macro price"):
-        compute_apex_india_3l_signal(bad_macro, stk_c, stk_v)
+    bad_nifty = nifty.copy()
+    bad_nifty.iloc[-1] = float("nan")
+    last_dt = pd.Timestamp(panel["cal"][-1])
+    with pytest.raises(IndiaShadowDataError, match="Invalid or NaN official Nifty 50"):
+        compute_stateful_shadow_signal(
+            panel,
+            bad_nifty,
+            as_of_utc=dt.datetime(last_dt.year, last_dt.month, last_dt.day, 18, 0, tzinfo=dt.timezone.utc),
+        )
 
 
-def test_06_sha256_ledger_idempotency_and_tamper_detection(data, tmp_path):
-    macro, stk_c, _, stk_v = data
+def test_07_sha256_ledger_idempotency_and_tamper_detection(official_nse_data, tmp_path):
+    panel, nifty = official_nse_data
+    last_dt = pd.Timestamp(panel["cal"][-1])
     ledger = tmp_path / "test_india_ledger.jsonl"
-    rec = compute_apex_india_3l_signal(
-        macro, stk_c, stk_v, capital_inr=DEFAULT_CAPITAL_INR, intraday_index_rets=(0.009, 0.012)
+    as_of = dt.datetime(last_dt.year, last_dt.month, last_dt.day, 18, 0, tzinfo=dt.timezone.utc)
+    snap = default_zerodha_mtf_snapshot(snapshot_utc=as_of)
+    rec, _ = compute_stateful_shadow_signal(
+        panel,
+        nifty,
+        capital_inr=DEFAULT_CAPITAL_INR,
+        intraday_index_rets=(0.009, 0.012),
+        mtf_snapshot=snap,
+        as_of_utc=as_of,
     )
     r1 = append_ledger(rec, ledger)
     r2 = append_ledger(rec, ledger)
@@ -100,3 +190,179 @@ def test_06_sha256_ledger_idempotency_and_tamper_detection(data, tmp_path):
     ledger.write_text(json.dumps(obj) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         verify_ledger(ledger)
+
+
+def test_08_stateful_monthly_pick_and_weekly_regime_cadence_persistence(official_nse_data, tmp_path):
+    panel, nifty = official_nse_data
+    cal = panel["cal"]
+    # Pick a clean month start in 2025 (e.g. first trading day of 2025-05)
+    m_start_idx = int(np.searchsorted(cal, pd.Timestamp("2025-05-02")))
+    state_path = tmp_path / "state.json"
+
+    # Day 1 (Bootstrap / Month start): refreshes BOTH picks and weekly regime
+    p_d1 = _slice_panel(panel, m_start_idx)
+    t1 = pd.Timestamp(cal[m_start_idx])
+    r1, st1 = compute_stateful_shadow_signal(
+        p_d1,
+        nifty.iloc[:m_start_idx],
+        state=load_shadow_state(state_path),
+        target_trade_date=t1,
+        as_of_utc=dt.datetime(t1.year, t1.month, t1.day, 9, 0, tzinfo=dt.timezone.utc),
+    )
+    save_shadow_state(st1, state_path)
+    assert r1["cadence"]["monthly_pick_refresh"] is True
+    assert r1["cadence"]["weekly_regime_refresh"] is True
+    picks_m1 = list(st1["current_picks"])
+
+    # Day 2 (Next day in SAME ISO week & SAME month): MUST NOT refresh picks or regime!
+    # Find next day in same ISO week
+    same_wk_idx = m_start_idx + 1
+    while pd.Timestamp(cal[same_wk_idx]).isocalendar()[:2] != t1.isocalendar()[:2]:
+        # If m_start_idx was Friday, advance bootstrap to Monday
+        m_start_idx += 1
+        t1 = pd.Timestamp(cal[m_start_idx])
+        p_d1 = _slice_panel(panel, m_start_idx)
+        r1, st1 = compute_stateful_shadow_signal(
+            p_d1,
+            nifty.iloc[:m_start_idx],
+            state=None,
+            target_trade_date=t1,
+            as_of_utc=dt.datetime(t1.year, t1.month, t1.day, 9, 0, tzinfo=dt.timezone.utc),
+        )
+        picks_m1 = list(st1["current_picks"])
+        same_wk_idx = m_start_idx + 1
+
+    t2 = pd.Timestamp(cal[same_wk_idx])
+    r2, st2 = compute_stateful_shadow_signal(
+        _slice_panel(panel, same_wk_idx),
+        nifty.iloc[:same_wk_idx],
+        state=st1,
+        target_trade_date=t2,
+        as_of_utc=dt.datetime(t2.year, t2.month, t2.day, 9, 0, tzinfo=dt.timezone.utc),
+    )
+    assert r2["cadence"]["monthly_pick_refresh"] is False
+    assert r2["cadence"]["weekly_regime_refresh"] is False
+    assert st2["current_picks"] == picks_m1
+    assert st2["pick_rebalance_date"] == st1["pick_rebalance_date"]
+    assert st2["regime_rebalance_date"] == st1["regime_rebalance_date"]
+
+    # Next ISO week in SAME month: refreshes weekly regime ONLY, carries picks UNCHANGED!
+    next_wk_idx = same_wk_idx
+    while pd.Timestamp(cal[next_wk_idx]).isocalendar()[:2] == t1.isocalendar()[:2]:
+        next_wk_idx += 1
+    t3 = pd.Timestamp(cal[next_wk_idx])
+    assert t3.month == t1.month
+    r3, st3 = compute_stateful_shadow_signal(
+        _slice_panel(panel, next_wk_idx),
+        nifty.iloc[:next_wk_idx],
+        state=st2,
+        target_trade_date=t3,
+        as_of_utc=dt.datetime(t3.year, t3.month, t3.day, 9, 0, tzinfo=dt.timezone.utc),
+    )
+    assert r3["cadence"]["monthly_pick_refresh"] is False
+    assert r3["cadence"]["weekly_regime_refresh"] is True
+    assert st3["current_picks"] == picks_m1
+    assert st3["regime_rebalance_date"] == str(t3.date())
+
+    # Next Month: refreshes BOTH picks and weekly regime!
+    next_m_idx = next_wk_idx
+    while pd.Timestamp(cal[next_m_idx]).month == t1.month:
+        next_m_idx += 1
+    t4 = pd.Timestamp(cal[next_m_idx])
+    r4, st4 = compute_stateful_shadow_signal(
+        _slice_panel(panel, next_m_idx),
+        nifty.iloc[:next_m_idx],
+        state=st3,
+        target_trade_date=t4,
+        as_of_utc=dt.datetime(t4.year, t4.month, t4.day, 9, 0, tzinfo=dt.timezone.utc),
+    )
+    assert r4["cadence"]["monthly_pick_refresh"] is True
+    assert r4["cadence"]["weekly_regime_refresh"] is True
+    assert st4["pick_rebalance_date"] == str(t4.date())
+
+
+def test_09_exact_timestamp_parity_shadow_vs_canonical_backtest(official_nse_data):
+    panel, nifty = official_nse_data
+    cal = panel["cal"]
+    _, W_bt, _ = simulate_pod1_complete_next_open(panel, nifty)
+
+    # Pick a monthly rebalance date in 2025 where backtest refreshed picks
+    m_chg = cal.to_series().dt.month.ne(cal.to_series().dt.month.shift(1)).fillna(False).values
+    idxs = [i for i in range(len(cal)) if m_chg[i] and cal[i] >= pd.Timestamp("2025-06-01")]
+    i = idxs[0]
+    bt_row = W_bt.iloc[i]
+    bt_stocks = sorted([s for s in bt_row.index if s != "GOLDBEES" and bt_row[s] > 0.0])
+
+    # Run shadow engine strictly on data through cal[i-1] (panel[:i]) for trade date cal[i]
+    t_trade = pd.Timestamp(cal[i])
+    rec, st = compute_stateful_shadow_signal(
+        _slice_panel(panel, i),
+        nifty.iloc[:i],
+        state=None,
+        target_trade_date=t_trade,
+        as_of_utc=dt.datetime(t_trade.year, t_trade.month, t_trade.day, 9, 0, tzinfo=dt.timezone.utc),
+    )
+    sh_stocks = sorted(st["current_picks"])
+    assert sh_stocks == bt_stocks, f"Shadow picks {sh_stocks} != Backtest picks {bt_stocks}"
+    assert abs(float(bt_row["GOLDBEES"]) - float(rec["regime"]["gold_frac"])) < 1e-6
+
+
+def test_10_next_open_gold_and_pod2_transition_accounting():
+    """Verify Pod 2 earns jb_oc (NOT jb_co) on SIP entry day and jb_co (NOT jb_oc) on SIP exit day."""
+    dates = pd.bdate_range("2025-01-01", "2025-01-15")
+    # Day 0..4 are [T+1..T+5] (in_sip=True); Day 5 (index 5) is first day outside SIP (exit at Open[5])
+    jb_co = np.zeros(len(dates))
+    jb_oc = np.zeros(len(dates))
+    jb_co[0] = 0.05   # Overnight gap BEFORE entry on Day 0 -> MUST NOT be earned!
+    jb_oc[0] = 0.01   # Intraday AFTER entry on Day 0 -> MUST be earned!
+    jb_co[5] = 0.03   # Overnight gap BEFORE exit at Open[5] -> MUST be earned!
+    jb_oc[5] = -0.04  # Intraday AFTER exit at Open[5] -> MUST NOT be earned!
+
+    jb_df = pd.DataFrame({"r_co": jb_co, "r_oc": jb_oc}, index=dates)
+    panel = {"cal": dates, "etfs": {"JUNIORBEES": jb_df}}
+    r_p2, w_p2 = simulate_pod2_next_open(panel)
+
+    # On Day 0 (entry): earned ~+1% minus 5 bps cost, NOT +5% overnight gap
+    assert w_p2.iloc[0] == 1.0
+    assert abs(r_p2.iloc[0] - ((1.0 - 0.0005) * 1.01 - 1.0)) < 1e-6
+
+    # On Day 5 (exit): earned +3% overnight gap minus 5 bps & DP, NOT -4% intraday drop
+    assert w_p2.iloc[5] == 0.0
+    assert r_p2.iloc[5] > 0.025
+
+
+def test_11_complete_bhavcopy_zero_top500_truncation_check(official_nse_data):
+    panel, _ = official_nse_data
+    n_days = len(panel["cal"])
+    # Under the old Top-500 truncated parquet, JUNIORBEES only had ~595/2958 (20%) days!
+    # Under complete EQ Bhavcopy, JUNIORBEES and GOLDBEES must have >95% trading-day coverage.
+    jb_cov = panel["etfs"]["JUNIORBEES"]["close"].notna().mean()
+    gb_cov = panel["etfs"]["GOLDBEES"]["close"].notna().mean()
+    assert jb_cov > 0.95, f"JUNIORBEES coverage {jb_cov:.1%} suggests Top-500 truncation!"
+    assert gb_cov > 0.95, f"GOLDBEES coverage {gb_cov:.1%} suggests Top-500 truncation!"
+    assert panel["total_eq_rows_on_disk"] > 3_500_000, f"Expected full EQ archive (>3.5M rows), got {panel['total_eq_rows_on_disk']}"
+    assert n_days >= 2900
+
+
+def test_12_india_fifo_tax_ledger_section_111a_setoff_and_carryforward():
+    tl = IndiaFIFOTaxLedger()
+    # FY2024-25: Realise ₹50,000 STCL (carried forward)
+    tl.record_buy("STOCKA", pd.Timestamp("2024-06-01"), 100, 1000.0)
+    tl.record_sell("STOCKA", pd.Timestamp("2024-09-01"), 100, 500.0)
+
+    # FY2025-26: Realise ₹1,50,000 STCG -> offset by ₹50,000 brought-forward STCL -> ₹1,00,000 taxable @ 20.8% = ₹20,800
+    tl.record_buy("STOCKB", pd.Timestamp("2025-05-01"), 100, 1000.0)
+    tl.record_sell("STOCKB", pd.Timestamp("2025-08-01"), 100, 2500.0)
+
+    # FY2025-26: Also realise ₹2,25,000 LTCG (>365d) -> ₹1,25,000 exempt -> ₹1,00,000 taxable @ 13.0% = ₹13,000
+    tl.record_buy("STOCKC", pd.Timestamp("2024-04-10"), 100, 1000.0)
+    tl.record_sell("STOCKC", pd.Timestamp("2025-05-10"), 100, 3250.0)
+
+    sched = {row["fy"]: row for row in tl.compute_fy_tax_schedule()}
+    assert sched["FY2024-25"]["total_tax_inr"] == 0.0
+    assert sched["FY2024-25"]["cf_stcl_eoy_inr"] == 50_000.0
+    assert sched["FY2025-26"]["taxable_stcg_inr"] == 100_000.0
+    assert sched["FY2025-26"]["tax_stcg_111a_inr"] == 20_800.0
+    assert sched["FY2025-26"]["taxable_ltcg_inr"] == 100_000.0
+    assert sched["FY2025-26"]["tax_ltcg_112a_inr"] == 13_000.0
+    assert sched["FY2025-26"]["total_tax_inr"] == 33_800.0

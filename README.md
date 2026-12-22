@@ -1,22 +1,31 @@
 # Project APEX-India — Systematic ₹3,00,000 INR Multi-Pod Alpha Engine
 
-> **Research Status:** Formally Closed (**14 Institutional Rounds**, `6/6` pytest PASS)  
+> **Research Status:** Formally Closed (**14 Institutional Rounds** + Full Re-Audit Remediation, `12/12` pytest PASS)  
 > **Governance:** Strict Prospective Shadow / Paper Only · Zero Live Orders · Zero Committed Credentials  
-> **Official Indian Exchange Data Audited (`2.91M+` Rows):**  
-> `1,479,000` NSE EQ Bhavcopy (`2,968` listed & delisted stocks, `2015–2026`) + `541,800` NSE Physical Delivery % (`2020–2026`) + `323,082` Zerodha Kite 5m Executable ETFs (`NIFTYBEES`, `BANKBEES`, `JUNIORBEES`, `2021–2026`) + `215,345` Kite 5m Indices + `200,936` NSE UDiFF F&O Option Chains (`2024–2026`) + `137,855` SEBI PIT Insider Filings (`2020–2026`) + `10,832` NSE Participant OI (`2016–2026`)
+> **Canonical Official Indian Exchange Data Audited (`6.51M+` Rows, Zero Top-500 Truncation):**  
+> `5,080,982` Complete NSE EQ Bhavcopy (`3,908` listed & delisted symbols, `2,959` days, `2015–2026`) + `541,800` NSE Physical Delivery % (`2020–2026`) + `323,082` Zerodha Kite 5m Executable ETFs (`NIFTYBEES`, `BANKBEES`, `JUNIORBEES`, `2021–2026`) + `215,345` Kite 5m Indices + `200,936` NSE UDiFF F&O Option Chains (`2024–2026`) + `137,855` SEBI PIT Insider Filings (`2020–2026`) + `10,832` NSE Participant OI (`2016–2026`)
 
-See **[`docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md`](docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md)** for the complete 14-round audit chronicle, exact mathematical formulas, every killed myth, and the full independent audit remediation log.
+See **[`docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md`](docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md)** for the complete 14-round audit chronicle, exact mathematical formulas, and the full post-audit engineering remediation log.
 
 ---
 
-## Final Verified Performance (100% Survivorship-Free, `NEXT_OPEN` + `₹15.93` DP, Real Zerodha Free-Cash MTF, Pre-Tax)
+## Canonical Verified Performance (`results/india_final_frozen_unified_audit.csv`)
 
-| Strategy (`₹3,00,000` Starting Capital) | **CAGR** | Vol | **Sharpe** | **Max DD** | **Calmar** | **`₹3L →`** | Status |
+All figures below are mechanically reproduced by [`research/run_india_final_frozen_unified_audit.py`](research/run_india_final_frozen_unified_audit.py) on complete official NSE EQ & Index Bhavcopies (zero Top-500 truncation), exact `NEXT_OPEN` execution for equities, `GOLDBEES`, and Pod 2 `JUNIORBEES`, `₹15.93` DP charges, frozen `09:20 IST` real-ETF 5m Pod 3 under the real Zerodha Free-Cash MTF state machine, `0.00e+00` causality drift, **Pre-Tax**:
+
+| Strategy (`₹3,00,000` Starting Capital, Pre-Tax) | **CAGR** | Vol | **Sharpe** | **Max DD** | **Calmar** | **`₹3L →`** | Status |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `Nifty 50 (2016–2026, 10.5y)` | 11.48% | 16.12% | 0.76 | -38.44% | 0.30 | ₹9.65L | Benchmark |
-| **`Core P1+P2 (2016–2026, 10.5y, 0× Lev)`** | **18.72%** | **14.15%** | **1.28** | **-24.98%** | **0.75** | **₹18.99L** | **VERIFIED SURVIVORSHIP-FREE** |
-| `Core P1+P2 (2021–2026, 6y, 0× Lev)` | 25.99% | 14.72% | 1.64 | -15.38% | 1.69 | ₹11.59L | 6y Overlap |
-| **`Unified P1+P2+P3 Real ETF & Cash MTF (2021–26)`** | **28.48%** | **15.10%** | **1.74** | **-14.16%** | **2.01** | **₹12.99L** | **P3 FROZEN PROSPECTIVE** |
+| `Nifty 50 (2016–2026, 10.5y)` | 11.43% | 16.11% | 0.75 | -38.44% | 0.30 | ₹9.61L | Benchmark |
+| `Pod 1 Complete Bhavcopy + NEXT_OPEN Gold (100%, 10.5y)` | 18.11% | 19.95% | 0.94 | -30.29% | 0.60 | ₹17.98L | Complete NSE EQ |
+| `Pod 2 P4_SIP NEXT_OPEN (100%, 10.5y)` | 13.70% | 17.02% | 0.84 | -26.90% | 0.51 | ₹11.94L | `NEXT_OPEN` Verified |
+| **`Core 70% P1 + 30% P2 NEXT_OPEN (2016–26, 10.5y, 0× Lev)`** | **17.51%** | **15.54%** | **1.12** | **-26.63%** | **0.66** | **₹17.02L** | **CANONICAL CORE** |
+| `Core 70/30 NEXT_OPEN (2016–19)` | 6.29% | 13.77% | 0.51 | -23.93% | 0.26 | ₹3.81L | Subperiod 1 |
+| `Core 70/30 NEXT_OPEN (2020–26)` | 24.43% | 16.45% | 1.41 | -15.04% | 1.62 | ₹13.41L | Subperiod 2 |
+| `Nifty 50 (2021–2026, 6y)` | 10.79% | 14.16% | 0.79 | -17.23% | 0.63 | ₹5.46L | 6y Benchmark |
+| `Core 70/30 NEXT_OPEN (2021–26, 6y, 0× Lev)` | 23.74% | 16.29% | 1.39 | -15.04% | 1.58 | ₹10.44L | 6y Core Overlap |
+| **`Unified Frozen 09:20 Real-ETF Cash MTF (2021–26, 6y)`** | **29.01%** | **16.96%** | **1.59** | **-14.75%** | **1.97** | **₹13.32L** | **P3 FROZEN PROSPECTIVE** |
+
+*Note: Round 14B (SEBI PIT Promoter Buying) is archived strictly as an **Independent challenger, no capital allocation**.*
 
 ---
 
@@ -26,14 +35,21 @@ See **[`docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md`](docs/PROJECT_APEX_INDI
 project-apex-india/
 ├── README.md                                            # Master overview & quickstart
 ├── docs/
-│   └── PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md       # ★ Complete 14-round audit chronicle & remediation log
+│   └── PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md       # ★ Complete 14-round chronicle & re-audit remediation log
 ├── src/
-│   ├── data_loader.py                                   # NSE macro/ETF cache (with 2019-12-23 split repair & <100% guard)
-│   └── apex_india_3l_shadow.py                          # Hardened prospective shadow engine (v2.1) & SHA-256 ledger
+│   ├── nse_bhavcopy_loader.py                           # Official complete NSE EQ & Index Bhavcopy loader (zero Yahoo)
+│   ├── apex_india_3l_shadow.py                          # Stateful v3.0 prospective shadow engine & SHA-256 ledger
+│   ├── india_tax_ledger.py                              # Exact FIFO Indian Section 111A/112A tax & carry-forward ledger
+│   └── data_loader.py                                   # Legacy macro/ETF cache (reconciliation only)
 ├── tests/
-│   └── test_apex_india_3l_shadow.py                     # Automated institutional test suite (6/6 PASS)
-├── research/                                            # All 14 reproducible championship, Bhavcopy & audit scripts
-└── results/                                             # All machine-readable CSV outputs across all 14 rounds
+│   └── test_apex_india_3l_shadow.py                     # Automated institutional test suite (12/12 PASS)
+├── research/
+│   ├── build_nse_bhavcopy_security_master.py            # Complete official NSE EQ (5.08M rows) & Nifty 50 Index builder
+│   ├── run_india_final_frozen_unified_audit.py          # ★ Single canonical reproducible unified audit script
+│   └── ...                                              # Historical 14-round research & audit scripts
+└── results/
+    ├── india_final_frozen_unified_audit.csv             # ★ Canonical pre-tax performance table
+    └── ...                                              # Historical round CSV outputs
 ```
 
 ---
@@ -41,9 +57,12 @@ project-apex-india/
 ## Quickstart
 
 ```bash
-# 1. Run full automated causality, Zerodha free-cash MTF, leverage-cap & SHA-256 ledger test suite (6/6 PASS)
+# 1. Run full 12-test institutional invariant suite (causality, stateful cadence, timestamp parity, MTF, tax ledger)
 pytest -q
 
-# 2. Generate today's ₹3,00,000 prospective shadow order sheet (strictly zero live orders)
-python -m src.apex_india_3l_shadow --capital-inr 300000 --nifty-id-ret 0.0085 --bn-id-ret 0.0120
+# 2. Reproduce the single canonical unified audit CSV on complete official NSE Bhavcopy data
+python research/run_india_final_frozen_unified_audit.py
+
+# 3. Generate today's stateful ₹3,00,000 prospective shadow order sheet directly from official NSE Bhavcopies (zero live orders)
+python -m src.apex_india_3l_shadow --refresh-nse --capital-inr 300000 --nifty-id-ret 0.0085 --bn-id-ret 0.0120 --write-ledger
 ```
