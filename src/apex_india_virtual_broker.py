@@ -1,17 +1,22 @@
 """
-Project APEX-India — Automated Virtual Paper Broker, SHA-256 Blotter & Live FIFO Tax Engine.
+Project APEX-India — Hardened Virtual Paper Broker, Separate SHA-256 Blotters & Unified FIFO Tax Engine.
 
-STRICT GOVERNANCE:
-  - MODE: PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS (ZERO live order placement APIs exist in this module).
-  - ZERO credentials committed to git (reads Kite & Telegram secrets strictly from external path).
-  - Runs BOTH tracks side-by-side on ₹3,00,000 virtual capital each:
-      * V4_4POD   : 56% Pod 1 (Frozen Top-8 + Weekly Dual Crash Shield)
-                  + 24% Pod 2 (Clean 15:20 IST VWAP JUNIORBEES [T-2, T+5])
-                  + 20% Pod 4 (DIAG_5A Pure Domestic Gold-INR: GOLDBEES > SMA126 else LIQUIDBEES)
-                  + 1.5x Frozen 09:20 Real-ETF Pod 3 (Exact Zerodha Free-Cash MTF State Machine)
-      * V3_FROZEN : 70% Pod 1 + 30% Pod 2 + 1.5x Frozen Pod 3 (Immutable v3.0 Benchmark)
-  - Maintains tamper-evident SHA-256 hash-chained trade blotter, daily NAV curve vs Nifty 50,
-    and exact concurrent Indian FIFO Tax Ledger (Section 111A 20.8% STCG / 112A 13.0% LTCG > ₹1.25L).
+Re-Audit Remediation Complete (per ChatGPT Adversarial Audit of 344f38a):
+  - MODE: PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS (ZERO live order placement APIs exist).
+  - Separate SHA-256 hash-chained blotters & separate unified FIFO tax ledgers per track:
+      * V4_4POD   -> results/virtual_platform/virtual_blotter_v4.jsonl
+      * V3_FROZEN -> results/virtual_platform/virtual_blotter_v3.jsonl
+  - FULL Pod 3 (IND_ON_RIP) lifecycle implemented:
+      * 15:20 IST entry (`enter_pod3_overnight`): consumes `rec["pod3_ind_on_rip"]`, persists exact
+        `pod3_overnight` legs (qty, entry_price, notional, margin_used, funded_inr, broker_mtf_snapshot),
+        deducts ₹20/leg entry brokerage + entry spread, logs SHA-256 BUY_MTF fills & FIFO buy lots.
+      * 09:20 IST next-session exit (`exit_pod3_overnight`): runs BEFORE any rebalance, exits all
+        active legs at live 09:20 LTP, deducts exact 0.04%/night funded interest + ₹20/leg exit
+        brokerage + exit spread, logs SHA-256 SELL_MTF fills & FIFO sell lots in SAME account ledger.
+  - Dedicated `compute_v4_pod2_target()` for canonical V4 Pod 2 (`T-2 15:20 -> T+5 15:20`, 24% NAV).
+  - Fail-closed Pod 4 Gold freshness guard: raises `IndiaShadowDataError` if Gold data is stale
+    relative to `cutoff_dt` (zero silent fallback to historical caches).
+  - 0.0% fictional yield on idle free MTF cash (no automatic RF credit on MTF-funding cash).
 """
 from __future__ import annotations
 
@@ -31,18 +36,16 @@ import pandas as pd
 
 from src.apex_india_3l_shadow import (
     DEFAULT_CAPITAL_INR,
-    FROZEN_PARAMS,
     PARAMETER_HASH,
+    IndiaShadowDataError,
     _is_in_sip_window,
     canonical_json,
     compute_stateful_shadow_signal,
     default_zerodha_mtf_snapshot,
     evaluate_pod3_ind_on_rip,
 )
-from src.india_tax_ledger import IndiaFIFOTaxLedger, indian_fy
+from src.india_tax_ledger import IndiaFIFOTaxLedger
 from src.nse_bhavcopy_loader import (
-    FULL_BHAV_PARQUET,
-    NIFTY_INDEX_PARQUET,
     load_complete_bhavcopy_panel,
     load_nifty50_official,
     update_official_nse_cache,
@@ -51,7 +54,8 @@ from src.nse_bhavcopy_loader import (
 REPO = Path(__file__).resolve().parent.parent
 VP_DIR = REPO / "results" / "virtual_platform"
 VP_STATE_PATH = VP_DIR / "virtual_broker_state.json"
-VP_BLOTTER_PATH = VP_DIR / "virtual_blotter.jsonl"
+VP_BLOTTER_V4_PATH = VP_DIR / "virtual_blotter_v4.jsonl"
+VP_BLOTTER_V3_PATH = VP_DIR / "virtual_blotter_v3.jsonl"
 VP_NAV_PATH = VP_DIR / "virtual_nav_history.jsonl"
 
 DEFAULT_EXTERNAL_SECRETS = Path(
@@ -65,10 +69,15 @@ MODE = "PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS"
 STOCK_ONE_WAY_COST = 0.00175
 ETF_ONE_WAY_COST = 0.0005
 DP_CHARGE_INR = 15.93
-MTF_BROK_RT_INR = 40.0
+MTF_BROK_PER_SIDE_INR = 20.0
 MTF_DAILY_RATE = 0.0004
-RF_DAILY = 0.0625 / 252.0
+ETF_POD3_HALF_SPREAD = 0.00025  # 2.5 bps per side = 5 bps RT
+FREE_MTF_CASH_DAILY_YIELD = 0.0  # Strict 0% yield on immediately usable MTF cash
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+
+def blotter_path_for_track(track_id: str, base_dir: Path = VP_DIR) -> Path:
+    return base_dir / ("virtual_blotter_v4.jsonl" if track_id == "V4_4POD" else "virtual_blotter_v3.jsonl")
 
 
 # --- EXTERNAL SECRETS & READ-ONLY KITE CONNECT v3 CLIENT ---
@@ -94,7 +103,6 @@ def get_kite_login_url(secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> str:
 
 
 def exchange_kite_request_token(request_token: str, secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> dict[str, Any]:
-    """Exchange a daily Zerodha Kite request_token (or full redirect URL) for a read-only access_token."""
     tok = request_token.strip()
     if "request_token=" in tok:
         parsed = urllib.parse.urlparse(tok)
@@ -151,7 +159,6 @@ def check_kite_status(secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> dict[str
 
 
 def fetch_kite_ltps(symbols: list[str], secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> dict[str, float]:
-    """Read-only Kite LTP fetch for NSE symbols. Returns {} gracefully if session expired."""
     if not symbols:
         return {}
     sec = load_external_secrets(secrets_path)
@@ -190,7 +197,6 @@ def fetch_kite_ltps(symbols: list[str], secrets_path: Path = DEFAULT_EXTERNAL_SE
 
 
 def fetch_live_intraday_0920_1520_returns(secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> tuple[float, float] | None:
-    """Fetch today's strictly causal 09:20->15:20 IST NIFTY 50 & BANKNIFTY returns from Kite 5m bars."""
     sec = load_external_secrets(secrets_path)
     api_key = sec.get("ZERODHA_API_KEY", "")
     access_token = sec.get("ZERODHA_ACCESS_TOKEN", "")
@@ -199,7 +205,7 @@ def fetch_live_intraday_0920_1520_returns(secrets_path: Path = DEFAULT_EXTERNAL_
     hdr = {"X-Kite-Version": "3", "Authorization": f"token {api_key}:{access_token}"}
     today_str = dt.datetime.now(IST).strftime("%Y-%m-%d")
     rets = []
-    for tok in ("256265", "260105"):  # NIFTY 50, NIFTY BANK
+    for tok in ("256265", "260105"):
         url = f"https://api.kite.trade/instruments/historical/{tok}/5minute?from={today_str}&to={today_str}"
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=10) as resp:
@@ -236,6 +242,61 @@ def send_telegram_alert(text: str, secrets_path: Path = DEFAULT_EXTERNAL_SECRETS
         return {"ok": False, "error": str(e)}
 
 
+# --- DEDICATED V4 POD 2 & POD 4 SIGNAL GENERATORS ---
+
+def compute_v4_pod2_target(
+    trade_dt: pd.Timestamp,
+    cal: pd.DatetimeIndex,
+    nav_inr: float,
+    juniorbees_price: float,
+    weight: float = 0.24,
+) -> dict[str, dict[str, Any]]:
+    """
+    Dedicated canonical V4 Pod 2 target generator (T-2 15:20 -> T+5 15:20 clean VWAP).
+    Completely independent of v3 NEXT_OPEN Pod 2 output.
+    """
+    if not np.isfinite(juniorbees_price) or juniorbees_price <= 0.0:
+        raise IndiaShadowDataError(f"Invalid JUNIORBEES price for V4 Pod 2: {juniorbees_price}")
+    in_sip_t2 = _is_in_sip_window(pd.Timestamp(trade_dt).normalize(), cal)
+    if not in_sip_t2:
+        return {}
+    qty = int(math.floor((nav_inr * weight) / juniorbees_price))
+    if qty <= 0:
+        return {}
+    return {
+        "JUNIORBEES": {
+            "qty": qty,
+            "price": float(juniorbees_price),
+            "pod": "POD2",
+            "is_equity_stt": True,
+        }
+    }
+
+
+def evaluate_pod4_gold_signal_strict(
+    gold_close_series: pd.Series,
+    cutoff_dt: pd.Timestamp,
+) -> bool:
+    """
+    Strict fail-closed Pod 4 (DIAG_5A: GOLDBEES > SMA126) evaluator.
+    Hard-fails if the Gold series' latest date is stale relative to `cutoff_dt` (zero silent fallback!).
+    """
+    s = gold_close_series.dropna().sort_index()
+    if len(s) < 126:
+        raise IndiaShadowDataError(f"Insufficient GOLDBEES history for Pod 4 SMA126: {len(s)} bars")
+    last_dt = pd.Timestamp(s.index[-1]).normalize()
+    req_dt = pd.Timestamp(cutoff_dt).normalize()
+    if last_dt < req_dt:
+        raise IndiaShadowDataError(
+            f"Stale GOLDBEES data for Pod 4: last date {last_dt.date()} < cutoff_dt {req_dt.date()}"
+        )
+    s_cut = s.loc[:req_dt]
+    if len(s_cut) < 126 or not np.isfinite(float(s_cut.iloc[-1])) or float(s_cut.iloc[-1]) <= 0:
+        raise IndiaShadowDataError(f"Invalid GOLDBEES close at {req_dt.date()}")
+    sma126 = float(s_cut.rolling(126, min_periods=126).mean().iloc[-1])
+    return bool(float(s_cut.iloc[-1]) > sma126)
+
+
 # --- VIRTUAL PAPER BROKER STATE & EXECUTION ENGINE ---
 
 def _new_track(name: str, capital_inr: float = DEFAULT_CAPITAL_INR) -> dict[str, Any]:
@@ -243,8 +304,8 @@ def _new_track(name: str, capital_inr: float = DEFAULT_CAPITAL_INR) -> dict[str,
         "track_id": name,
         "starting_capital_inr": float(capital_inr),
         "cash_inr": float(capital_inr),
-        "positions": {},  # sym -> {qty, avg_price, pod, entry_date, is_equity_stt}
-        "pod3_overnight": None,  # {entry_date, legs: {sym: {qty, entry_price, notional, margin_used}}, ...}
+        "positions": {},
+        "pod3_overnight": None,
         "shadow_state": None,
         "pod4_gold_active": False,
         "pod4_rebalance_date": None,
@@ -252,8 +313,8 @@ def _new_track(name: str, capital_inr: float = DEFAULT_CAPITAL_INR) -> dict[str,
         "total_dp_inr": 0.0,
         "total_mtf_interest_inr": 0.0,
         "total_rf_earned_inr": 0.0,
-        "tax_lots": {},  # sym -> list of {buy_date, qty, buy_price, is_equity_stt}
-        "realised_events": [],  # list of RealisedGainEvent dicts
+        "tax_lots": {},
+        "realised_events": [],
         "last_rebalance_date": None,
     }
 
@@ -261,7 +322,7 @@ def _new_track(name: str, capital_inr: float = DEFAULT_CAPITAL_INR) -> dict[str,
 def load_broker_state(state_path: Path = VP_STATE_PATH) -> dict[str, Any]:
     if not state_path.exists():
         return {
-            "schema_version": "apex_india_virtual_broker_v4",
+            "schema_version": "apex_india_virtual_broker_v4_1",
             "mode": MODE,
             "parameter_hash": PARAMETER_HASH,
             "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -282,8 +343,7 @@ def save_broker_state(state: dict[str, Any], state_path: Path = VP_STATE_PATH) -
     state_path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def append_blotter(entry: dict[str, Any], blotter_path: Path = VP_BLOTTER_PATH) -> dict[str, Any]:
-    """Append a tamper-evident SHA-256 hash-chained virtual trade fill to JSONL."""
+def append_blotter(entry: dict[str, Any], blotter_path: Path) -> dict[str, Any]:
     blotter_path.parent.mkdir(parents=True, exist_ok=True)
     prev_hash = "GENESIS"
     if blotter_path.exists():
@@ -303,7 +363,7 @@ def _reconstruct_tax_ledger(track: dict[str, Any]) -> IndiaFIFOTaxLedger:
     from collections import deque
     from src.india_tax_ledger import RealisedGainEvent, TaxLot
 
-    ledger = IndiaFIFOTaxLedger()
+    ledger = IndiaFIFOTaxLedger(use_historical_rates=True)
     for sym, lots in track.get("tax_lots", {}).items():
         ledger.lots[sym] = deque(
             TaxLot(
@@ -338,20 +398,196 @@ def _save_tax_ledger_to_track(track: dict[str, Any], ledger: IndiaFIFOTaxLedger)
     track["realised_events"] = [e.__dict__ for e in ledger.realised_events]
 
 
+# --- FULL POD 3 (IND_ON_RIP) 15:20 ENTRY -> OVERNIGHT STATE -> 09:20 EXIT LIFECYCLE ---
+
+def enter_pod3_overnight(
+    track: dict[str, Any],
+    pod3_eval: dict[str, Any],
+    prices: dict[str, float],
+    trade_date: str,
+    blotter_path: Path,
+) -> list[dict[str, Any]]:
+    """
+    Execute 15:20 IST Pod 3 MTF entry from `evaluate_pod3_ind_on_rip` output.
+    Persists exact `pod3_overnight` legs, deducts ₹20/leg entry brokerage + entry half-spread,
+    records FIFO buy lots into the track's unified tax ledger, and logs SHA-256 BUY_MTF fills.
+    """
+    if track.get("pod3_overnight") is not None:
+        return []  # already holding an overnight Pod 3 position; must exit at 09:20 first
+    if not pod3_eval or float(pod3_eval.get("total_overlay_notional_inr", 0.0)) <= 0.0:
+        return []
+
+    snap = pod3_eval.get("broker_mtf_snapshot") or default_zerodha_mtf_snapshot()
+    syms_cfg = snap.get("symbols", {})
+    ledger = _reconstruct_tax_ledger(track)
+    legs: dict[str, dict[str, Any]] = {}
+    fills: list[dict[str, Any]] = []
+
+    for sym, not_key in (("NIFTYBEES", "niftybees_notional_inr"), ("BANKBEES", "bankbees_notional_inr")):
+        target_not = float(pod3_eval.get(not_key, 0.0))
+        if target_not <= 0.0:
+            continue
+        px = float(prices.get(sym, 0.0))
+        if px <= 0.0 or not math.isfinite(px):
+            raise IndiaShadowDataError(f"Missing live/valid 15:20 price for Pod 3 {sym}")
+        qty = int(math.floor(target_not / px))
+        if qty <= 0:
+            continue
+        actual_not = qty * px
+        mgn_pct = float(syms_cfg.get(sym, {}).get("margin_pct", 25.0)) / 100.0
+        mgn_used = round(actual_not * mgn_pct, 2)
+        funded = round(max(0.0, actual_not - mgn_used), 2)
+        entry_spread = actual_not * ETF_POD3_HALF_SPREAD
+        entry_cost = round(MTF_BROK_PER_SIDE_INR + entry_spread, 2)
+
+        # Deduct entry brokerage + half-spread from cash (margin stays blocked in MTF)
+        track["cash_inr"] = round(track["cash_inr"] - entry_cost, 2)
+        track["total_charges_inr"] = round(track["total_charges_inr"] + entry_cost, 2)
+
+        # Record FIFO buy lot in THE SAME unified account tax ledger (tagged symbol for lot clarity)
+        ledger.record_buy(f"{sym}_P3", pd.Timestamp(trade_date), qty, px, is_equity_stt=True)
+
+        legs[sym] = {
+            "qty": qty,
+            "entry_price": round(px, 2),
+            "notional_inr": round(actual_not, 2),
+            "margin_used_inr": mgn_used,
+            "funded_inr": funded,
+        }
+        fills.append(
+            append_blotter(
+                {
+                    "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "trade_date": trade_date,
+                    "track": track["track_id"],
+                    "side": "BUY_MTF",
+                    "symbol": sym,
+                    "pod": "POD3_MTF",
+                    "qty": qty,
+                    "fill_price_inr": round(px, 2),
+                    "gross_inr": round(actual_not, 2),
+                    "charges_inr": entry_cost,
+                    "dp_inr": 0.0,
+                    "realised_pnl_inr": 0.0,
+                    "mtf_margin_used_inr": mgn_used,
+                    "mtf_funded_inr": funded,
+                },
+                blotter_path=blotter_path,
+            )
+        )
+
+    if legs:
+        track["pod3_overnight"] = {
+            "entry_date": trade_date,
+            "entry_ist": "15:20",
+            "exit_ist": "09:20",
+            "legs": legs,
+            "broker_mtf_snapshot": snap,
+        }
+        _save_tax_ledger_to_track(track, ledger)
+    return fills
+
+
+def exit_pod3_overnight(
+    track: dict[str, Any],
+    prices: dict[str, float],
+    exit_date: str,
+    blotter_path: Path,
+) -> list[dict[str, Any]]:
+    """
+    Execute next-session 09:20 IST Pod 3 MTF exit BEFORE any other rebalance.
+    Charges exact 0.04%/night funded interest + ₹20/leg exit brokerage + exit half-spread,
+    routes realised P&L into the track's unified FIFO tax ledger, and clears `pod3_overnight`.
+    """
+    p3 = track.get("pod3_overnight")
+    if not p3 or not p3.get("legs"):
+        return []
+
+    ledger = _reconstruct_tax_ledger(track)
+    fills: list[dict[str, Any]] = []
+    nights = max(1, int((pd.Timestamp(exit_date) - pd.Timestamp(p3["entry_date"])).days))
+
+    for sym, leg in sorted(p3["legs"].items()):
+        qty = int(leg["qty"])
+        ep = float(leg["entry_price"])
+        xp = float(prices.get(sym, 0.0))
+        if xp <= 0.0 or not math.isfinite(xp):
+            raise IndiaShadowDataError(f"Missing live/valid 09:20 exit price for Pod 3 {sym}")
+        funded = float(leg["funded_inr"])
+        gross_exit = qty * xp
+        gross_pnl = qty * (xp - ep)
+        mtf_interest = round(funded * MTF_DAILY_RATE * nights, 2)
+        exit_spread = gross_exit * ETF_POD3_HALF_SPREAD
+        exit_charges = round(MTF_BROK_PER_SIDE_INR + exit_spread, 2)
+        net_pnl = round(gross_pnl - exit_charges - mtf_interest, 2)
+
+        track["cash_inr"] = round(track["cash_inr"] + net_pnl, 2)
+        track["total_charges_inr"] = round(track["total_charges_inr"] + exit_charges, 2)
+        track["total_mtf_interest_inr"] = round(track["total_mtf_interest_inr"] + mtf_interest, 2)
+
+        evs = ledger.record_sell(f"{sym}_P3", pd.Timestamp(exit_date), qty, xp)
+        realised_fifo = round(sum(e.realised_pnl_inr for e in evs), 2)
+
+        fills.append(
+            append_blotter(
+                {
+                    "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "trade_date": exit_date,
+                    "track": track["track_id"],
+                    "side": "SELL_MTF",
+                    "symbol": sym,
+                    "pod": "POD3_MTF",
+                    "qty": qty,
+                    "fill_price_inr": round(xp, 2),
+                    "gross_inr": round(gross_exit, 2),
+                    "charges_inr": exit_charges,
+                    "mtf_interest_inr": mtf_interest,
+                    "dp_inr": 0.0,
+                    "realised_pnl_inr": realised_fifo,
+                    "net_cash_pnl_inr": net_pnl,
+                },
+                blotter_path=blotter_path,
+            )
+        )
+
+    track["pod3_overnight"] = None
+    _save_tax_ledger_to_track(track, ledger)
+    return fills
+
+
+def run_pod3_morning_exit_all(
+    state_path: Path = VP_STATE_PATH,
+    blotter_dir: Path = VP_DIR,
+    secrets_path: Path = DEFAULT_EXTERNAL_SECRETS,
+    override_prices: dict[str, float] | None = None,
+    exit_date: str | None = None,
+) -> dict[str, Any]:
+    """Explicit 09:20 IST morning exit handler for all tracks holding overnight Pod 3 legs."""
+    state = load_broker_state(state_path)
+    ex_dt = exit_date or dt.datetime.now(IST).strftime("%Y-%m-%d")
+    prices = override_prices or fetch_kite_ltps(["NIFTYBEES", "BANKBEES"], secrets_path)
+    all_fills: list[dict[str, Any]] = []
+    for tid, tr in state["tracks"].items():
+        if tr.get("pod3_overnight"):
+            fills = exit_pod3_overnight(tr, prices, ex_dt, blotter_path_for_track(tid, blotter_dir))
+            all_fills.extend(fills)
+    if all_fills:
+        save_broker_state(state, state_path)
+    return {"exit_date": ex_dt, "fills_count": len(all_fills), "fills": all_fills}
+
+
 def _execute_virtual_rebalance(
     track: dict[str, Any],
-    targets: dict[str, dict[str, Any]],  # sym -> {qty, price, pod, is_equity_stt}
+    targets: dict[str, dict[str, Any]],
     trade_date: str,
-    blotter_path: Path = VP_BLOTTER_PATH,
+    blotter_path: Path,
 ) -> list[dict[str, Any]]:
-    """Diff current positions vs target integer quantities, apply exact Zerodha charges/DP & FIFO tax lots."""
     ledger = _reconstruct_tax_ledger(track)
     fills: list[dict[str, Any]] = []
     pos = track["positions"]
-
     all_syms = sorted(set(pos.keys()) | set(targets.keys()))
 
-    # 1. Process SELLS first to free cash cleanly
+    # 1. SELLS first
     for sym in all_syms:
         cur_q = int(pos.get(sym, {}).get("qty", 0))
         tgt_q = int(targets.get(sym, {}).get("qty", 0))
@@ -363,9 +599,8 @@ def _execute_virtual_rebalance(
             gross = sell_q * px
             txn_cost = gross * rate
             dp = DP_CHARGE_INR
-            net_proceeds = gross - txn_cost - dp
 
-            track["cash_inr"] = round(track["cash_inr"] + net_proceeds, 2)
+            track["cash_inr"] = round(track["cash_inr"] + (gross - txn_cost - dp), 2)
             track["total_charges_inr"] = round(track["total_charges_inr"] + txn_cost, 2)
             track["total_dp_inr"] = round(track["total_dp_inr"] + dp, 2)
 
@@ -378,26 +613,27 @@ def _execute_virtual_rebalance(
                 pos[sym]["qty"] = tgt_q
                 pos[sym]["last_price"] = round(px, 2)
 
-            fill = append_blotter(
-                {
-                    "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "trade_date": trade_date,
-                    "track": track["track_id"],
-                    "side": "SELL",
-                    "symbol": sym,
-                    "pod": targets.get(sym, {}).get("pod") or pos.get(sym, {}).get("pod", "CORE"),
-                    "qty": sell_q,
-                    "fill_price_inr": round(px, 2),
-                    "gross_inr": round(gross, 2),
-                    "charges_inr": round(txn_cost, 2),
-                    "dp_inr": dp,
-                    "realised_pnl_inr": realised,
-                },
-                blotter_path=blotter_path,
+            fills.append(
+                append_blotter(
+                    {
+                        "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "trade_date": trade_date,
+                        "track": track["track_id"],
+                        "side": "SELL",
+                        "symbol": sym,
+                        "pod": targets.get(sym, {}).get("pod") or pos.get(sym, {}).get("pod", "CORE"),
+                        "qty": sell_q,
+                        "fill_price_inr": round(px, 2),
+                        "gross_inr": round(gross, 2),
+                        "charges_inr": round(txn_cost, 2),
+                        "dp_inr": dp,
+                        "realised_pnl_inr": realised,
+                    },
+                    blotter_path=blotter_path,
+                )
             )
-            fills.append(fill)
 
-    # 2. Process BUYS within available cash
+    # 2. BUYS within available cash
     for sym in all_syms:
         cur_q = int(pos.get(sym, {}).get("qty", 0))
         tgt_q = int(targets.get(sym, {}).get("qty", 0))
@@ -406,15 +642,13 @@ def _execute_virtual_rebalance(
             px = float(targets[sym]["price"])
             is_etf = sym in ("GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "MON100")
             rate = ETF_ONE_WAY_COST if is_etf else STOCK_ONE_WAY_COST
-            # Enforce exact cash conservation (never negative cash on Core!)
             max_aff = int(math.floor(max(0.0, track["cash_inr"]) / (px * (1.0 + rate))))
             buy_q = min(buy_q, max_aff)
             if buy_q <= 0:
                 continue
             gross = buy_q * px
             txn_cost = gross * rate
-            total_out = gross + txn_cost
-            track["cash_inr"] = round(track["cash_inr"] - total_out, 2)
+            track["cash_inr"] = round(track["cash_inr"] - (gross + txn_cost), 2)
             track["total_charges_inr"] = round(track["total_charges_inr"] + txn_cost, 2)
 
             is_eq_stt = bool(targets[sym].get("is_equity_stt", sym != "GOLDBEES"))
@@ -424,9 +658,8 @@ def _execute_virtual_rebalance(
                 old_q = int(pos[sym]["qty"])
                 old_avg = float(pos[sym]["avg_price"])
                 new_q = old_q + buy_q
-                new_avg = (old_q * old_avg + buy_q * px) / new_q
                 pos[sym]["qty"] = new_q
-                pos[sym]["avg_price"] = round(new_avg, 2)
+                pos[sym]["avg_price"] = round((old_q * old_avg + buy_q * px) / new_q, 2)
                 pos[sym]["last_price"] = round(px, 2)
             else:
                 pos[sym] = {
@@ -438,24 +671,25 @@ def _execute_virtual_rebalance(
                     "is_equity_stt": is_eq_stt,
                 }
 
-            fill = append_blotter(
-                {
-                    "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "trade_date": trade_date,
-                    "track": track["track_id"],
-                    "side": "BUY",
-                    "symbol": sym,
-                    "pod": targets[sym]["pod"],
-                    "qty": buy_q,
-                    "fill_price_inr": round(px, 2),
-                    "gross_inr": round(gross, 2),
-                    "charges_inr": round(txn_cost, 2),
-                    "dp_inr": 0.0,
-                    "realised_pnl_inr": 0.0,
-                },
-                blotter_path=blotter_path,
+            fills.append(
+                append_blotter(
+                    {
+                        "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "trade_date": trade_date,
+                        "track": track["track_id"],
+                        "side": "BUY",
+                        "symbol": sym,
+                        "pod": targets[sym]["pod"],
+                        "qty": buy_q,
+                        "fill_price_inr": round(px, 2),
+                        "gross_inr": round(gross, 2),
+                        "charges_inr": round(txn_cost, 2),
+                        "dp_inr": 0.0,
+                        "realised_pnl_inr": 0.0,
+                    },
+                    blotter_path=blotter_path,
+                )
             )
-            fills.append(fill)
 
     _save_tax_ledger_to_track(track, ledger)
     return fills
@@ -489,7 +723,6 @@ def compute_track_valuation(track: dict[str, Any], live_prices: dict[str, float]
             "holding_days": hdays,
         })
 
-    # Add Pod 3 overnight mark-to-market if active
     p3_notional = 0.0
     p3_pnl = 0.0
     if track.get("pod3_overnight"):
@@ -534,19 +767,36 @@ def compute_track_valuation(track: dict[str, Any], live_prices: dict[str, float]
     }
 
 
+def _sanitized_official_gold_series(panel: dict[str, Any]) -> pd.Series:
+    """Official NSE CM Bhavcopy GOLDBEES cumulative series with 2019-12-23 100:1 split sanitized."""
+    g = panel["etfs"]["GOLDBEES"].copy()
+    r = g["r_cc"].fillna(0.0).copy()
+    # Sanitize the known single-day 2019-12-23 100:1 split PREVCLOSE artifact (r_cc == -0.50 clip)
+    split_dt = pd.Timestamp("2019-12-23")
+    if split_dt in r.index and abs(float(r.loc[split_dt])) > 0.25:
+        r.loc[split_dt] = 0.0
+    return (1.0 + r).cumprod() * 100.0
+
+
 def run_shadow_cycle(
     refresh_nse: bool = False,
     evaluate_pod3: bool = False,
     send_telegram: bool = False,
     state_path: Path = VP_STATE_PATH,
-    blotter_path: Path = VP_BLOTTER_PATH,
+    blotter_dir: Path = VP_DIR,
     nav_path: Path = VP_NAV_PATH,
     secrets_path: Path = DEFAULT_EXTERNAL_SECRETS,
+    override_intraday_rets: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
     """
     Execute one complete, strictly causal, stateful virtual paper-trading cycle for BOTH tracks
-    (V4_4POD and V3_FROZEN), record SHA-256 blotter fills, update daily NAV history, and optionally
-    dispatch a Telegram briefing. ZERO live orders.
+    (V4_4POD and V3_FROZEN) with:
+      - Separate SHA-256 blotters & separate unified FIFO tax ledgers
+      - Explicit exit of any stale overnight Pod 3 legs BEFORE rebalancing
+      - Dedicated V4 Pod 2 (`T-2 15:20`) target generator
+      - Fail-closed Pod 4 Gold freshness guard
+      - 0.0% fictional yield on idle MTF cash
+      - Full Pod 3 `15:20` MTF entry execution when `evaluate_pod3=True` (or `override_intraday_rets` provided).
     """
     if refresh_nse:
         update_official_nse_cache()
@@ -563,20 +813,10 @@ def run_shadow_cycle(
         state["nifty50_start_close"] = round(n50_last, 2)
     state["last_bhavcopy_date"] = trade_date
 
-    # Compute Pod 4 (DIAG_5A Pure Gold-INR) signal strictly causal at cutoff_dt
-    # Use official Kite split-adjusted GOLDBEES if cached, else official NSE CM Bhavcopy
-    kite_daily_p = REPO / "data" / "nse_cache" / "kite_diagonal_daily_2015_2026.parquet"
-    if kite_daily_p.exists():
-        kd = pd.read_parquet(kite_daily_p)
-        gb_s = kd[kd["symbol"] == "GOLDBEES"].set_index("date")["close"].sort_index()
-        gb_last = float(gb_s.iloc[-1])
-        gb_sma126 = float(gb_s.rolling(126, min_periods=126).mean().iloc[-1])
-        gold_diag_up = gb_last > gb_sma126
-    else:
-        gb_tr = panel["etfs"]["GOLDBEES"]["tr_px"].ffill()
-        gold_diag_up = float(gb_tr.iloc[-1]) > float(gb_tr.rolling(126, min_periods=126).mean().iloc[-1])
+    # Strict fail-closed Pod 4 Gold signal from official NSE Bhavcopy (auto-advances with cutoff_dt!)
+    gold_series = _sanitized_official_gold_series(panel)
+    gold_diag_up = evaluate_pod4_gold_signal_strict(gold_series, cutoff_dt)
 
-    # Collect latest Bhavcopy closes + live Kite LTPs (if Kite token active)
     raw_c_last = panel["raw_c"].iloc[-1].dropna().to_dict()
     bhav_prices = {k: float(v) for k, v in raw_c_last.items() if float(v) > 0}
     for etf in ("GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES"):
@@ -584,32 +824,33 @@ def run_shadow_cycle(
         if pd.notna(px) and float(px) > 0:
             bhav_prices[etf] = float(px)
 
-    # Fetch live Kite LTPs for currently held + ETF symbols
     watch_syms = set(["NIFTY50", "BANKNIFTY", "GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES"])
     for tr in state["tracks"].values():
         watch_syms.update(tr["positions"].keys())
     live_ltps = fetch_kite_ltps(sorted(watch_syms), secrets_path)
     prices = {**bhav_prices, **live_ltps}
 
-    # Optional intraday Pod 3 returns (live Kite 5m)
-    id_rets = fetch_live_intraday_0920_1520_returns(secrets_path) if evaluate_pod3 else None
+    id_rets = (
+        override_intraday_rets
+        if override_intraday_rets is not None
+        else (fetch_live_intraday_0920_1520_returns(secrets_path) if evaluate_pod3 else None)
+    )
     mtf_snap = default_zerodha_mtf_snapshot()
 
     all_fills: list[dict[str, Any]] = []
     summaries: dict[str, Any] = {}
 
     for track_id, tr in state["tracks"].items():
-        # Accrue 1 day of LIQUIDBEES RF yield on idle cash if new date
-        if tr.get("last_rebalance_date") and tr["last_rebalance_date"] != trade_date and tr["cash_inr"] > 0:
-            rf_inr = round(tr["cash_inr"] * RF_DAILY, 2)
-            tr["cash_inr"] = round(tr["cash_inr"] + rf_inr, 2)
-            tr["total_rf_earned_inr"] = round(tr["total_rf_earned_inr"] + rf_inr, 2)
+        b_path = blotter_path_for_track(track_id, blotter_dir)
 
-        # Compute current total NAV to size targets accurately
+        # 0. Safety: exit any prior-day overnight Pod 3 position BEFORE rebalancing
+        if tr.get("pod3_overnight") and tr["pod3_overnight"].get("entry_date") != trade_date:
+            all_fills.extend(exit_pod3_overnight(tr, prices, trade_date, b_path))
+
+        # 0.0% fictional yield on idle free MTF cash (no automatic RF credit!)
         val_now = compute_track_valuation(tr, prices, trade_date)
         nav = val_now["nav_inr"]
 
-        # Run stateful v3.0 shadow signal (strictly monthly picks, weekly Dual Crash Shield!)
         rec, new_sh_state = compute_stateful_shadow_signal(
             panel=panel,
             nifty=nifty,
@@ -623,40 +864,27 @@ def run_shadow_cycle(
         )
         tr["shadow_state"] = new_sh_state
 
-        # Build target integer shares per track
         targets: dict[str, dict[str, Any]] = {}
         if track_id == "V3_FROZEN":
-            # 70% Pod 1 + 30% Pod 2 (exact v3.0 weights)
             for sym, info in rec["pod1_ex_top30_orders"].items():
                 px = float(prices.get(sym, info["ref_price_inr"]))
-                targets[sym] = {
-                    "qty": int(info["qty"]),
-                    "price": px,
-                    "pod": "POD1",
-                    "is_equity_stt": sym != "GOLDBEES",
-                }
+                targets[sym] = {"qty": int(info["qty"]), "price": px, "pod": "POD1", "is_equity_stt": sym != "GOLDBEES"}
             for sym, info in rec["pod2_sip_orders"].items():
                 px = float(prices.get(sym, info["ref_price_inr"]))
                 targets[sym] = {"qty": int(info["qty"]), "price": px, "pod": "POD2", "is_equity_stt": True}
         else:
-            # V4_4POD: 80% Core (56% P1 + 24% P2 Clean VWAP) + 20% Pod 4 (DIAG_5A Gold > SMA126)
+            # V4_4POD: 56% Pod 1 + 24% dedicated V4 Pod 2 (T-2 15:20) + 20% Pod 4 (DIAG_5A Gold)
             for sym, info in rec["pod1_ex_top30_orders"].items():
                 px = float(prices.get(sym, info["ref_price_inr"]))
                 scaled_q = int(math.floor(info["qty"] * 0.80))
                 if scaled_q > 0:
-                    targets[sym] = {
-                        "qty": scaled_q,
-                        "price": px,
-                        "pod": "POD1",
-                        "is_equity_stt": sym != "GOLDBEES",
-                    }
-            for sym, info in rec["pod2_sip_orders"].items():
-                px = float(prices.get(sym, info["ref_price_inr"]))
-                scaled_q = int(math.floor(info["qty"] * 0.80))
-                if scaled_q > 0:
-                    targets[sym] = {"qty": scaled_q, "price": px, "pod": "POD2", "is_equity_stt": True}
+                    targets[sym] = {"qty": scaled_q, "price": px, "pod": "POD1", "is_equity_stt": sym != "GOLDBEES"}
 
-            # Pod 4 monthly refresh check
+            # Dedicated V4 Pod 2 target generator (T-2 15:20 -> T+5 15:20)
+            p2_v4 = compute_v4_pod2_target(cutoff_dt, cal, nav, float(prices["JUNIORBEES"]), weight=0.24)
+            targets.update(p2_v4)
+
+            # Pod 4 monthly refresh
             prev_p4_dt = pd.Timestamp(tr["pod4_rebalance_date"]) if tr.get("pod4_rebalance_date") else None
             if prev_p4_dt is None or (cutoff_dt.year, cutoff_dt.month) != (prev_p4_dt.year, prev_p4_dt.month):
                 tr["pod4_gold_active"] = bool(gold_diag_up)
@@ -669,21 +897,29 @@ def run_shadow_cycle(
                     if "GOLDBEES" in targets:
                         targets["GOLDBEES"]["qty"] += g_q
                     else:
-                        targets["GOLDBEES"] = {
-                            "qty": g_q,
-                            "price": g_px,
-                            "pod": "POD4_GOLD",
-                            "is_equity_stt": False,
-                        }
+                        targets["GOLDBEES"] = {"qty": g_q, "price": g_px, "pod": "POD4_GOLD", "is_equity_stt": False}
 
-        fills = _execute_virtual_rebalance(tr, targets, trade_date, blotter_path=blotter_path)
-        all_fills.extend(fills)
+        all_fills.extend(_execute_virtual_rebalance(tr, targets, trade_date, b_path))
+
+        # Execute 15:20 IST Pod 3 MTF entry using ACTUAL post-rebalance free cash & core invested!
+        if id_rets is not None:
+            post_val = compute_track_valuation(tr, prices, trade_date)
+            p3_eval = evaluate_pod3_ind_on_rip(
+                id_rets[0],
+                id_rets[1],
+                free_cash_inr=post_val["free_cash_inr"],
+                core_invested_inr=post_val["core_invested_inr"],
+                capital_inr=post_val["nav_inr"],
+                overlay_x=1.50,
+                mtf_snapshot=mtf_snap,
+            )
+            all_fills.extend(enter_pod3_overnight(tr, p3_eval, prices, trade_date, b_path))
+
         tr["last_rebalance_date"] = trade_date
         summaries[track_id] = compute_track_valuation(tr, prices, trade_date)
 
     save_broker_state(state, state_path)
 
-    # Append daily NAV snapshot (idempotent per trade_date)
     nav_entry = {
         "date": trade_date,
         "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -712,12 +948,10 @@ def run_shadow_cycle(
             f"_Mode: PAPER SHADOW ONLY (Zero Live Orders)_\n\n"
             f"*4-Pod v4.0:* `₹{v4['nav_inr']:,.0f}` (`{v4['total_return_pct']:+.2f}%`)\n"
             f"  • Free Cash: `₹{v4['free_cash_inr']:,.0f}` | Invested: `₹{v4['core_invested_inr']:,.0f}`\n"
+            f"  • Pod 3 MTF Notional: `₹{v4['pod3_overnight_notional_inr']:,.0f}` | Lev: `{v4['combined_leverage']:.2f}x`\n"
             f"  • Regime: `{reg}` | Pod 4 Gold: `{'ON' if v4['pod4_gold_active'] else 'CASH'}`\n"
-            f"  • Holdings ({len(v4['holdings'])}): "
-            + ", ".join(f"{h['symbol']}({h['qty']})" for h in v4["holdings"][:10])
-            + f"\n\n*Frozen v3.0:* `₹{v3['nav_inr']:,.0f}` (`{v3['total_return_pct']:+.2f}%`)\n"
-            f"*Nifty 50:* `{n50_last:,.1f}` (`{nav_entry['nifty50_ret_pct']:+.2f}%`)\n"
-            f"*Fills Today:* `{len(all_fills)}` | *Tax Accrued (v4):* `₹{v4['total_tax_accrued_inr']:,.0f}`"
+            f"*Frozen v3.0:* `₹{v3['nav_inr']:,.0f}` (`{v3['total_return_pct']:+.2f}%`)\n"
+            f"*Nifty 50:* `{n50_last:,.1f}` (`{nav_entry['nifty50_ret_pct']:+.2f}%`) | *Fills:* `{len(all_fills)}`"
         )
         tg_res = send_telegram_alert(msg, secrets_path)
 

@@ -1,11 +1,11 @@
 {
-  "created_utc": "2026-12-23T00:54:17Z",
+  "created_utc": "2026-12-23T01:24:42Z",
   "last_bhavcopy_date": "2026-12-22",
-  "last_updated_utc": "2026-12-23T00:54:20Z",
+  "last_updated_utc": "2026-12-23T01:24:45Z",
   "mode": "PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS",
   "nifty50_start_close": 25465.2,
   "parameter_hash": "0df412ee4b2da82958e2cb76d5de13e873c66464c2c030a816121048dbd150e3",
-  "schema_version": "apex_india_virtual_broker_v4",
+  "schema_version": "apex_india_virtual_broker_v4_1",
   "tracks": {
     "V3_FROZEN": {
       "cash_inr": 100173.99,

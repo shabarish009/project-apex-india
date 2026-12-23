@@ -1,27 +1,16 @@
 """
-Project APEX-India — CANONICAL 4-POD v4.0 AUDIT (Pre-Tax & Exact Path-Dependent Indian FIFO Post-Tax).
+Project APEX-India — CANONICAL 4-POD v4.0 AUDIT (Remediation Complete per ChatGPT Audit of 344f38a).
 
-Mechanically composes our 4 verified, zero-tuned, 100% survivorship-free components on official
-Indian exchange data (5,074,486 NSE EQ Bhavcopy rows + 2,742 Nifty 50 Index Bhavcopy days +
-official Zerodha Kite 5m executable ETF bars) WITHOUT modifying Frozen v3.0:
-
-  1. Pod 1 (56%, Frozen Top-8): Complete NSE EQ Bhavcopy Ex-Top30 Sortino-VR(5) + 52W-High +
-     Weekly Dual Crash Shield, exact NEXT_OPEN + 35 bps RT + ₹15.93 DP + NEXT_OPEN GOLDBEES.
-  2. Pod 2 (24%, Clean 15:20 IST VWAP): P4_SIP_CALENDAR ([T-2, T+5]) on official NSE CM Bhavcopy
-     JUNIORBEES executed at liquid 15:00-15:30 IST closing VWAP (eliminates 09:15:00 freak ticks)
-     + 5 bps one-way + ₹15.93 DP.
-  3. Pod 4 (20%, DIAG_5A Pure Domestic Gold-INR): 100% GOLDBEES when Close > SMA126, else LIQUIDBEES
-     (6.25%/yr), monthly rebalance, strict NEXT_CLOSE liquid 15:20 VWAP + 5 bps + ₹15.93 DP.
-     (Zero RBI overseas-cap risk; zero Indian equity beta.)
-  4. Pod 3 (1.5x Overlay, FROZEN PROSPECTIVE): Actual executable NIFTYBEES & BANKBEES 5m Kite bars
-     (15:20 -> 09:20 IST, +0.75% / +1.00%) under the EXACT Zerodha Free-Cash MTF State Machine
-     using exact daily free cash from Pod 1 + Pod 2 + Pod 4.
-
-Reports BOTH:
-  - Pre-Tax CAGR, Vol, True Indian Excess Sharpe (RF=6.25%/yr), Raw Sharpe, Max DD, Calmar, ₹3L->₹
-  - Exact Path-Dependent Indian Post-Tax CAGR & ₹3L->₹ using our pytest-verified `IndiaFIFOTaxLedger`
-    (Section 111A 20.8% STCG, Section 112A 13.0% LTCG above ₹1.25L/FY, conservative 31.2% slab on
-    GOLDBEES, intra-year setoff + 8-FY carry-forward, taxes paid in cash every March 31).
+All 4 Audit Requirements Implemented with Zero Strategy Parameter Changes:
+  1. Canonical Pod 2 (24%): Exact `T-2 15:20 -> T+5 15:20` clean VWAP execution (NO T-3 shift!).
+  2. ONE Unified Account-Level FIFO Indian Tax Ledger (`IndiaFIFOTaxLedger(use_historical_rates=True)`)
+     across ALL 4 pods (Pod 1 equities/Gold, Pod 2 JUNIORBEES, Pod 4 GOLDBEES, AND Pod 3 NIFTYBEES/
+     BANKBEES individual lots) with ONE shared Section 112A annual exemption, ONE shared 8-FY STCL/
+     LTCL carry-forward queue, exact historical statutory Indian tax rates by transfer date
+     (15%->20% STCG, 0%->10%->12.5% LTCG, exact Gold ETF regimes), and ONE cash tax-payment account!
+  3. Zero fictional yield on free cash held as Zerodha MTF fuel (0.0% on idle MTF cash).
+  4. Includes `V3_FROZEN_CORRECTED_DATA` benchmark fixing ONLY the `2019-12-23` 100:1 split PREVCLOSE
+     glitch on GOLDBEES (zero strategy parameter edits; immutable v3.0 CSV untouched).
 
 Outputs:
   - results/india_canonical_4pod_v4_audit.csv
@@ -46,7 +35,7 @@ from research.run_apex_diagonal_round1 import (
     CORE_DAILY,
     DP_CHARGE_INR,
     ETF_ONE_WAY_COST,
-    RF_DAILY,
+    KITE_DAILY,
     block_bootstrap_p_beat,
     calc_metrics,
 )
@@ -56,255 +45,287 @@ CACHE_5M = REPO / "data" / "nse_cache" / "kite_etfs_nb_bb_5m_2021_2026.parquet"
 OUT_AUDIT = REPO / "results" / "india_canonical_4pod_v4_audit.csv"
 OUT_DAILY = REPO / "results" / "india_canonical_4pod_v4_daily_returns.csv"
 
+STOCK_ONE_WAY_COST = 0.00175
 MTF_BROK_RT_INR = 40.0
 MTF_DAILY_RATE = 0.0004
 ETF_POD3_SPREAD_RT = 0.0005
+FREE_MTF_CASH_DAILY_YIELD = 0.0  # Strict 0% yield on free cash preserved for Zerodha MTF
 
 
-def simulate_pod2_clean_vwap_with_tax(
-    panel: dict[str, Any],
-    start_capital_inr: float = 72_000.0,
-) -> dict[str, Any]:
-    """Pod 2 P4_SIP_CALENDAR [T-2, T+5] executed at liquid 15:20 IST VWAP (T-3 close -> T+5 close) + exact FIFO tax."""
+def sanitize_panel_goldbees(panel: dict[str, Any], kite_gold: pd.Series) -> dict[str, Any]:
+    """Repair ONLY the 2019-12-23 100:1 split PREVCLOSE glitch on GOLDBEES inside panel['etfs']."""
     cal = panel["cal"]
+    p_fix = dict(panel)
+    p_fix["etfs"] = {k: v.copy() for k, v in panel["etfs"].items()}
+    g = p_fix["etfs"]["GOLDBEES"].reindex(cal).copy()
+    kg = kite_gold.reindex(cal).ffill()
+    kg_ret = kg.pct_change(fill_method=None).fillna(0.0)
+    # Replace ONLY the split-glitch day(s) where raw Bhavcopy r_cc diverges > 25% from split-adjusted Kite
+    bad = (g["r_cc"].fillna(0.0) - kg_ret).abs() > 0.25
+    if bad.any():
+        g.loc[bad, "r_cc"] = kg_ret.loc[bad]
+        g.loc[bad, "r_co"] = kg_ret.loc[bad]
+        g.loc[bad, "r_oc"] = 0.0
+    g["tr_px"] = (1.0 + g["r_cc"].fillna(0.0)).cumprod()
+    p_fix["etfs"]["GOLDBEES"] = g
+    return p_fix
+
+
+def simulate_unified_account_v4(
+    panel: dict[str, Any],
+    nifty: pd.Series,
+    kite_gold: pd.Series,
+    k5m: pd.DataFrame | None = None,
+    include_pod3: bool = False,
+    start_date: str = "2016-01-12",
+    start_capital_inr: float = DEFAULT_CAPITAL_INR,
+) -> dict[str, Any]:
+    """
+    SINGLE UNIFIED ACCOUNT-LEVEL SIMULATION OF 4-POD v4.0:
+      - 56% Pod 1 (Frozen Top-8 + Weekly Dual Crash Shield, NEXT_OPEN)
+      - 24% Pod 2 (Canonical T-2 15:20 -> T+5 15:20 clean VWAP JUNIORBEES)
+      - 20% Pod 4 (DIAG_5A Pure Domestic Gold-INR: GOLDBEES > SMA126 else cash, NEXT_CLOSE)
+      - Optional 1.5x Frozen 09:20 Real-ETF Pod 3 (NIFTYBEES / BANKBEES) under exact Zerodha Free-Cash MTF
+      - 0.0% fictional yield on idle free MTF cash
+      - ONE SINGLE `IndiaFIFOTaxLedger(use_historical_rates=True)` across ALL 4 pods & Pod 3 lots!
+    """
+    cal = panel["cal"]
+    r_cc = panel["r_cc"]
+    r_co = panel["r_co"]
+    r_oc = panel["r_oc"]
+    tr_px = panel["tr_px"]
+    raw_c = panel["raw_c"]
+    tval = panel["tval"]
+    gold = panel["etfs"]["GOLDBEES"]
     jb = panel["etfs"]["JUNIORBEES"]
+
+    # --- Pod 1 strictly causal indicators (exact v3.0 frozen formulas) ---
+    vol60 = r_cc.rolling(60, min_periods=40).std().shift(1) * np.sqrt(252.0)
+    med_tval = tval.rolling(60, min_periods=40).median().shift(1)
+    traded_prev = raw_c.shift(1).notna()
+    base_ok = traded_prev & (raw_c.shift(1) >= 50.0) & (vol60 <= 0.80) & (vol60 > 0.05)
+    liq_rank = med_tval.where(base_ok).rank(axis=1, ascending=False)
+    elig_ex30 = (liq_rank >= 31) & (liq_rank <= 125)
+
+    sma200 = tr_px.rolling(200, min_periods=120).mean().shift(1)
+    breadth = (tr_px.shift(1) > sma200).where(elig_ex30).mean(axis=1).fillna(0.5)
+
+    neg_r = r_cc.clip(upper=0.0)
+    down_vol60 = np.sqrt((neg_r ** 2).rolling(60, min_periods=40).mean()).shift(1) * np.sqrt(252.0)
+    r6 = tr_px.shift(10) / tr_px.shift(126) - 1.0
+    r12 = tr_px.shift(10) / tr_px.shift(252) - 1.0
+    r5 = tr_px / tr_px.shift(5) - 1.0
+    vr5 = (
+        r5.rolling(126, min_periods=60).var().shift(1)
+        / (5.0 * r_cc.rolling(126, min_periods=60).var().shift(1).replace(0, np.nan))
+    ).clip(0.2, 2.5)
+    vr_gate = (vr5 - 0.85).clip(lower=0.0)
+    near_52w = (tr_px.shift(1) / tr_px.rolling(252, min_periods=120).max().shift(1)).clip(0.0, 1.0)
+    sc_master = (
+        (near_52w ** 2) * ((0.5 * r6 + 0.5 * r12) / down_vol60.replace(0, np.nan)) * vr_gate
+    ).where(r6 > 0.0, np.nan)
+
+    nifty_aligned = nifty.reindex(cal).ffill()
+    gold_tr = kite_gold.reindex(cal).ffill()
+    gold_cc = gold_tr.pct_change(fill_method=None).fillna(0.0).values
+    gold_co = gold["r_co"].reindex(cal).fillna(0.0).values
+    gold_oc = gold["r_oc"].reindex(cal).fillna(0.0).values
+    gold_px = gold_tr.values
+    gold_open_px = (gold_tr.shift(1) * (1.0 + gold["r_co"].reindex(cal).fillna(0.0))).ffill().values
+
     jb_tr = jb["tr_px"].reindex(cal).ffill()
     jb_cc = jb_tr.pct_change(fill_method=None).fillna(0.0).values
     jb_px = jb_tr.values
 
+    nifty_ok = nifty_aligned.shift(1) > nifty_aligned.rolling(200).mean().shift(1)
+    gold_up = (
+        gold_tr.ewm(span=20, adjust=False).mean().shift(1)
+        > gold_tr.ewm(span=60, adjust=False).mean().shift(1)
+    )
+    gold_sma126 = gold_tr.rolling(126, min_periods=126).mean()
+
+    m_chg = cal.to_series().dt.month.ne(cal.to_series().dt.month.shift(1)).fillna(False).values
+    wk_chg = cal.to_series().dt.isocalendar().week.ne(cal.to_series().dt.isocalendar().week.shift(1)).fillna(False).values
+
+    # Canonical Pod 2 [T-2, T+5] exact T-2 15:20 entry (NO T-3 roll!)
     ym = cal.to_period("M")
     td_in_m = cal.to_series().groupby(ym).cumcount() + 1
     td_from_end = cal.to_series().groupby(ym).cumcount(ascending=False)
-    in_sip = ((td_from_end <= 1) | (td_in_m <= 5)).values
-    # Enter at Close[T-3] (100% deterministic NSE calendar) -> hold through Close[T+5]
-    target_w = np.roll(in_sip, -1)
-    target_w[-1] = in_sip[-1]
+    in_sip_t2 = ((td_from_end <= 1) | (td_in_m <= 5)).values
 
-    w_held = 0.0
-    eq_pre = float(start_capital_inr)
-    eq_post = float(start_capital_inr)
-    r_pre = np.zeros(len(cal), dtype=np.float64)
-    r_post = np.zeros(len(cal), dtype=np.float64)
-    cash_w = np.ones(len(cal), dtype=np.float64)
-
-    ledger = IndiaFIFOTaxLedger()
-    qty = 0.0
-    paid_fys: set[str] = set()
-
-    for i in range(255, len(cal)):
-        dt_i = cal[i]
-        cur_fy, prev_fy = indian_fy(dt_i), indian_fy(cal[i - 1])
-        tax_drag = 0.0
-        if cur_fy != prev_fy and prev_fy not in paid_fys:
-            paid_fys.add(prev_fy)
-            sched = {r["fy"]: r["total_tax_inr"] for r in ledger.compute_fy_tax_schedule()}
-            due = float(sched.get(prev_fy, 0.0))
-            if due > 0.0 and eq_post > 5_000.0:
-                tax_drag = min(0.50, due / eq_post)
-                eq_post -= due
-
-        r_gross = w_held * float(jb_cc[i]) + (1.0 - w_held) * RF_DAILY
-        w_new = 1.0 if bool(target_w[i]) else 0.0
-        dw = w_new - w_held
-
-        cost_pre = abs(dw) * ETF_ONE_WAY_COST + ((DP_CHARGE_INR / max(eq_pre, 20_000.0)) if dw < -1e-6 else 0.0)
-        cost_post = abs(dw) * ETF_ONE_WAY_COST + ((DP_CHARGE_INR / max(eq_post, 20_000.0)) if dw < -1e-6 else 0.0)
-
-        eq_at_close = eq_post * (1.0 + r_gross)
-        px_i = float(jb_px[i])
-        if abs(dw) > 1e-6 and np.isfinite(px_i) and px_i > 0:
-            if dw > 0:
-                buy_q = (eq_at_close * w_new) / px_i
-                ledger.record_buy("JUNIORBEES", dt_i, buy_q, px_i, is_equity_stt=True)
-                qty = buy_q
-            else:
-                if qty > 0:
-                    ledger.record_sell("JUNIORBEES", dt_i, qty, px_i)
-                    qty = 0.0
-
-        rp = (1.0 + r_gross) * (1.0 - cost_pre) - 1.0
-        rt_raw = (1.0 + r_gross) * (1.0 - cost_post) - 1.0
-        rt = (1.0 - tax_drag) * (1.0 + rt_raw) - 1.0
-        r_pre[i], r_post[i] = rp, rt
-        eq_pre *= (1.0 + rp)
-        eq_post *= (1.0 + rt_raw)
-        w_held = w_new
-        cash_w[i] = 1.0 - w_held
-
-    last_fy = indian_fy(cal[-1])
-    if last_fy not in paid_fys:
-        due = sum(r["total_tax_inr"] for r in ledger.compute_fy_tax_schedule() if r["fy"] == last_fy)
-        if due > 0 and eq_post > 0:
-            r_post[-1] = (1.0 + r_post[-1]) * (1.0 - min(0.5, due / eq_post)) - 1.0
-            eq_post -= due
-
-    return {
-        "r_pre": pd.Series(r_pre, index=cal),
-        "r_post": pd.Series(r_post, index=cal),
-        "cash_w": pd.Series(cash_w, index=cal),
-    }
-
-
-def simulate_pod4_gold_diag_with_tax(
-    panel: dict[str, Any],
-    kite_gold_close: pd.Series,
-    start_capital_inr: float = 60_000.0,
-) -> dict[str, Any]:
-    """Pod 4 (DIAG_5A Pure Domestic Gold-INR): 100% GOLDBEES if Close > SMA126 else LIQUIDBEES, strict NEXT_CLOSE + FIFO tax."""
-    cal = panel["cal"]
-    # Use official Zerodha Kite split-adjusted GOLDBEES close (immune to 2019-12-23 100:1 Bhavcopy PREVCLOSE glitch!)
-    gb_tr = kite_gold_close.reindex(cal).ffill()
-    gb_cc = gb_tr.pct_change(fill_method=None).fillna(0.0).values
-    gb_px = gb_tr.values
-    gb_sma = gb_tr.rolling(126, min_periods=126).mean()
-
-    m_chg = cal.to_series().dt.month.ne(cal.to_series().dt.month.shift(1)).fillna(False).values
-    # Strictly causal signal computed at Close[t] -> installed at Close[t+1] (NEXT_CLOSE)
-    sig_w = np.zeros(len(cal), dtype=np.float64)
-    cur_sig = 0.0
+    # Pod 4 strictly causal NEXT_CLOSE signal (computed at Close[i], executed at Close[i+1])
+    p4_sig = np.zeros(len(cal), dtype=np.float64)
+    cur_p4 = 0.0
     for i in range(len(cal)):
         if m_chg[i] or i == 254:
-            if pd.notna(gb_tr.iloc[i]) and pd.notna(gb_sma.iloc[i]):
-                cur_sig = 1.0 if float(gb_tr.iloc[i]) > float(gb_sma.iloc[i]) else 0.0
-        sig_w[i] = cur_sig
+            if pd.notna(gold_tr.iloc[i]) and pd.notna(gold_sma126.iloc[i]):
+                cur_p4 = 1.0 if float(gold_tr.iloc[i]) > float(gold_sma126.iloc[i]) else 0.0
+        p4_sig[i] = cur_p4
 
-    w_held = 0.0
+    # Pod 3 Kite 5m preparation (if enabled)
+    n_id = b_id = nb_e1520 = nb_x0920 = bb_e1520 = bb_x0920 = None
+    if include_pod3 and k5m is not None:
+        p_o920 = k5m[k5m["hhmm"] == "09:20"].pivot(index="date", columns="symbol", values="open").sort_index()
+        p_c920 = k5m[k5m["hhmm"] == "09:20"].pivot(index="date", columns="symbol", values="close").sort_index()
+        p_c1520 = k5m[k5m["hhmm"] == "15:20"].pivot(index="date", columns="symbol", values="close").sort_index()
+        n_id = (p_c1520["NIFTY50"] / p_o920["NIFTY50"] - 1.0).reindex(cal)
+        b_id = (p_c1520["BANKNIFTY"] / p_o920["BANKNIFTY"] - 1.0).reindex(cal)
+        nb_e1520 = p_c1520["NIFTYBEES"].reindex(cal)
+        nb_x0920 = p_c920["NIFTYBEES"].shift(-1).reindex(cal)
+        bb_e1520 = p_c1520["BANKBEES"].reindex(cal)
+        bb_x0920 = p_c920["BANKBEES"].shift(-1).reindex(cal)
+
+    syms = list(r_cc.columns)
+    sym_idx = {s: j for j, s in enumerate(syms)}
+    n_syms = len(syms)
+    co_mat = r_co.fillna(0.0).values
+    oc_mat = r_oc.fillna(0.0).values
+    tr_open_mat = (tr_px.shift(1).ffill() * (1.0 + r_co.fillna(0.0))).ffill().values
+
+    start_i = max(255, int(np.searchsorted(cal.values, np.datetime64(pd.Timestamp(start_date)), side="left")))
+
+    # State variables (ALL weights as fraction of total account equity!)
+    W_p1_prev = np.zeros(n_syms + 1, dtype=np.float64)  # 0.56 budget
+    w_p2_prev = 0.0                                     # 0.24 budget
+    w_p4_prev = 0.0                                     # 0.20 budget
+    cur_picks: list[str] = []
+
     eq_pre = float(start_capital_inr)
     eq_post = float(start_capital_inr)
-    r_pre = np.zeros(len(cal), dtype=np.float64)
-    r_post = np.zeros(len(cal), dtype=np.float64)
-    cash_w = np.ones(len(cal), dtype=np.float64)
+    r_pre_arr = np.zeros(len(cal), dtype=np.float64)
+    r_post_arr = np.zeros(len(cal), dtype=np.float64)
 
-    ledger = IndiaFIFOTaxLedger()  # GOLDBEES conservatively taxed as non-equity slab (31.2%)
-    qty = 0.0
+    # ONE SINGLE ACCOUNT-WIDE FIFO TAX LEDGER ACROSS ALL 4 PODS + POD 3 LOTS!
+    ledger = IndiaFIFOTaxLedger(use_historical_rates=True)
+    qty_held: dict[str, float] = {}
     paid_fys: set[str] = set()
+    snap = default_zerodha_mtf_snapshot()
+    p3_stats = {"triggered": 0, "executed": 0, "rejected": 0, "scaled": 0}
 
-    for i in range(255, len(cal)):
+    for i in range(start_i, len(cal)):
         dt_i = cal[i]
+        # 0. Indian FY tax settlement at April 1 rollover (single unified cash account!)
         cur_fy, prev_fy = indian_fy(dt_i), indian_fy(cal[i - 1])
         tax_drag = 0.0
-        if cur_fy != prev_fy and prev_fy not in paid_fys:
+        if i > start_i and cur_fy != prev_fy and prev_fy not in paid_fys:
             paid_fys.add(prev_fy)
             sched = {r["fy"]: r["total_tax_inr"] for r in ledger.compute_fy_tax_schedule()}
             due = float(sched.get(prev_fy, 0.0))
-            if due > 0.0 and eq_post > 5_000.0:
+            if due > 0.0 and eq_post > 10_000.0:
                 tax_drag = min(0.50, due / eq_post)
                 eq_post -= due
 
-        r_gross = w_held * float(gb_cc[i]) + (1.0 - w_held) * RF_DAILY
-        w_new = sig_w[i - 1]  # strictly from Close[i-1]
-        dw = w_new - w_held
-
-        cost_pre = abs(dw) * ETF_ONE_WAY_COST + ((DP_CHARGE_INR / max(eq_pre, 20_000.0)) if dw < -1e-6 else 0.0)
-        cost_post = abs(dw) * ETF_ONE_WAY_COST + ((DP_CHARGE_INR / max(eq_post, 20_000.0)) if dw < -1e-6 else 0.0)
-
-        eq_at_close = eq_post * (1.0 + r_gross)
-        px_i = float(gb_px[i])
-        if abs(dw) > 1e-6 and np.isfinite(px_i) and px_i > 0:
-            if dw > 0:
-                buy_q = (eq_at_close * w_new) / px_i
-                ledger.record_buy("GOLDBEES", dt_i, buy_q, px_i, is_equity_stt=False)
-                qty = buy_q
+        # 1. Pod 1 NEXT_OPEN leg (56% of account)
+        r_p1_on = float(np.dot(W_p1_prev[:-1], co_mat[i])) + float(W_p1_prev[-1] * gold_co[i])
+        W_p1_new = W_p1_prev.copy()
+        if m_chg[i] or wk_chg[i] or i == start_i:
+            b = float(breadth.iloc[i])
+            n_ok = bool(nifty_ok.iloc[i])
+            if n_ok and b >= 0.45:
+                eq_alloc, g_alloc = 0.56, 0.0
+            elif n_ok or b >= 0.35:
+                eq_alloc, g_alloc = 0.28, (0.14 if bool(gold_up.iloc[i]) else 0.0)
             else:
-                if qty > 0:
-                    ledger.record_sell("GOLDBEES", dt_i, qty, px_i)
-                    qty = 0.0
+                eq_alloc, g_alloc = 0.0, (0.28 if bool(gold_up.iloc[i]) else 0.0)
 
-        rp = (1.0 + r_gross) * (1.0 - cost_pre) - 1.0
-        rt_raw = (1.0 + r_gross) * (1.0 - cost_post) - 1.0
-        rt = (1.0 - tax_drag) * (1.0 + rt_raw) - 1.0
-        r_pre[i], r_post[i] = rp, rt
-        eq_pre *= (1.0 + rp)
-        eq_post *= (1.0 + rt_raw)
-        w_held = w_new
-        cash_w[i] = 1.0 - w_held
+            if m_chg[i] or i == start_i or (eq_alloc > 0.0 and len(cur_picks) == 0):
+                sc = sc_master.iloc[i].where(elig_ex30.iloc[i]).dropna()
+                cur_picks = sc.nlargest(8).index.tolist() if len(sc) >= 8 else []
 
-    last_fy = indian_fy(cal[-1])
-    if last_fy not in paid_fys:
-        due = sum(r["total_tax_inr"] for r in ledger.compute_fy_tax_schedule() if r["fy"] == last_fy)
-        if due > 0 and eq_post > 0:
-            r_post[-1] = (1.0 + r_post[-1]) * (1.0 - min(0.5, due / eq_post)) - 1.0
-            eq_post -= due
+            W_p1_new = np.zeros(n_syms + 1, dtype=np.float64)
+            if eq_alloc > 0.0 and cur_picks:
+                iv = 1.0 / down_vol60.loc[dt_i, cur_picks].clip(lower=0.10)
+                wt = (iv / iv.sum()) * eq_alloc
+                for s, wv in wt.items():
+                    W_p1_new[sym_idx[s]] = float(wv)
+            W_p1_new[-1] = g_alloc
 
-    return {
-        "r_pre": pd.Series(r_pre, index=cal),
-        "r_post": pd.Series(r_post, index=cal),
-        "cash_w": pd.Series(cash_w, index=cal),
-    }
+        dW1 = W_p1_new - W_p1_prev
+        p1_sells = int((dW1 < -1e-6).sum())
+        p1_cost_pre = float(np.abs(dW1[:-1]).sum()) * STOCK_ONE_WAY_COST + abs(dW1[-1]) * ETF_ONE_WAY_COST + (p1_sells * DP_CHARGE_INR) / max(eq_pre, 50_000.0)
+        p1_cost_post = float(np.abs(dW1[:-1]).sum()) * STOCK_ONE_WAY_COST + abs(dW1[-1]) * ETF_ONE_WAY_COST + (p1_sells * DP_CHARGE_INR) / max(eq_post, 50_000.0)
 
+        # Record Pod 1 FIFO lots in unified account ledger
+        eq_open = eq_post * (1.0 + r_p1_on)
+        for sj in np.where(np.abs(dW1[:-1]) > 1e-6)[0]:
+            sym = syms[sj]
+            px_o = float(tr_open_mat[i, sj])
+            if np.isfinite(px_o) and px_o > 0:
+                tgt_q = (eq_open * float(W_p1_new[sj])) / px_o
+                prv_q = qty_held.get(sym, 0.0)
+                if tgt_q < prv_q - 1e-9:
+                    ledger.record_sell(sym, dt_i, prv_q - tgt_q, px_o)
+                elif tgt_q > prv_q + 1e-9:
+                    ledger.record_buy(sym, dt_i, tgt_q - prv_q, px_o, is_equity_stt=True)
+                qty_held[sym] = tgt_q
+        if abs(dW1[-1]) > 1e-6:
+            px_g = float(gold_open_px[i])
+            if np.isfinite(px_g) and px_g > 0:
+                tgt_g = (eq_open * float(W_p1_new[-1])) / px_g
+                prv_g = qty_held.get("GOLDBEES_P1", 0.0)
+                if tgt_g < prv_g - 1e-9:
+                    ledger.record_sell("GOLDBEES_P1", dt_i, prv_g - tgt_g, px_g)
+                elif tgt_g > prv_g + 1e-9:
+                    ledger.record_buy("GOLDBEES_P1", dt_i, tgt_g - prv_g, px_g, is_equity_stt=False)
+                qty_held["GOLDBEES_P1"] = tgt_g
 
-def apply_pod3_mtf_pre_and_post(
-    r_base_pre: pd.Series,
-    r_base_post: pd.Series,
-    free_cash_w: pd.Series,
-    k5m: pd.DataFrame,
-    overlay_x: float = 1.50,
-    start_date: str = "2021-01-01",
-) -> tuple[pd.Series, pd.Series, dict[str, int]]:
-    """Apply Frozen 09:20 Real-ETF Pod 3 under Exact Zerodha Free-Cash MTF (Pre-Tax & Exact 20.8% STCG Post-Tax)."""
-    r_pre_sub = r_base_pre.loc[start_date:].copy()
-    r_post_sub = r_base_post.loc[start_date:].copy()
-    fc_sub = free_cash_w.reindex(r_pre_sub.index).fillna(0.0)
-    cal = r_pre_sub.index
+        r_p1_id = float(np.dot(W_p1_new[:-1], oc_mat[i])) + float(W_p1_new[-1] * gold_oc[i])
+        r_p1_day_pre = (1.0 + r_p1_on) * (1.0 - p1_cost_pre) * (1.0 + r_p1_id) - 1.0
+        r_p1_day_post = (1.0 + r_p1_on) * (1.0 - p1_cost_post) * (1.0 + r_p1_id) - 1.0
 
-    p_o920 = k5m[k5m["hhmm"] == "09:20"].pivot(index="date", columns="symbol", values="open").sort_index()
-    p_c920 = k5m[k5m["hhmm"] == "09:20"].pivot(index="date", columns="symbol", values="close").sort_index()
-    p_c1520 = k5m[k5m["hhmm"] == "15:20"].pivot(index="date", columns="symbol", values="close").sort_index()
+        # 2. Pod 2 Canonical T-2 15:20 VWAP (24% of account) + Pod 4 Gold-INR NEXT_CLOSE (20% of account)
+        r_p2_gross = w_p2_prev * float(jb_cc[i])
+        r_p4_gross = w_p4_prev * float(gold_cc[i])
 
-    n_id = (p_c1520["NIFTY50"] / p_o920["NIFTY50"] - 1.0).reindex(cal)
-    b_id = (p_c1520["BANKNIFTY"] / p_o920["BANKNIFTY"] - 1.0).reindex(cal)
-    nb_on = (p_c920["NIFTYBEES"].shift(-1) / p_c1520["NIFTYBEES"] - 1.0).reindex(cal)
-    bb_on = (p_c920["BANKBEES"].shift(-1) / p_c1520["BANKBEES"] - 1.0).reindex(cal)
+        w_p2_new = 0.24 if bool(in_sip_t2[i]) else 0.0
+        w_p4_new = 0.20 * float(p4_sig[i - 1])
 
-    snap = default_zerodha_mtf_snapshot()
-    eq_pre = float(DEFAULT_CAPITAL_INR)
-    eq_post = float(DEFAULT_CAPITAL_INR)
-    out_pre = np.zeros(len(cal), dtype=np.float64)
-    out_post = np.zeros(len(cal), dtype=np.float64)
-    stats = {"triggered": 0, "executed": 0, "rejected": 0, "scaled": 0}
+        dw2 = w_p2_new - w_p2_prev
+        dw4 = w_p4_new - w_p4_prev
+        p24_sells = int(dw2 < -1e-6) + int(dw4 < -1e-6)
+        p24_cost_pre = (abs(dw2) + abs(dw4)) * ETF_ONE_WAY_COST + (p24_sells * DP_CHARGE_INR) / max(eq_pre, 50_000.0)
+        p24_cost_post = (abs(dw2) + abs(dw4)) * ETF_ONE_WAY_COST + (p24_sells * DP_CHARGE_INR) / max(eq_post, 50_000.0)
 
-    # Track Pod 3 FY net realised STCG (20.8% on positive net annual PnL, carry-forward losses)
-    fy_pnl: dict[str, float] = {}
-    cf_loss = 0.0
-    paid_fys: set[str] = set()
+        # Record Pod 2 & Pod 4 FIFO lots in THE SAME unified account ledger!
+        if abs(dw2) > 1e-6 and np.isfinite(jb_px[i]) and jb_px[i] > 0:
+            tgt_j = (eq_post * w_p2_new) / float(jb_px[i])
+            prv_j = qty_held.get("JUNIORBEES", 0.0)
+            if tgt_j < prv_j - 1e-9:
+                ledger.record_sell("JUNIORBEES", dt_i, prv_j - tgt_j, float(jb_px[i]))
+            elif tgt_j > prv_j + 1e-9:
+                ledger.record_buy("JUNIORBEES", dt_i, tgt_j - prv_j, float(jb_px[i]), is_equity_stt=True)
+            qty_held["JUNIORBEES"] = tgt_j
 
-    for i in range(len(cal)):
-        dt_i = cal[i]
-        tax_drag = 0.0
-        if i > 0:
-            cur_fy, prev_fy = indian_fy(dt_i), indian_fy(cal[i - 1])
-            if cur_fy != prev_fy and prev_fy not in paid_fys:
-                paid_fys.add(prev_fy)
-                net = fy_pnl.get(prev_fy, 0.0)
-                if net < 0:
-                    cf_loss += abs(net)
-                else:
-                    taxable = max(0.0, net - cf_loss)
-                    cf_loss = max(0.0, cf_loss - net)
-                    tax_due = taxable * 0.208
-                    if tax_due > 0 and eq_post > 10_000.0:
-                        tax_drag = min(0.50, tax_due / eq_post)
-                        eq_post -= tax_due
+        if abs(dw4) > 1e-6 and np.isfinite(gold_px[i]) and gold_px[i] > 0:
+            tgt_g4 = (eq_post * w_p4_new) / float(gold_px[i])
+            prv_g4 = qty_held.get("GOLDBEES_P4", 0.0)
+            if tgt_g4 < prv_g4 - 1e-9:
+                ledger.record_sell("GOLDBEES_P4", dt_i, prv_g4 - tgt_g4, float(gold_px[i]))
+            elif tgt_g4 > prv_g4 + 1e-9:
+                ledger.record_buy("GOLDBEES_P4", dt_i, tgt_g4 - prv_g4, float(gold_px[i]), is_equity_stt=False)
+            qty_held["GOLDBEES_P4"] = tgt_g4
 
+        # 3. Optional Frozen 09:20 Real-ETF Pod 3 under Exact Zerodha Free-Cash MTF (lots routed into SAME FIFO ledger!)
         r_p3_pre = 0.0
         r_p3_post = 0.0
-        ni, bi = n_id.iloc[i], b_id.iloc[i]
-        if pd.notna(ni) and pd.notna(bi):
-            fc_w = float(np.clip(fc_sub.iloc[i], 0.0, 1.0))
+        core_inv_w = float(W_p1_new.sum()) + w_p2_new + w_p4_new
+        free_cash_w = max(0.0, 1.0 - core_inv_w)
+
+        if include_pod3 and n_id is not None and pd.notna(n_id.iloc[i]) and pd.notna(b_id.iloc[i]):
             res = evaluate_pod3_ind_on_rip(
-                float(ni), float(bi),
-                free_cash_inr=eq_pre * fc_w,
-                core_invested_inr=eq_pre * (1.0 - fc_w),
+                float(n_id.iloc[i]), float(b_id.iloc[i]),
+                free_cash_inr=eq_pre * free_cash_w,
+                core_invested_inr=eq_pre * core_inv_w,
                 capital_inr=eq_pre,
-                overlay_x=overlay_x,
+                overlay_x=1.50,
                 mtf_snapshot=snap,
             )
             if res["nifty_triggered"] or res["banknifty_triggered"]:
-                stats["triggered"] += 1
+                p3_stats["triggered"] += 1
                 if res["total_overlay_notional_inr"] > 0.0:
-                    stats["executed"] += 1
+                    p3_stats["executed"] += 1
                     if res["scale_factor"] < 0.9999:
-                        stats["scaled"] += 1
+                        p3_stats["scaled"] += 1
                     n_not = float(res["niftybees_notional_inr"])
                     b_not = float(res["bankbees_notional_inr"])
                     mgn_used = float(res["mtf_cash_margin_required_inr"])
@@ -313,118 +334,115 @@ def apply_pod3_mtf_pre_and_post(
                     n_legs = int(n_not > 0) + int(b_not > 0)
 
                     pnl_pre = 0.0
-                    if n_not > 0 and pd.notna(nb_on.iloc[i]):
-                        pnl_pre += n_not * float(nb_on.iloc[i])
-                    if b_not > 0 and pd.notna(bb_on.iloc[i]):
-                        pnl_pre += b_not * float(bb_on.iloc[i])
+                    next_dt = cal[min(i + 1, len(cal) - 1)]
+                    if n_not > 0 and pd.notna(nb_e1520.iloc[i]) and pd.notna(nb_x0920.iloc[i]):
+                        ep, xp = float(nb_e1520.iloc[i]), float(nb_x0920.iloc[i])
+                        pnl_pre += n_not * (xp / ep - 1.0)
+                        q_post = (n_not * (eq_post / max(eq_pre, 1.0))) / ep
+                        ledger.record_buy("NIFTYBEES_P3", dt_i, q_post, ep, is_equity_stt=True)
+                        ledger.record_sell("NIFTYBEES_P3", next_dt, q_post, xp)
+                    if b_not > 0 and pd.notna(bb_e1520.iloc[i]) and pd.notna(bb_x0920.iloc[i]):
+                        ep, xp = float(bb_e1520.iloc[i]), float(bb_x0920.iloc[i])
+                        pnl_pre += b_not * (xp / ep - 1.0)
+                        q_post = (b_not * (eq_post / max(eq_pre, 1.0))) / ep
+                        ledger.record_buy("BANKBEES_P3", dt_i, q_post, ep, is_equity_stt=True)
+                        ledger.record_sell("BANKBEES_P3", next_dt, q_post, xp)
+
                     cost_inr = tot_not * ETF_POD3_SPREAD_RT + funded * MTF_DAILY_RATE + n_legs * MTF_BROK_RT_INR
                     r_p3_pre = (pnl_pre - cost_inr) / max(eq_pre, 50_000.0)
                     r_p3_post = r_p3_pre
-                    fy = indian_fy(dt_i)
-                    fy_pnl[fy] = fy_pnl.get(fy, 0.0) + (r_p3_post * eq_post)
                 else:
-                    stats["rejected"] += 1
+                    p3_stats["rejected"] += 1
 
-        rp = float(r_pre_sub.iloc[i]) + r_p3_pre
-        rt_raw = float(r_post_sub.iloc[i]) + r_p3_post
-        rt = (1.0 - tax_drag) * (1.0 + rt_raw) - 1.0
-        out_pre[i] = rp
-        out_post[i] = rt
-        eq_pre *= (1.0 + rp)
-        eq_post *= (1.0 + rt_raw)
+        # Combine total daily return (0% fictional yield on idle MTF free cash!)
+        rf_part = free_cash_w * FREE_MTF_CASH_DAILY_YIELD
+        r_tot_pre = r_p1_day_pre + r_p2_gross + r_p4_gross - p24_cost_pre + rf_part + r_p3_pre
+        r_tot_post_raw = r_p1_day_post + r_p2_gross + r_p4_gross - p24_cost_post + rf_part + r_p3_post
+        r_tot_post = (1.0 - tax_drag) * (1.0 + r_tot_post_raw) - 1.0
 
-    # Final FY accrual
+        r_pre_arr[i] = r_tot_pre
+        r_post_arr[i] = r_tot_post
+        eq_pre *= (1.0 + r_tot_pre)
+        eq_post *= (1.0 + r_tot_post_raw)
+
+        W_p1_prev = W_p1_new
+        w_p2_prev = w_p2_new
+        w_p4_prev = w_p4_new
+
+    # Final FY accrual settlement
     last_fy = indian_fy(cal[-1])
+    sched_all = ledger.compute_fy_tax_schedule()
+    total_tax = sum(r["total_tax_inr"] for r in sched_all)
     if last_fy not in paid_fys:
-        net = fy_pnl.get(last_fy, 0.0)
-        taxable = max(0.0, net - cf_loss)
-        tax_due = taxable * 0.208
-        if tax_due > 0 and eq_post > 0:
-            out_post[-1] = (1.0 + out_post[-1]) * (1.0 - min(0.5, tax_due / eq_post)) - 1.0
+        due = sum(r["total_tax_inr"] for r in sched_all if r["fy"] == last_fy)
+        if due > 0 and eq_post > 0:
+            r_post_arr[-1] = (1.0 + r_post_arr[-1]) * (1.0 - min(0.5, due / eq_post)) - 1.0
+            eq_post -= due
 
-    return pd.Series(out_pre, index=cal), pd.Series(out_post, index=cal), stats
+    return {
+        "r_pre": pd.Series(r_pre_arr, index=cal).iloc[start_i:],
+        "r_post": pd.Series(r_post_arr, index=cal).iloc[start_i:],
+        "eq_pre": eq_pre,
+        "eq_post": eq_post,
+        "total_tax_inr": total_tax,
+        "p3_stats": p3_stats,
+        "tax_schedule": sched_all,
+    }
 
 
 def main() -> None:
     print("Loading 5.07M-row complete official NSE EQ Bhavcopy panel...")
-    panel = load_complete_bhavcopy_panel()
-    nifty = load_nifty50_official(panel["cal"])
-    cal = panel["cal"]
-
-    # 1. Pod 1 (exact Frozen Top-8 from canonical audit + FIFO tax)
-    from research.run_apex_frontier_f2_post_tax_hysteresis import simulate_pod1_with_fifo_tax
-    r_p1_canon, _, p1_cash_w = simulate_pod1_complete_next_open(panel, nifty, start_capital_inr=168_000.0)
-    p1_tax = simulate_pod1_with_fifo_tax(panel, nifty, hold_rank=None, start_capital_inr=168_000.0)
-
-    # 2. Pod 2 (Clean 15:20 VWAP + FIFO tax)
-    p2 = simulate_pod2_clean_vwap_with_tax(panel, start_capital_inr=72_000.0)
-
-    # 3. Pod 4 (DIAG_5A Pure Domestic Gold-INR + FIFO tax) using official Kite split-adjusted GOLDBEES
-    from research.run_apex_diagonal_round1 import KITE_DAILY
+    panel_raw = load_complete_bhavcopy_panel()
+    nifty = load_nifty50_official(panel_raw["cal"])
     kite_raw = pd.read_parquet(KITE_DAILY)
     kite_gold = kite_raw[kite_raw["symbol"] == "GOLDBEES"].set_index("date")["close"].sort_index()
-    p4 = simulate_pod4_gold_diag_with_tax(panel, kite_gold, start_capital_inr=60_000.0)
+    panel = sanitize_panel_goldbees(panel_raw, kite_gold)
+    k5m = pd.read_parquet(CACHE_5M)
 
-    # Causality check on Pod 4 (Pod 1 already verified 0.00e+00 in v3.0 & pytest)
-    kg_pert = kite_gold.copy()
-    kg_pert.loc[kg_pert.index >= "2022-01-01"] *= 1.47
-    p4_pert = simulate_pod4_gold_diag_with_tax(panel, kg_pert, start_capital_inr=60_000.0)
-    p4_drift = float((p4["r_pre"].loc[:"2021-12-31"] - p4_pert["r_pre"].loc[:"2021-12-31"]).abs().max())
-    print(f"Pod 4 (DIAG_5A) Causality Perturbation Drift: {p4_drift:.2e} (PASS={p4_drift == 0.0})")
-
-    # Align to exact 10.5y active window (cal[255:])
+    cal = panel["cal"]
     idx10 = cal[255:]
     n50_r = nifty.reindex(cal).ffill().pct_change(fill_method=None).fillna(0.0).reindex(idx10)
 
-    r_p1_pre = p1_tax["r_pre"].reindex(idx10).fillna(0.0)
-    r_p1_post = p1_tax["r_post"].reindex(idx10).fillna(0.0)
-    r_p2_pre = p2["r_pre"].reindex(idx10).fillna(0.0)
-    r_p2_post = p2["r_post"].reindex(idx10).fillna(0.0)
-    r_p4_pre = p4["r_pre"].reindex(idx10).fillna(0.0)
-    r_p4_post = p4["r_post"].reindex(idx10).fillna(0.0)
-
-    # Upgraded 4-Pod Core v4.0 (0x Lev): 56% Pod 1 + 24% Pod 2 Clean VWAP + 20% Pod 4 Gold-INR
-    core_v4_pre = 0.56 * r_p1_pre + 0.24 * r_p2_pre + 0.20 * r_p4_pre
-    core_v4_post = 0.56 * r_p1_post + 0.24 * r_p2_post + 0.20 * r_p4_post
-    fc_v4 = (0.56 * p1_cash_w + 0.24 * p2["cash_w"] + 0.20 * p4["cash_w"]).reindex(idx10).fillna(0.0)
-
-    # Load Frozen v3.0 canonical returns for direct comparison
+    # 1. Data-corrected v3.0 benchmark (fixes ONLY 2019-12-23 GOLDBEES split glitch; zero parameter edits!)
+    r_p1_v3fix, _, _ = simulate_pod1_complete_next_open(panel, nifty, start_capital_inr=210_000.0)
     v3_df = pd.read_csv(CORE_DAILY, parse_dates=[0], index_col=0)
-    core_v3_pre = v3_df["core_70_30"].reindex(idx10).fillna(0.0)
-    uni_v3_pre = v3_df["unified_frozen_0920"].loc["2021-01-01":].dropna()
+    core_v3_orig = v3_df["core_70_30"].reindex(idx10).fillna(0.0)
+    r_p2_v3 = v3_df["pod2"].reindex(idx10).fillna(0.0)
+    core_v3_datafix = 0.70 * r_p1_v3fix.reindex(idx10).fillna(0.0) + 0.30 * r_p2_v3
+    uni_v3_orig = v3_df["unified_frozen_0920"].loc["2021-01-01":].dropna()
 
-    # 6y Unified v4.0 (+ Frozen 09:20 Real-ETF Cash MTF Pod 3)
-    k5m = pd.read_parquet(CACHE_5M)
-    uni_v4_pre, uni_v4_post, p3_st = apply_pod3_mtf_pre_and_post(core_v4_pre, core_v4_post, fc_v4, k5m, overlay_x=1.50)
+    # 2. Canonical v4.0 Core (10.5y, T-2 15:20 Pod 2, 0% MTF cash yield, ONE unified historical-rate FIFO ledger)
+    v4_core = simulate_unified_account_v4(panel, nifty, kite_gold, include_pod3=False, start_date="2016-01-12")
+    # 3. Canonical v4.0 Unified (6y, + Frozen 09:20 Real-ETF Pod 3 lots in SAME unified FIFO ledger)
+    v4_uni = simulate_unified_account_v4(panel, nifty, kite_gold, k5m=k5m, include_pod3=True, start_date="2021-01-01")
 
-    # Nifty 50 buy-and-hold exact LTCG post-tax (13% above ₹1.25L at end of window)
-    def _n50_post_cagr(r_s: pd.Series) -> tuple[float, float]:
-        eq_pre = DEFAULT_CAPITAL_INR * float((1.0 + r_s).prod())
-        gain = max(0.0, eq_pre - DEFAULT_CAPITAL_INR)
-        tax = max(0.0, gain - 125_000.0) * 0.13
-        eq_post = eq_pre - tax
-        cagr_post = ((eq_post / DEFAULT_CAPITAL_INR) ** (252.0 / len(r_s)) - 1.0) * 100.0
-        return round(cagr_post, 2), round(eq_post / 1e5, 2)
+    # Causality perturbation check on unified v4.0 Core
+    kg_pert = kite_gold.copy()
+    kg_pert.loc[kg_pert.index >= "2022-01-01"] *= 1.43
+    v4_pert = simulate_unified_account_v4(panel, nifty, kg_pert, include_pod3=False, start_date="2016-01-12")
+    drift = float((v4_core["r_pre"].loc[:"2021-12-31"] - v4_pert["r_pre"].loc[:"2021-12-31"]).abs().max())
+    print(f"Canonical v4.0 Unified Account Causality Drift: {drift:.2e} (PASS={drift == 0.0})")
 
-    n50_10_pc, n50_10_pl = _n50_post_cagr(n50_r)
-    n50_6_r = n50_r.loc["2021-01-01":]
-    n50_6_pc, n50_6_pl = _n50_post_cagr(n50_6_r)
+    def _n50_post(r_s: pd.Series) -> tuple[float, float]:
+        eq_p = DEFAULT_CAPITAL_INR * float((1.0 + r_s).prod())
+        tax = max(0.0, (eq_p - DEFAULT_CAPITAL_INR) - 125_000.0) * 0.13
+        eq_t = eq_p - tax
+        return round(((eq_t / DEFAULT_CAPITAL_INR) ** (252.0 / len(r_s)) - 1.0) * 100.0, 2), round(eq_t / 1e5, 2)
 
-    p_beat_10 = block_bootstrap_p_beat(core_v4_pre, core_v3_pre)
-    p_beat_6 = block_bootstrap_p_beat(uni_v4_pre, uni_v3_pre)
+    p10 = block_bootstrap_p_beat(v4_core["r_pre"], core_v3_datafix)
+    p6 = block_bootstrap_p_beat(v4_uni["r_pre"], uni_v3_orig)
 
-    def _row(name: str, r_pre: pd.Series, r_post: pd.Series | None, post_ovr: tuple[float, float] | None = None, note: str = ""):
+    def _row(name: str, r_pre: pd.Series, r_post: pd.Series | None, post_ovr=None, note=""):
         mp = calc_metrics(r_pre)
-        m3l_pre = round(3.0 * float((1.0 + r_pre).prod()), 2)
+        m3p = round(3.0 * float((1.0 + r_pre).prod()), 2)
         if r_post is not None:
             mt = calc_metrics(r_post)
-            pc, psh, pmdd = mt["cagr"], mt["sh_ex"], mt["mdd"]
-            m3l_post = round(3.0 * float((1.0 + r_post).prod()), 2)
+            pc, psh, pmdd, m3t = mt["cagr"], mt["sh_ex"], mt["mdd"], round(3.0 * float((1.0 + r_post).prod()), 2)
         elif post_ovr is not None:
-            pc, m3l_post = post_ovr
+            pc, m3t = post_ovr
             psh, pmdd = np.nan, mp["mdd"]
         else:
-            pc, psh, pmdd, m3l_post = np.nan, np.nan, np.nan, np.nan
+            pc = psh = pmdd = m3t = np.nan
         return {
             "portfolio": name,
             "pre_cagr%": mp["cagr"],
@@ -432,42 +450,44 @@ def main() -> None:
             "pre_exSh": mp["sh_ex"],
             "pre_rawSh": mp["sh_raw"],
             "pre_mdd%": mp["mdd"],
-            "pre_3L_L": m3l_pre,
+            "pre_3L_L": m3p,
             "post_cagr%": pc,
             "post_exSh": psh,
             "post_mdd%": pmdd,
-            "post_3L_L": m3l_post,
+            "post_3L_L": m3t,
             "note": note,
         }
 
+    n50_6 = n50_r.loc["2021-01-01":]
     rows = [
-        _row("0_NIFTY50 (10.5y 2016-26)", n50_r, None, (n50_10_pc, n50_10_pl), "Buy&Hold 13% LTCG >1.25L"),
-        _row("1_FROZEN_CORE_V3 (10.5y, 0x Lev)", core_v3_pre, None, None, "Canonical v3.0 Baseline"),
-        _row("2_UPGRADED_4POD_CORE_V4 (10.5y, 0x Lev)", core_v4_pre, core_v4_post, None, f"56P1+24P2_VWAP+20Gold | P(>v3)={p_beat_10}%"),
-        _row("3_NIFTY50 (6y 2021-26)", n50_6_r, None, (n50_6_pc, n50_6_pl), "6y Benchmark"),
-        _row("4_FROZEN_UNIFIED_V3 (+P3 MTF, 6y)", uni_v3_pre, None, None, "Canonical v3.0 6y"),
-        _row("5_UPGRADED_4POD_UNIFIED_V4 (+P3 MTF, 6y)", uni_v4_pre, uni_v4_post, None, f"P3 exec={p3_st['executed']}/{p3_st['triggered']} | P(>v3)={p_beat_6}%"),
+        _row("0_NIFTY50 (10.5y 2016-26)", n50_r, None, _n50_post(n50_r), "Buy&Hold 13% LTCG >1.25L"),
+        _row("1_V3_FROZEN_ORIG (10.5y, 0x)", core_v3_orig, None, None, "Immutable v3.0 Artifact"),
+        _row("2_V3_FROZEN_CORRECTED_DATA (10.5y)", core_v3_datafix, None, None, "GOLDBEES 2019-12-23 split fixed"),
+        _row("3_CANONICAL_V4_CORE_T2 (10.5y, 0x)", v4_core["r_pre"], v4_core["r_post"], None, f"T-2 VWAP, 0% MTF cash, Unified FIFO | P(>v3)={p10}%"),
+        _row("4_NIFTY50 (6y 2021-26)", n50_6, None, _n50_post(n50_6), "6y Benchmark"),
+        _row("5_V3_FROZEN_UNIFIED (+P3, 6y)", uni_v3_orig, None, None, "Immutable v3.0 6y"),
+        _row("6_CANONICAL_V4_UNIFIED_T2 (+P3, 6y)", v4_uni["r_pre"], v4_uni["r_post"], None, f"Unified FIFO + P3({v4_uni['p3_stats']['executed']}/{v4_uni['p3_stats']['triggered']}) | P(>v3)={p6}%"),
     ]
 
     out = pd.DataFrame(rows)
     out.to_csv(OUT_AUDIT, index=False)
 
-    daily_out = pd.DataFrame({
+    daily = pd.DataFrame({
         "nifty50": n50_r,
-        "core_v3_pre": core_v3_pre,
-        "core_v4_pre": core_v4_pre,
-        "core_v4_post": core_v4_post,
-        "uni_v4_pre": uni_v4_pre.reindex(idx10),
-        "uni_v4_post": uni_v4_post.reindex(idx10),
+        "v3_orig": core_v3_orig,
+        "v3_datafix": core_v3_datafix,
+        "v4_core_pre": v4_core["r_pre"],
+        "v4_core_post": v4_core["r_post"],
+        "v4_uni_pre": v4_uni["r_pre"].reindex(idx10),
+        "v4_uni_post": v4_uni["r_post"].reindex(idx10),
     })
-    daily_out.to_csv(OUT_DAILY)
+    daily.to_csv(OUT_DAILY)
 
     pd.set_option("display.max_columns", 20)
     pd.set_option("display.width", 260)
-    print("\n=== CANONICAL 4-POD v4.0 AUDIT (PRE-TAX & EXACT INDIAN FIFO POST-TAX) ===")
+    print("\n=== CANONICAL 4-POD v4.0 AUDIT (T-2 POD2, UNIFIED ACCOUNT FIFO TAX, 0% MTF CASH YIELD) ===")
     print(out.to_string(index=False))
     print(f"\nSaved -> {OUT_AUDIT}")
-    print(f"Saved -> {OUT_DAILY}")
 
 
 if __name__ == "__main__":

@@ -366,3 +366,97 @@ def test_12_india_fifo_tax_ledger_section_111a_setoff_and_carryforward():
     assert sched["FY2025-26"]["taxable_ltcg_inr"] == 100_000.0
     assert sched["FY2025-26"]["tax_ltcg_112a_inr"] == 13_000.0
     assert sched["FY2025-26"]["total_tax_inr"] == 33_800.0
+
+
+def test_13_virtual_broker_pod3_full_entry_overnight_exit_lifecycle(tmp_path):
+    """Proves Pod 3 15:20 entry -> persisted pod3_overnight state -> 09:20 exit with exact MTF charges & FIFO tax."""
+    from src.apex_india_virtual_broker import (
+        _new_track,
+        enter_pod3_overnight,
+        exit_pod3_overnight,
+    )
+
+    tr = _new_track("V4_4POD", capital_inr=300_000.0)
+    tr["cash_inr"] = 120_000.0
+    blotter = tmp_path / "blotter_v4.jsonl"
+
+    # Trigger both NIFTY (>0.75%) and BANKNIFTY (>1.00%)
+    p3_eval = evaluate_pod3_ind_on_rip(0.009, 0.013, free_cash_inr=120_000.0, core_invested_inr=180_000.0)
+    assert p3_eval["total_overlay_notional_inr"] > 0.0
+
+    # 1. 15:20 IST Entry
+    entry_fills = enter_pod3_overnight(
+        tr, p3_eval, prices={"NIFTYBEES": 290.0, "BANKBEES": 650.0}, trade_date="2026-12-22", blotter_path=blotter
+    )
+    assert len(entry_fills) == 2
+    assert tr["pod3_overnight"] is not None
+    assert "NIFTYBEES" in tr["pod3_overnight"]["legs"]
+    assert "BANKBEES" in tr["pod3_overnight"]["legs"]
+    assert all(f["side"] == "BUY_MTF" for f in entry_fills)
+    assert tr["total_charges_inr"] > 40.0  # ₹20/leg brokerage + half-spread
+
+    # 2. 09:20 IST Next-Session Exit (+0.5% overnight gain)
+    cash_before_exit = tr["cash_inr"]
+    exit_fills = exit_pod3_overnight(
+        tr, prices={"NIFTYBEES": 291.45, "BANKBEES": 653.25}, exit_date="2026-12-23", blotter_path=blotter
+    )
+    assert len(exit_fills) == 2
+    assert tr["pod3_overnight"] is None
+    assert all(f["side"] == "SELL_MTF" for f in exit_fills)
+    assert tr["total_mtf_interest_inr"] > 0.0
+    assert tr["cash_inr"] > cash_before_exit
+    # FIFO realised events must contain both Pod 3 legs in the SAME track tax ledger
+    assert len(tr["realised_events"]) == 2
+    assert all(ev["bucket"] == "STCG_111A" for ev in tr["realised_events"])
+
+
+def test_14_dedicated_v4_pod2_t2_target_generator():
+    """Proves V4 Pod 2 uses dedicated T-2 15:20 -> T+5 15:20 target generator independent of v3."""
+    from src.apex_india_virtual_broker import compute_v4_pod2_target
+
+    cal = pd.bdate_range("2026-01-01", "2026-02-28")
+    # 2026-01-29 is T-2 of Jan 2026 (29, 30 are last 2 bdays) -> MUST be active
+    t_in = compute_v4_pod2_target(pd.Timestamp("2026-01-29"), cal, nav_inr=300_000.0, juniorbees_price=750.0, weight=0.24)
+    assert "JUNIORBEES" in t_in
+    assert t_in["JUNIORBEES"]["qty"] == int((300_000.0 * 0.24) // 750.0)
+    # 2026-01-28 is T-3 -> MUST NOT be active under canonical T-2 convention!
+    t_t3 = compute_v4_pod2_target(pd.Timestamp("2026-01-28"), cal, nav_inr=300_000.0, juniorbees_price=750.0, weight=0.24)
+    assert t_t3 == {}
+    # 2026-01-15 is mid-month -> MUST be empty
+    t_mid = compute_v4_pod2_target(pd.Timestamp("2026-01-15"), cal, nav_inr=300_000.0, juniorbees_price=750.0, weight=0.24)
+    assert t_mid == {}
+
+
+def test_15_pod4_gold_stale_fail_closed_and_zero_mtf_cash_yield():
+    """Proves Pod 4 Gold hard-fails on stale data and FREE_MTF_CASH_DAILY_YIELD == 0.0."""
+    from src.apex_india_virtual_broker import (
+        FREE_MTF_CASH_DAILY_YIELD,
+        blotter_path_for_track,
+        evaluate_pod4_gold_signal_strict,
+    )
+
+    assert FREE_MTF_CASH_DAILY_YIELD == 0.0
+    assert blotter_path_for_track("V4_4POD") != blotter_path_for_track("V3_FROZEN")
+
+    dates = pd.bdate_range("2025-01-01", periods=150)
+    gold_s = pd.Series(np.linspace(80.0, 100.0, 150), index=dates)
+    # Fresh cutoff -> succeeds
+    assert evaluate_pod4_gold_signal_strict(gold_s, cutoff_dt=dates[-1]) is True
+    # Stale cutoff (1 day beyond gold series) -> MUST hard-fail!
+    with pytest.raises(IndiaShadowDataError):
+        evaluate_pod4_gold_signal_strict(gold_s, cutoff_dt=dates[-1] + pd.Timedelta(days=1))
+
+
+def test_16_historical_time_varying_india_tax_rates():
+    """Proves historical Indian STCG/LTCG statutory rate transitions (15%->20% STCG, 10%->12.5% LTCG)."""
+    tl = IndiaFIFOTaxLedger(use_historical_rates=True)
+    # FY2022-23 (pre-Budget 2024): ₹1,00,000 STCG -> 15% * 1.04 = 15.6% = ₹15,600
+    tl.record_buy("OLDSTK", pd.Timestamp("2022-05-01"), 100, 1000.0)
+    tl.record_sell("OLDSTK", pd.Timestamp("2022-09-01"), 100, 2000.0)
+    # FY2025-26 (post-Budget 2024): ₹1,00,000 STCG -> 20% * 1.04 = 20.8% = ₹20,800
+    tl.record_buy("NEWSTK", pd.Timestamp("2025-05-01"), 100, 1000.0)
+    tl.record_sell("NEWSTK", pd.Timestamp("2025-09-01"), 100, 2000.0)
+
+    sched = {r["fy"]: r for r in tl.compute_fy_tax_schedule()}
+    assert abs(sched["FY2022-23"]["tax_stcg_111a_inr"] - 15_600.0) < 0.01
+    assert abs(sched["FY2025-26"]["tax_stcg_111a_inr"] - 20_800.0) < 0.01

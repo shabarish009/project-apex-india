@@ -20,6 +20,7 @@ from src.apex_india_virtual_broker import (
     IST,
     MODE,
     get_kite_login_url,
+    run_pod3_morning_exit_all,
     run_shadow_cycle,
     send_telegram_alert,
 )
@@ -42,6 +43,17 @@ def main() -> None:
                     f"Tap to refresh today's read-only Kite session:\n{url}\n"
                     f"Then paste your `request_token` in the Virtual Terminal (`http://127.0.0.1:8501`)."
                 )
+            elif hhmm == "09:20" and (dstr, "09:20") not in fired:
+                fired.add((dstr, "09:20"))
+                try:
+                    ex = run_pod3_morning_exit_all(exit_date=dstr)
+                    if ex["fills_count"] > 0:
+                        send_telegram_alert(
+                            f"*APEX-INDIA 09:20 IST Pod 3 Exit* (`{dstr}`)\n"
+                            f"Closed `{ex['fills_count']}` overnight MTF leg(s) at live 09:20 LTP."
+                        )
+                except Exception as e:
+                    send_telegram_alert(f"*APEX-INDIA 09:20 IST Pod 3 Exit Error:* `{e}`")
             elif hhmm == "15:20" and (dstr, "15:20") not in fired:
                 fired.add((dstr, "15:20"))
                 try:

@@ -32,6 +32,39 @@ DEFAULT_CESS_RATE = 0.04
 DEFAULT_NON_EQUITY_SLAB_RATE = 0.30
 CARRY_FORWARD_MAX_FY = 8
 
+BUDGET_2024_CUTOFF = pd.Timestamp("2024-07-23")
+FINANCE_ACT_2018_CUTOFF = pd.Timestamp("2018-04-01")
+FINANCE_ACT_2023_CUTOFF = pd.Timestamp("2023-04-01")
+
+
+def historical_equity_tax_params(sell_dt: pd.Timestamp) -> tuple[float, float, float, float]:
+    """
+    Exact Indian statutory equity tax parameters by transfer date:
+      Returns (stcg_111a_rate, ltcg_112a_rate, ltcg_exemption_inr, cess_rate).
+    """
+    ts = pd.Timestamp(sell_dt).normalize()
+    cess = 0.03 if ts < FINANCE_ACT_2018_CUTOFF else 0.04
+    if ts < FINANCE_ACT_2018_CUTOFF:
+        return (0.15, 0.00, 0.0, cess)
+    if ts < BUDGET_2024_CUTOFF:
+        return (0.15, 0.10, 100_000.0, cess)
+    return (0.20, 0.125, 125_000.0, cess)
+
+
+def classify_gold_etf_bucket(sell_dt: pd.Timestamp, holding_days: int) -> tuple[str, float]:
+    """
+    Exact Indian Gold ETF (non-equity listed ETF) tax regime by transfer date:
+      - Pre-2023-04-01 : > 1095d -> LTCG 20% (unindexed conservative); <= 1095d -> Slab (30%)
+      - 2023-04-01 .. 2024-07-22 (Sec 50AA): all gains -> Slab (30%)
+      - 2024-07-23+ (Budget 2024 listed Gold ETF): > 365d -> LTCG 12.5%; <= 365d -> Slab (30%)
+    """
+    ts = pd.Timestamp(sell_dt).normalize()
+    if ts < FINANCE_ACT_2023_CUTOFF:
+        return ("GOLD_LTCG_20", 0.20) if holding_days > 1095 else ("SLAB_NON_EQUITY", DEFAULT_NON_EQUITY_SLAB_RATE)
+    if ts < BUDGET_2024_CUTOFF:
+        return ("SLAB_NON_EQUITY", DEFAULT_NON_EQUITY_SLAB_RATE)
+    return ("GOLD_LTCG_125", 0.125) if holding_days > 365 else ("SLAB_NON_EQUITY", DEFAULT_NON_EQUITY_SLAB_RATE)
+
 
 def indian_fy(dt: pd.Timestamp) -> str:
     """Return Indian Financial Year label e.g. 'FY2025-26' for 2025-04-01 .. 2026-03-31."""
@@ -68,6 +101,7 @@ class IndiaFIFOTaxLedger:
     cess_rate: float = DEFAULT_CESS_RATE
     surcharge_rate: float = 0.0
     non_equity_slab_rate: float = DEFAULT_NON_EQUITY_SLAB_RATE
+    use_historical_rates: bool = True
     lots: dict[str, deque[TaxLot]] = field(default_factory=dict)
     realised_events: list[RealisedGainEvent] = field(default_factory=list)
 
@@ -110,7 +144,10 @@ class IndiaFIFOTaxLedger:
             h_days = int((sell_dt - lot.buy_date).days)
             pnl = take * (float(price) - lot.buy_price)
             if not lot.is_equity_stt:
-                bucket = "SLAB_NON_EQUITY"
+                if self.use_historical_rates:
+                    bucket, _ = classify_gold_etf_bucket(sell_dt, h_days)
+                else:
+                    bucket = "SLAB_NON_EQUITY"
             elif h_days > 365:
                 bucket = "LTCG_112A"
             else:
@@ -159,10 +196,38 @@ class IndiaFIFOTaxLedger:
             while cf_ltcl and (fy_idx - int(cf_ltcl[0][0])) > CARRY_FORWARD_MAX_FY:
                 cf_ltcl.popleft()
 
-            sub = df[df["fy"] == fy]
+            sub = df[df["fy"] == fy].copy()
+            sub["sell_ts"] = pd.to_datetime(sub["sell_date"])
+
+            # Determine applicable statutory rates for this FY (handling FY2024-25 split at 2024-07-23!)
+            if self.use_historical_rates:
+                fy_start_yr = int(fy[2:6])
+                fy_end_ts = pd.Timestamp(f"{fy_start_yr + 1}-03-31")
+                st_rate_def, lt_rate_def, lt_exemp, cess_fy = historical_equity_tax_params(fy_end_ts)
+                mult_fy = (1.0 + self.surcharge_rate) * (1.0 + cess_fy)
+            else:
+                st_rate_def, lt_rate_def, lt_exemp = STCG_RATE_111A, LTCG_RATE_112A, LTCG_ANNUAL_EXEMPTION_INR
+                mult_fy = mult
+
             gross_st = float(sub.loc[sub["bucket"] == "STCG_111A", "realised_pnl_inr"].sum())
             gross_lt = float(sub.loc[sub["bucket"] == "LTCG_112A", "realised_pnl_inr"].sum())
             gross_slab = float(sub.loc[sub["bucket"] == "SLAB_NON_EQUITY", "realised_pnl_inr"].sum())
+            gross_gold_lt20 = float(sub.loc[sub["bucket"] == "GOLD_LTCG_20", "realised_pnl_inr"].sum())
+            gross_gold_lt125 = float(sub.loc[sub["bucket"] == "GOLD_LTCG_125", "realised_pnl_inr"].sum())
+
+            # Weighted STCG rate if FY2024-25 spans pre- and post-2024-07-23 transfers
+            st_sub = sub[sub["bucket"] == "STCG_111A"]
+            if self.use_historical_rates and not st_sub.empty and fy == "FY2024-25":
+                pre_st = float(st_sub.loc[st_sub["sell_ts"] < BUDGET_2024_CUTOFF, "realised_pnl_inr"].sum())
+                post_st = float(st_sub.loc[st_sub["sell_ts"] >= BUDGET_2024_CUTOFF, "realised_pnl_inr"].sum())
+                tot_pos = max(0.0, pre_st) + max(0.0, post_st)
+                st_rate_eff = (
+                    (max(0.0, pre_st) * 0.15 + max(0.0, post_st) * 0.20) / tot_pos
+                    if tot_pos > 1e-6
+                    else st_rate_def
+                )
+            else:
+                st_rate_eff = st_rate_def
 
             net_st = gross_st
             net_lt = gross_lt
@@ -205,25 +270,31 @@ class IndiaFIFOTaxLedger:
                 cf_ltcl.append([float(fy_idx), -net_lt])
 
             taxable_st = max(0.0, net_st)
-            taxable_lt = max(0.0, net_lt - LTCG_ANNUAL_EXEMPTION_INR)
+            taxable_lt = max(0.0, net_lt - lt_exemp) if lt_rate_def > 0.0 else 0.0
             taxable_slab = max(0.0, gross_slab)
 
-            tax_st = taxable_st * STCG_RATE_111A * mult
-            tax_lt = taxable_lt * LTCG_RATE_112A * mult
-            tax_slab = taxable_slab * self.non_equity_slab_rate * mult
-            total_tax = tax_st + tax_lt + tax_slab
+            tax_st = taxable_st * st_rate_eff * mult_fy
+            tax_lt = taxable_lt * lt_rate_def * mult_fy
+            tax_slab = taxable_slab * self.non_equity_slab_rate * mult_fy
+            tax_gold_lt = (
+                max(0.0, gross_gold_lt20) * 0.20 + max(0.0, gross_gold_lt125) * 0.125
+            ) * mult_fy
+            total_tax = tax_st + tax_lt + tax_slab + tax_gold_lt
 
             schedule.append(
                 {
                     "fy": fy,
+                    "stcg_rate": round(st_rate_eff, 4),
+                    "ltcg_rate": round(lt_rate_def, 4),
+                    "ltcg_exemption_inr": round(lt_exemp, 2),
                     "gross_stcg_inr": round(gross_st, 2),
                     "gross_ltcg_inr": round(gross_lt, 2),
-                    "gross_slab_inr": round(gross_slab, 2),
+                    "gross_slab_inr": round(gross_slab + gross_gold_lt20 + gross_gold_lt125, 2),
                     "taxable_stcg_inr": round(taxable_st, 2),
                     "taxable_ltcg_inr": round(taxable_lt, 2),
                     "tax_stcg_111a_inr": round(tax_st, 2),
                     "tax_ltcg_112a_inr": round(tax_lt, 2),
-                    "tax_slab_inr": round(tax_slab, 2),
+                    "tax_slab_inr": round(tax_slab + tax_gold_lt, 2),
                     "total_tax_inr": round(total_tax, 2),
                     "cf_stcl_eoy_inr": round(sum(x[1] for x in cf_stcl), 2),
                     "cf_ltcl_eoy_inr": round(sum(x[1] for x in cf_ltcl), 2),

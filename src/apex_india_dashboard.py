@@ -26,7 +26,8 @@ sys.path.insert(0, str(REPO))
 
 from src.apex_india_virtual_broker import (
     MODE,
-    VP_BLOTTER_PATH,
+    VP_BLOTTER_V3_PATH,
+    VP_BLOTTER_V4_PATH,
     VP_NAV_PATH,
     VP_STATE_PATH,
     check_kite_status,
@@ -374,9 +375,11 @@ def build_api_state() -> dict[str, Any]:
         for tid, tr in state["tracks"].items()
     }
     blotter = []
-    if VP_BLOTTER_PATH.exists():
-        lines = [ln for ln in VP_BLOTTER_PATH.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        blotter = [json.loads(ln) for ln in reversed(lines[-50:])]
+    for bp in (VP_BLOTTER_V4_PATH, VP_BLOTTER_V3_PATH):
+        if bp.exists():
+            lines = [ln for ln in bp.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            blotter.extend(json.loads(ln) for ln in lines[-30:])
+    blotter.sort(key=lambda x: x.get("timestamp_utc", ""), reverse=True)
     nav_history = []
     if VP_NAV_PATH.exists():
         nav_history = [json.loads(ln) for ln in VP_NAV_PATH.read_text(encoding="utf-8").splitlines() if ln.strip()]
