@@ -46,6 +46,7 @@ from src.apex_india_3l_shadow import (
 )
 from src.india_tax_ledger import IndiaFIFOTaxLedger
 from src.nse_bhavcopy_loader import (
+    FULL_BHAV_PARQUET,
     load_complete_bhavcopy_panel,
     load_nifty50_official,
     update_official_nse_cache,
@@ -271,6 +272,53 @@ def compute_v4_pod2_target(
             "is_equity_stt": True,
         }
     }
+
+
+def compute_tier2_liquidcase_target(
+    nav_inr: float,
+    pod1_invested_target_inr: float,
+    pod4_gold_active: bool,
+    liquidcase_price: float,
+    pod1_weight: float = 0.56,
+    pod4_weight: float = 0.20,
+) -> dict[str, dict[str, Any]]:
+    """
+    Two-Tier Zerodha Treasury Tranching (V4_4POD):
+      - Tier 1 (Pod 2 24% idle cash): strictly preserved as 0.0% settled Zerodha free MTF cash.
+      - Tier 2 (Structural multi-week idle cash from Pod 1 Bear Shield + Pod 4 off-trend Gold):
+        invested in actual integer shares of unpledged NSE:LIQUIDCASE (growth-NAV TREPS ETF,
+        non-equity slab tax, 5 bps ETF cost, ₹15.93 DP on sell).
+    """
+    if not np.isfinite(liquidcase_price) or liquidcase_price <= 0.0:
+        raise IndiaShadowDataError(f"Invalid LIQUIDCASE price: {liquidcase_price}")
+    pod1_idle = max(0.0, nav_inr * pod1_weight - pod1_invested_target_inr)
+    # Only deploy Pod 1 idle cash if Bear Shield actually freed >= 10% of Pod 1 (avoid tiny truncation noise)
+    if pod1_idle < nav_inr * 0.05:
+        pod1_idle = 0.0
+    pod4_idle = (nav_inr * pod4_weight) if not pod4_gold_active else 0.0
+    budget = pod1_idle + pod4_idle
+    qty = int(math.floor(budget / liquidcase_price))
+    if qty <= 0:
+        return {}
+    return {
+        "LIQUIDCASE": {
+            "qty": qty,
+            "price": float(liquidcase_price),
+            "pod": "TREASURY_LIQUIDCASE",
+            "is_equity_stt": False,
+        }
+    }
+
+
+def _latest_bhav_symbol_close(symbol: str) -> float | None:
+    if not FULL_BHAV_PARQUET.exists():
+        return None
+    df = pd.read_parquet(FULL_BHAV_PARQUET, columns=["date", "symbol", "close"])
+    sub = df[df["symbol"] == symbol].sort_values("date")
+    if sub.empty:
+        return None
+    px = float(sub["close"].iloc[-1])
+    return px if np.isfinite(px) and px > 0 else None
 
 
 def evaluate_pod4_gold_signal_strict(
@@ -594,7 +642,7 @@ def _execute_virtual_rebalance(
         if tgt_q < cur_q:
             sell_q = cur_q - tgt_q
             px = float(targets[sym]["price"]) if sym in targets else float(pos[sym].get("last_price", pos[sym]["avg_price"]))
-            is_etf = sym in ("GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "MON100")
+            is_etf = sym in ("GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "MON100", "LIQUIDCASE", "LIQUIDBEES")
             rate = ETF_ONE_WAY_COST if is_etf else STOCK_ONE_WAY_COST
             gross = sell_q * px
             txn_cost = gross * rate
@@ -640,7 +688,7 @@ def _execute_virtual_rebalance(
         if tgt_q > cur_q:
             buy_q = tgt_q - cur_q
             px = float(targets[sym]["price"])
-            is_etf = sym in ("GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "MON100")
+            is_etf = sym in ("GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "MON100", "LIQUIDCASE", "LIQUIDBEES")
             rate = ETF_ONE_WAY_COST if is_etf else STOCK_ONE_WAY_COST
             max_aff = int(math.floor(max(0.0, track["cash_inr"]) / (px * (1.0 + rate))))
             buy_q = min(buy_q, max_aff)
@@ -823,8 +871,11 @@ def run_shadow_cycle(
         px = panel["etfs"][etf]["close"].iloc[-1]
         if pd.notna(px) and float(px) > 0:
             bhav_prices[etf] = float(px)
+    lc_px = _latest_bhav_symbol_close("LIQUIDCASE")
+    if lc_px is not None:
+        bhav_prices["LIQUIDCASE"] = lc_px
 
-    watch_syms = set(["NIFTY50", "BANKNIFTY", "GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES"])
+    watch_syms = set(["NIFTY50", "BANKNIFTY", "GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "LIQUIDCASE"])
     for tr in state["tracks"].values():
         watch_syms.update(tr["positions"].keys())
     live_ltps = fetch_kite_ltps(sorted(watch_syms), secrets_path)
@@ -898,6 +949,18 @@ def run_shadow_cycle(
                         targets["GOLDBEES"]["qty"] += g_q
                     else:
                         targets["GOLDBEES"] = {"qty": g_q, "price": g_px, "pod": "POD4_GOLD", "is_equity_stt": False}
+
+            # Tier-2 Treasury Tranching: park structural multi-week idle cash (Pod 1 Bear Shield +
+            # Pod 4 off-trend Gold) in real unpledged NSE:LIQUIDCASE; keep Pod 2 24% as 0% MTF cash!
+            if "LIQUIDCASE" in prices:
+                p1_tgt_val = sum(v["qty"] * v["price"] for v in targets.values() if v["pod"] == "POD1")
+                lc_tgt = compute_tier2_liquidcase_target(
+                    nav_inr=nav,
+                    pod1_invested_target_inr=p1_tgt_val,
+                    pod4_gold_active=bool(tr["pod4_gold_active"]),
+                    liquidcase_price=float(prices["LIQUIDCASE"]),
+                )
+                targets.update(lc_tgt)
 
         all_fills.extend(_execute_virtual_rebalance(tr, targets, trade_date, b_path))
 

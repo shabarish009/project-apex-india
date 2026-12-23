@@ -97,6 +97,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .POD1 { background: rgba(59,130,246,0.2); color: #60a5fa; }
   .POD2 { background: rgba(168,85,247,0.2); color: #c084fc; }
   .POD4_GOLD { background: rgba(245,158,11,0.2); color: #fbbf24; }
+  .TREASURY_LIQUIDCASE { background: rgba(16,185,129,0.2); color: #34d399; }
   .bar-bg { background: #1e293b; height: 10px; border-radius: 99px; overflow: hidden; margin: 8px 0; }
   .bar-fill { height: 100%; background: linear-gradient(90deg, var(--green), var(--amber)); transition: width 0.3s; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); }
@@ -364,7 +365,7 @@ setInterval(fetchState, 30000);
 def build_api_state() -> dict[str, Any]:
     state = load_broker_state(VP_STATE_PATH)
     kite = check_kite_status()
-    watch = set(["NIFTY50", "GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES"])
+    watch = set(["NIFTY50", "GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "LIQUIDCASE"])
     for tr in state["tracks"].values():
         watch.update(tr["positions"].keys())
     live_ltps = fetch_kite_ltps(sorted(watch)) if kite.get("connected") else {}

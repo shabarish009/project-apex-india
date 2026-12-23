@@ -460,3 +460,29 @@ def test_16_historical_time_varying_india_tax_rates():
     sched = {r["fy"]: r for r in tl.compute_fy_tax_schedule()}
     assert abs(sched["FY2022-23"]["tax_stcg_111a_inr"] - 15_600.0) < 0.01
     assert abs(sched["FY2025-26"]["tax_stcg_111a_inr"] - 20_800.0) < 0.01
+
+
+def test_17_tier2_liquidcase_treasury_tranching():
+    """Proves Tier-2 LIQUIDCASE deploys only Pod 1 Bear-Shield + Pod 4 off-trend cash while preserving Pod 2 24% MTF cash."""
+    from src.apex_india_virtual_broker import compute_tier2_liquidcase_target
+
+    # Case A: Pod 1 fully invested (₹1.68L), Pod 4 Gold OFF -> deploys ONLY Pod 4's ₹60,000 into LIQUIDCASE!
+    t_a = compute_tier2_liquidcase_target(
+        nav_inr=300_000.0, pod1_invested_target_inr=168_000.0, pod4_gold_active=False, liquidcase_price=117.56
+    )
+    assert "LIQUIDCASE" in t_a
+    assert t_a["LIQUIDCASE"]["qty"] == int(60_000.0 // 117.56)
+    assert t_a["LIQUIDCASE"]["pod"] == "TREASURY_LIQUIDCASE"
+    assert t_a["LIQUIDCASE"]["is_equity_stt"] is False
+
+    # Case B: Pod 1 fully invested AND Pod 4 Gold ON -> ZERO LIQUIDCASE (Pod 2's ₹72k stays 100% raw MTF cash!)
+    t_b = compute_tier2_liquidcase_target(
+        nav_inr=300_000.0, pod1_invested_target_inr=168_000.0, pod4_gold_active=True, liquidcase_price=117.56
+    )
+    assert t_b == {}
+
+    # Case C: Pod 1 in BEAR_SHIELD (₹0 equity) + Pod 4 Gold OFF -> deploys ₹1.68L + ₹60k = ₹2.28L into LIQUIDCASE
+    t_c = compute_tier2_liquidcase_target(
+        nav_inr=300_000.0, pod1_invested_target_inr=0.0, pod4_gold_active=False, liquidcase_price=117.56
+    )
+    assert t_c["LIQUIDCASE"]["qty"] == int(228_000.0 // 117.56)

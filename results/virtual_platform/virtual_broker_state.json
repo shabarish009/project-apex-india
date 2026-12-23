@@ -1,7 +1,7 @@
 {
-  "created_utc": "2026-12-23T01:24:42Z",
+  "created_utc": "2026-12-23T01:49:52Z",
   "last_bhavcopy_date": "2026-12-22",
-  "last_updated_utc": "2026-12-23T01:24:45Z",
+  "last_updated_utc": "2026-12-23T01:49:56Z",
   "mode": "PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS",
   "nifty50_start_close": 25465.2,
   "parameter_hash": "0df412ee4b2da82958e2cb76d5de13e873c66464c2c030a816121048dbd150e3",
@@ -233,7 +233,7 @@
       "track_id": "V3_FROZEN"
     },
     "V4_4POD": {
-      "cash_inr": 143242.38,
+      "cash_inr": 83256.79,
       "last_rebalance_date": "2026-12-22",
       "pod3_overnight": null,
       "pod4_gold_active": false,
@@ -270,6 +270,14 @@
           "last_price": 5473.0,
           "pod": "POD1",
           "qty": 4
+        },
+        "LIQUIDCASE": {
+          "avg_price": 117.56,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": false,
+          "last_price": 117.56,
+          "pod": "TREASURY_LIQUIDCASE",
+          "qty": 510
         },
         "PNB": {
           "avg_price": 141.73,
@@ -418,6 +426,14 @@
             "qty": 4.0
           }
         ],
+        "LIQUIDCASE": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 117.56,
+            "is_equity_stt": false,
+            "qty": 510.0
+          }
+        ],
         "PNB": [
           {
             "buy_date": "2026-12-22",
@@ -451,7 +467,7 @@
           }
         ]
       },
-      "total_charges_inr": 273.86,
+      "total_charges_inr": 303.84,
       "total_dp_inr": 0.0,
       "total_mtf_interest_inr": 0.0,
       "total_rf_earned_inr": 0.0,
