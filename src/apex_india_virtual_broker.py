@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
-import fcntl
 import hashlib
 import json
 import math
@@ -33,6 +32,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Iterator
+
+try:
+    import fcntl  # type: ignore[import-not-found]
+except ImportError:
+    fcntl = None  # Windows fallback uses msvcrt
+    import msvcrt  # type: ignore[import-not-found]
 
 import numpy as np
 import pandas as pd
@@ -109,15 +114,24 @@ def _atomic_write_text(path: Path, text: str) -> None:
 
 @contextlib.contextmanager
 def broker_state_lock(state_dir: Path = VP_DIR) -> Iterator[None]:
-    """Exclusive cross-process advisory file lock preventing daemon/dashboard state races."""
+    """Exclusive cross-process advisory file lock preventing daemon/dashboard state races (POSIX + Windows)."""
     state_dir.mkdir(parents=True, exist_ok=True)
     lock_path = state_dir / ".virtual_broker.lock"
     with lock_path.open("a+", encoding="utf-8") as lock_fh:
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        if fcntl is not None:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        else:
+            lock_fh.seek(0)
+            msvcrt.locking(lock_fh.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock_fh.seek(0)
+                msvcrt.locking(lock_fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def log_operational_event(
@@ -159,8 +173,11 @@ def load_external_secrets(path: Path = DEFAULT_EXTERNAL_SECRETS) -> dict[str, st
 
 
 def save_external_secrets(obj: dict[str, str], path: Path = DEFAULT_EXTERNAL_SECRETS) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, indent=2), encoding="utf-8")
+    _atomic_write_text(path, json.dumps(obj, indent=2) + "\n")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
 
 
 def get_kite_login_url(secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> str:
@@ -320,7 +337,7 @@ def fetch_live_intraday_0920_1520_returns(secrets_path: Path = DEFAULT_EXTERNAL_
                 hhmm = c[0][11:16]
                 if hhmm == "09:20":
                     o920 = float(c[1])
-                if hhmm <= "15:20":
+                if "15:15" <= hhmm <= "15:20":
                     c1520 = float(c[4])
             if o920 and c1520 and o920 > 0:
                 rets.append(c1520 / o920 - 1.0)
@@ -606,6 +623,27 @@ def append_blotter(entry: dict[str, Any], blotter_path: Path) -> dict[str, Any]:
     with blotter_path.open("a", encoding="utf-8") as fh:
         fh.write(canonical_json(rec) + "\n")
     return rec
+
+
+def verify_blotter(blotter_path: Path) -> dict[str, Any]:
+    """Cryptographically verify the SHA-256 hash chain of a virtual trade blotter JSONL file."""
+    if not blotter_path.exists():
+        return {"valid": True, "record_count": 0, "head_hash": "GENESIS"}
+    prev_hash = "GENESIS"
+    count = 0
+    for idx, line in enumerate(blotter_path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        obj = json.loads(line)
+        if obj.get("prev_hash") != prev_hash:
+            raise ValueError(f"Blotter line {idx}: prev_hash chain break")
+        claimed = obj.pop("entry_hash", None)
+        expected = hashlib.sha256(canonical_json(obj).encode("utf-8")).hexdigest()
+        if claimed != expected:
+            raise ValueError(f"Blotter line {idx}: entry_hash SHA-256 mismatch")
+        prev_hash = claimed
+        count += 1
+    return {"valid": True, "record_count": count, "head_hash": prev_hash}
 
 
 def _reconstruct_tax_ledger(track: dict[str, Any]) -> IndiaFIFOTaxLedger:

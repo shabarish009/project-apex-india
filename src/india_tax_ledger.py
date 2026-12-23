@@ -222,11 +222,12 @@ class IndiaFIFOTaxLedger:
         mult = (1.0 + self.surcharge_rate) * (1.0 + self.cess_rate)
         schedule: list[dict[str, Any]] = []
 
-        for fy_idx, fy in enumerate(fys):
-            # Expire losses older than 8 FYs
-            while cf_stcl and (fy_idx - int(cf_stcl[0][0])) > CARRY_FORWARD_MAX_FY:
+        for fy in fys:
+            fy_start_yr = int(fy[2:6])
+            # Expire losses older than 8 calendar Indian Financial Years (Income Tax Act Sec 74)
+            while cf_stcl and (fy_start_yr - int(cf_stcl[0][0])) > CARRY_FORWARD_MAX_FY:
                 cf_stcl.popleft()
-            while cf_ltcl and (fy_idx - int(cf_ltcl[0][0])) > CARRY_FORWARD_MAX_FY:
+            while cf_ltcl and (fy_start_yr - int(cf_ltcl[0][0])) > CARRY_FORWARD_MAX_FY:
                 cf_ltcl.popleft()
 
             sub = df[df["fy"] == fy].copy()
@@ -296,11 +297,11 @@ class IndiaFIFOTaxLedger:
                     if cf_ltcl[0][1] <= 1e-6:
                         cf_ltcl.popleft()
 
-            # 4. Carry forward any remaining negative STCL / LTCL
+            # 4. Carry forward any remaining negative STCL / LTCL keyed by calendar FY start year
             if net_st < 0.0:
-                cf_stcl.append([float(fy_idx), -net_st])
+                cf_stcl.append([float(fy_start_yr), -net_st])
             if net_lt < 0.0:
-                cf_ltcl.append([float(fy_idx), -net_lt])
+                cf_ltcl.append([float(fy_start_yr), -net_lt])
 
             taxable_st = max(0.0, net_st)
             taxable_slab = max(0.0, gross_slab)

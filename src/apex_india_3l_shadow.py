@@ -23,6 +23,8 @@ import datetime as dt
 import hashlib
 import json
 import math
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -220,7 +222,20 @@ def load_shadow_state(state_path: Path = DEFAULT_STATE_PATH) -> dict[str, Any]:
 
 def save_shadow_state(state: dict[str, Any], state_path: Path = DEFAULT_STATE_PATH) -> None:
     state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    text = json.dumps(state, indent=2, sort_keys=True) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{state_path.name}.", suffix=".tmp", dir=str(state_path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, state_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 from src.nse_holidays import get_nse_holidays, next_nse_trading_day
@@ -512,9 +527,9 @@ def append_ledger(record: dict[str, Any], ledger_path: Path = DEFAULT_LEDGER_PAT
         if existing:
             prev_hash = existing[-1]["record_sha256"]
 
-    core = {k: v for k, v in record.items() if k not in ("timestamp_utc", "prev_sha256", "record_sha256")}
+    core = {k: v for k, v in record.items() if k not in ("timestamp_utc", "prev_sha256", "record_sha256", "cadence")}
     if existing:
-        last_core = {k: v for k, v in existing[-1].items() if k not in ("timestamp_utc", "prev_sha256", "record_sha256")}
+        last_core = {k: v for k, v in existing[-1].items() if k not in ("timestamp_utc", "prev_sha256", "record_sha256", "cadence")}
         if canonical_json(core) == canonical_json(last_core):
             return existing[-1]
 

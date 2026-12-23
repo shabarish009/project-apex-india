@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
+import tempfile
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -166,7 +168,9 @@ def update_official_nse_cache(
             bhav = pd.concat([bhav, new_df], ignore_index=True)
             bhav = bhav.drop_duplicates(subset=["date", "symbol"], keep="last")
             bhav = bhav.sort_values(["date", "turnover_inr"], ascending=[True, False]).reset_index(drop=True)
-            bhav.to_parquet(bhav_path, index=False)
+            tmp_p = bhav_path.with_suffix(".parquet.tmp")
+            bhav.to_parquet(tmp_p, index=False)
+            os.replace(tmp_p, bhav_path)
             added_bhav_days = int(new_df["date"].nunique())
 
     # Update or load Nifty 50 official index series
@@ -185,7 +189,9 @@ def update_official_nse_cache(
             if rows:
                 ndf = pd.concat([ndf, pd.DataFrame(rows)], ignore_index=True)
                 ndf = ndf.drop_duplicates(subset=["date"], keep="last").sort_values("date").reset_index(drop=True)
-                ndf.to_parquet(nifty_path, index=False)
+                tmp_n = nifty_path.with_suffix(".parquet.tmp")
+                ndf.to_parquet(tmp_n, index=False)
+                os.replace(tmp_n, nifty_path)
                 added_nifty_days = len(rows)
 
     return {
@@ -201,19 +207,20 @@ def update_official_nse_cache(
 def load_nifty50_official(
     cal: pd.DatetimeIndex,
     nifty_path: Path = NIFTY_INDEX_PARQUET,
+    allow_legacy_fallback: bool = False,
 ) -> pd.Series:
-    """Load official NSE Nifty 50 close series aligned to `cal` (no Yahoo dependency when cache exists)."""
+    """Load official NSE Nifty 50 close series aligned to `cal` (fail-closed by default; zero silent Yahoo fallback)."""
     if nifty_path.exists():
         ndf = pd.read_parquet(nifty_path)
         ndf["date"] = pd.to_datetime(ndf["date"]).dt.normalize()
         s = ndf.drop_duplicates(subset=["date"], keep="last").set_index("date")["nifty_close"].sort_index()
         return s.reindex(cal).ffill()
-    # Fallback only if NIFTY_INDEX_PARQUET hasn't been built yet
-    macro_p = CACHE_DIR / "india_macro_close.parquet"
-    if macro_p.exists():
-        m = pd.read_parquet(macro_p)
-        return m["NIFTY"].reindex(cal).ffill()
-    raise FileNotFoundError(f"Neither {nifty_path} nor {macro_p} exists.")
+    if allow_legacy_fallback:
+        macro_p = CACHE_DIR / "india_macro_close.parquet"
+        if macro_p.exists():
+            m = pd.read_parquet(macro_p)
+            return m["NIFTY"].reindex(cal).ffill()
+    raise FileNotFoundError(f"Official NSE Nifty 50 index cache missing: {nifty_path}")
 
 
 def load_complete_bhavcopy_panel(

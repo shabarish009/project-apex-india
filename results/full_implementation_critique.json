@@ -1,0 +1,74 @@
+{
+  "starting_head": "b58b2b4ef33dfde432a8e6f586a5bd428fd032c4",
+  "prompt_expected_head": "607394c0b58de42924bad26023afc046f5db350b",
+  "ending_head": "PENDING_COMMIT",
+  "frozen_parameter_hash": "0df412ee4b2da82958e2cb76d5de13e873c66464c2c030a816121048dbd150e3",
+  "live_order_status": "DISABLED_ZERO_LIVE_ORDER_APIS",
+  "tests_before": {
+    "passed": 18,
+    "failed": 21,
+    "total": 39,
+    "platform": "Windows",
+    "failure_root_cause": "ModuleNotFoundError: No module named 'fcntl' in src/apex_india_virtual_broker.py:25"
+  },
+  "tests_after": {
+    "passed": 44,
+    "failed": 0,
+    "total": 44,
+    "platform": "Windows"
+  },
+  "component_verdicts": {
+    "DATA_LAYER": "PASS_WITH_LIMITATIONS",
+    "POD_1": "PASS",
+    "POD_2": "PASS_WITH_LIMITATIONS",
+    "POD_3": "PASS_WITH_LIMITATIONS",
+    "PORTFOLIO_ACCOUNTING": "PASS_WITH_LIMITATIONS",
+    "EXECUTION_MODEL": "PASS_WITH_LIMITATIONS",
+    "COST_MODEL": "PASS_WITH_LIMITATIONS",
+    "TAX_MODEL": "PASS_WITH_LIMITATIONS",
+    "SHADOW_RUNNER": "PASS_WITH_LIMITATIONS",
+    "EVIDENCE_LEDGER": "PASS_WITH_LIMITATIONS",
+    "SECURITY": "PASS",
+    "OPTIONAL_DIVERSIFIER": "HOLD"
+  },
+  "findings": [
+    {"id": "F-001", "severity": "P0", "component": "SHADOW_RUNNER", "file": "src/apex_india_virtual_broker.py", "fixed": true, "economic_behavior_changed": false, "summary": "Unconditional POSIX-only import fcntl crashed virtual broker/daemon/dashboard on Windows (21/39 tests failed). Fixed with cross-platform fcntl/msvcrt lock."},
+    {"id": "F-002", "severity": "P0", "component": "SHADOW_RUNNER", "file": "src/apex_india_3l_shadow.py", "fixed": true, "economic_behavior_changed": false, "summary": "save_shadow_state() used non-atomic write_text(). Fixed with mkstemp + fsync + os.replace()."},
+    {"id": "F-003", "severity": "P0", "component": "DATA_LAYER", "file": "src/nse_bhavcopy_loader.py", "fixed": true, "economic_behavior_changed": false, "summary": "update_official_nse_cache() overwrote parquet caches in-place. Fixed with temp file + os.replace()."},
+    {"id": "F-004", "severity": "P1", "component": "EVIDENCE_LEDGER", "file": "src/apex_india_3l_shadow.py", "fixed": true, "economic_behavior_changed": false, "summary": "append_ledger() appended duplicate record on same-day monthly/weekly boundary rerun. Fixed idempotency key."},
+    {"id": "F-005", "severity": "P1", "component": "POD_3", "file": "src/apex_india_virtual_broker.py", "fixed": true, "economic_behavior_changed": false, "summary": "fetch_live_intraday_0920_1520_returns() accepted partial morning candles (<=15:20) as 15:20 close. Fixed to require 15:15..15:20 candle."},
+    {"id": "F-006", "severity": "P1", "component": "EVIDENCE_LEDGER", "file": "src/apex_india_virtual_broker.py", "fixed": true, "economic_behavior_changed": false, "summary": "Missing verify_blotter() SHA-256 chain verifier and non-atomic save_external_secrets(). Both fixed."},
+    {"id": "F-007", "severity": "P1", "component": "TAX_MODEL", "file": "src/india_tax_ledger.py", "fixed": true, "economic_behavior_changed": false, "summary": "8-year carry-forward expiry used active-FY list index instead of calendar FY start year. Fixed."},
+    {"id": "F-008", "severity": "P1", "component": "DATA_LAYER", "file": "src/nse_bhavcopy_loader.py", "fixed": true, "economic_behavior_changed": false, "summary": "load_nifty50_official() silently fell back to legacy Yahoo macro cache. Fixed to fail closed by default."},
+    {"id": "F-009", "severity": "P2", "component": "DATA_LAYER", "file": "src/nse_bhavcopy_loader.py", "fixed": false, "economic_behavior_changed": false, "summary": "fetch_one_eq_bhav/fetch_one_nifty_index swallow all exceptions as None, conflating network errors with holidays."},
+    {"id": "F-010", "severity": "P1", "component": "DATA_LAYER", "file": "src/nse_bhavcopy_loader.py", "fixed": false, "economic_behavior_changed": false, "summary": "r_cc/r_co/r_oc clipped to [-0.50, 0.50], silently masking split PREVCLOSE glitches."},
+    {"id": "F-011", "severity": "P2", "component": "POD_2", "file": "src/nse_holidays.py", "fixed": false, "economic_behavior_changed": false, "summary": "2027 lunar holidays provisional; 2028+ requires external APEX_NSE_HOLIDAYS_PATH override."},
+    {"id": "F-012", "severity": "P1", "component": "POD_3", "file": "src/apex_india_virtual_broker.py", "fixed": false, "economic_behavior_changed": false, "summary": "Late 15:20 fallback exit of overnight Pod 3 after 09:20 Kite outage lacks dedicated operational event."},
+    {"id": "F-013", "severity": "P1", "component": "EXECUTION_MODEL", "file": "src/apex_india_virtual_broker.py", "fixed": false, "economic_behavior_changed": false, "summary": "When Kite is expired during morning_open/intraday_close, virtual broker falls back to stale prior-day Bhavcopy close prices."},
+    {"id": "F-014", "severity": "P1", "component": "COST_MODEL", "file": "src/apex_india_virtual_broker.py", "fixed": false, "economic_behavior_changed": false, "summary": "Pod 3 MTF exit omits sell-side ETF STT, exchange/SEBI/GST fees, and CDSL unpledge/DP charges."},
+    {"id": "F-015", "severity": "P2", "component": "TAX_MODEL", "file": "src/india_tax_ledger.py", "fixed": false, "economic_behavior_changed": false, "summary": "Sec 50AA and Gold ETF losses not integrated into setoff/carry-forward; unmatched sell qty silently dropped."},
+    {"id": "F-016", "severity": "P2", "component": "EVIDENCE_LEDGER", "file": "src/apex_india_3l_shadow.py", "fixed": false, "economic_behavior_changed": false, "summary": "Local mutable JSONL without external WORM anchoring or git_commit_sha."},
+    {"id": "F-017", "severity": "P1", "component": "OPTIONAL_DIVERSIFIER", "file": "research/run_india_round14b_promoter_airtight_audit.py", "fixed": false, "economic_behavior_changed": false, "summary": "Uses Top-500 truncated Bhavcopy + Yahoo macro cache; no SEBI PIT filing deduplication or live ingestion."}
+  ],
+  "production_blockers": [
+    "F-013: Stale Bhavcopy price fallback on Kite expiration must fail closed before live trading",
+    "F-014: Complete statutory Pod 3 MTF exit charges (STT/exchange/SEBI/GST/unpledge)",
+    "F-016: External WORM anchoring for evidence ledger"
+  ],
+  "shadow_blockers": [],
+  "remediations": ["F-001", "F-002", "F-003", "F-004", "F-005", "F-006", "F-007", "F-008"],
+  "historical_reproduction": {
+    "v3_core_10_5y_cagr_pct": 17.51,
+    "v3_core_10_5y_sharpe": 1.12,
+    "v3_core_10_5y_mdd_pct": -26.63,
+    "v3_unified_6y_cagr_pct": 29.01,
+    "v3_unified_6y_sharpe": 1.59,
+    "v3_unified_6y_mdd_pct": -14.75,
+    "v4_core_10_5y_pretax_cagr_pct": 15.9,
+    "v4_core_10_5y_posttax_cagr_pct": 12.5,
+    "v4_unified_6y_pretax_cagr_pct": 25.86,
+    "v4_unified_6y_posttax_cagr_pct": 20.55
+  },
+  "diversifier_verdict": "HOLD",
+  "final_verdict": "PROSPECTIVE_SHADOW_GO_WITH_CONDITIONS"
+}

@@ -1370,3 +1370,97 @@ def test_39_morning_open_0915_does_not_prematurely_exit_pod3_before_0920(tmp_pat
 
 
 
+
+
+def test_40_windows_cross_platform_lock_and_blotter_tamper_detection(tmp_path):
+    """Proves broker_state_lock works cross-platform (Windows/POSIX) and verify_blotter detects tampering."""
+    from src.apex_india_virtual_broker import append_blotter, broker_state_lock, verify_blotter
+
+    blotter = tmp_path / "test_blotter.jsonl"
+    with broker_state_lock(tmp_path):
+        append_blotter({"trade_date": "2026-12-22", "side": "BUY", "symbol": "GOLDBEES", "qty": 10}, blotter)
+        append_blotter({"trade_date": "2026-12-22", "side": "SELL", "symbol": "GOLDBEES", "qty": 5}, blotter)
+
+    res = verify_blotter(blotter)
+    assert res["valid"] is True and res["record_count"] == 2
+
+    # Tamper with qty on line 1
+    lines = blotter.read_text(encoding="utf-8").splitlines()
+    lines[0] = lines[0].replace('"qty":10', '"qty":99')
+    blotter.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        verify_blotter(blotter)
+
+
+def test_41_shadow_same_day_rerun_monthly_boundary_idempotent(tmp_path):
+    """Proves a second same-day invocation on a monthly boundary does not append a duplicate ledger record."""
+    from src.apex_india_3l_shadow import append_ledger, compute_stateful_shadow_signal, verify_ledger
+    from src.nse_bhavcopy_loader import load_complete_bhavcopy_panel, load_nifty50_official
+
+    panel = load_complete_bhavcopy_panel()
+    nifty = load_nifty50_official(panel["cal"])
+    cutoff = pd.Timestamp(panel["cal"][-1]).normalize()
+    as_of = dt.datetime(cutoff.year, cutoff.month, cutoff.day, 18, 0, tzinfo=dt.timezone.utc)
+    ledger_p = tmp_path / "shadow_ledger.jsonl"
+
+    rec1, st1 = compute_stateful_shadow_signal(panel=panel, nifty=nifty, state=None, as_of_utc=as_of)
+    append_ledger(rec1, ledger_p)
+    rec2, _ = compute_stateful_shadow_signal(panel=panel, nifty=nifty, state=st1, as_of_utc=as_of)
+    append_ledger(rec2, ledger_p)
+
+    v = verify_ledger(ledger_p)
+    assert v["valid"] is True
+    assert v["record_count"] == 1, f"Expected 1 idempotent record, got {v['record_count']}"
+
+
+def test_42_nifty50_official_fails_closed_without_yahoo_fallback(tmp_path):
+    """Proves load_nifty50_official fails closed instead of silently falling back to legacy Yahoo cache."""
+    from src.nse_bhavcopy_loader import load_nifty50_official
+
+    cal = pd.bdate_range("2026-01-01", "2026-01-10")
+    missing_path = tmp_path / "nonexistent_nifty.parquet"
+    with pytest.raises(FileNotFoundError):
+        load_nifty50_official(cal, nifty_path=missing_path)
+
+
+def test_43_tax_ledger_8yr_carry_forward_uses_calendar_fy_not_event_index():
+    """Proves 8-year STCL carry-forward expires by calendar FY even across silent intervening FYs."""
+    from src.india_tax_ledger import IndiaFIFOTaxLedger
+
+    ledger = IndiaFIFOTaxLedger(use_historical_rates=True)
+    # Realise ₹10,000 STCL in FY2016-17
+    ledger.record_buy("INFY", pd.Timestamp("2016-05-01"), 100, 1000.0, is_equity_stt=True)
+    ledger.record_sell("INFY", pd.Timestamp("2016-08-01"), 100, 900.0)
+    # Zero sales for 8 intervening FYs; realise ₹10,000 STCG in FY2025-26 (9 calendar FYs later -> expired!)
+    ledger.record_buy("TCS", pd.Timestamp("2025-05-01"), 100, 1000.0, is_equity_stt=True)
+    ledger.record_sell("TCS", pd.Timestamp("2025-08-01"), 100, 1100.0)
+
+    sched = ledger.compute_fy_tax_schedule()
+    fy25 = [r for r in sched if r["fy"] == "FY2025-26"][0]
+    assert fy25["taxable_stcg_inr"] == 10000.0, f"Expired FY2016-17 STCL should not offset FY2025-26 gain: {fy25}"
+
+
+def test_44_pod3_intraday_returns_rejects_partial_morning_candles(tmp_path, monkeypatch):
+    """Proves fetch_live_intraday_0920_1520_returns fails closed if candles stop at 10:00 instead of 15:15-15:20."""
+    import src.apex_india_virtual_broker as vb
+
+    sec_p = tmp_path / "sec.json"
+    sec_p.write_text(json.dumps({"ZERODHA_API_KEY": "k", "ZERODHA_ACCESS_TOKEN": "t"}), encoding="utf-8")
+
+    class _FakeResp:
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            return json.dumps({
+                "data": {
+                    "candles": [
+                        ["2026-12-22T09:20:00+0530", 25000.0, 25050.0, 24990.0, 25020.0, 0],
+                        ["2026-12-22T10:00:00+0530", 25020.0, 25300.0, 25010.0, 25250.0, 0],
+                    ]
+                }
+            }).encode("utf-8")
+
+    monkeypatch.setattr(vb.urllib.request, "urlopen", lambda req, timeout=10: _FakeResp())
+    assert vb.fetch_live_intraday_0920_1520_returns(secrets_path=sec_p) is None
