@@ -597,19 +597,13 @@ tr:hover td { background: rgba(255, 255, 255, 0.02); }
 
 .pulse-dot { animation: pulseGlow 1.5s ease-in-out infinite; }
 
-.mobile-session-card { display: none; }
+.mobile-only-btn { display: none; }
 .btn-danger {
   border-color: rgba(244, 63, 94, 0.55) !important;
   background: rgba(244, 63, 94, 0.14) !important;
   color: #fb7185 !important;
 }
-.btn-session-logout {
-  width: 100%;
-  min-height: 44px;
-  justify-content: center;
-  margin-top: 4px;
-}
 
 @media (max-width: 900px) {
-  .mobile-session-card { display: flex; }
+  .mobile-only-btn { display: inline-flex; }
 }

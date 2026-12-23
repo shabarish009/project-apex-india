@@ -172,6 +172,7 @@ class DashboardAuthManager:
         enabled: bool = True,
         secure_cookie: bool = False,
         session_ttl: int = SESSION_TTL_SECONDS,
+        secrets_path: Path = DEFAULT_EXTERNAL_SECRETS,
     ) -> None:
         self.username = username
         self.password_hash = password_hash
@@ -179,10 +180,12 @@ class DashboardAuthManager:
         self.enabled = bool(enabled)
         self.secure_cookie = bool(secure_cookie)
         self.session_ttl = int(session_ttl)
+        self.secrets_path = Path(secrets_path)
         self._lock = threading.Lock()
         self._failed_by_ip: dict[str, list[float]] = {}
         self._revoked_sids: dict[str, float] = {}
         self._used_magic_jtis: dict[str, float] = {}
+        self._webauthn_challenges: dict[str, tuple[str, str, float]] = {}
 
     @classmethod
     def from_config(
@@ -222,6 +225,7 @@ class DashboardAuthManager:
             session_secret=sess_secret,
             enabled=enabled,
             secure_cookie=secure_cookie,
+            secrets_path=secrets_path,
         )
 
     def _sign(self, payload: dict[str, Any]) -> str:
@@ -336,6 +340,220 @@ class DashboardAuthManager:
         self.record_login_result(client_ip, False)
         return False, 401, "Invalid username or password."
 
+    # --- WebAuthn / Passkey (Native Face ID / Touch ID) ---
+
+    def _load_passkeys(self) -> list[dict[str, Any]]:
+        sec = load_external_secrets(self.secrets_path)
+        pks = sec.get("DASHBOARD_PASSKEYS", [])
+        return list(pks) if isinstance(pks, list) else []
+
+    def _save_passkeys(self, passkeys: list[dict[str, Any]]) -> None:
+        sec = load_external_secrets(self.secrets_path)
+        sec["DASHBOARD_PASSKEYS"] = passkeys
+        save_external_secrets(sec, self.secrets_path)
+        try:
+            os.chmod(self.secrets_path, 0o600)
+        except OSError:
+            pass
+
+    def passkey_count(self) -> int:
+        return len(self._load_passkeys())
+
+    def _issue_webauthn_challenge(self, purpose: str, rp_id: str) -> str:
+        ch = _b64u_encode(secrets.token_bytes(32))
+        now = time.time()
+        with self._lock:
+            self._webauthn_challenges = {
+                k: v for k, v in self._webauthn_challenges.items() if v[2] > now
+            }
+            self._webauthn_challenges[ch] = (purpose, rp_id, now + 300.0)
+        return ch
+
+    def _consume_webauthn_challenge(self, ch: str, expected_purpose: str) -> str | None:
+        now = time.time()
+        with self._lock:
+            entry = self._webauthn_challenges.pop(ch, None)
+        if not entry:
+            return None
+        purpose, rp_id, exp = entry
+        if purpose != expected_purpose or exp < now:
+            return None
+        return rp_id
+
+    @staticmethod
+    def _verify_client_data(client_data_bytes: bytes, expected_type: str, expected_rp_id: str) -> tuple[bool, str, str]:
+        try:
+            cd = json.loads(client_data_bytes.decode("utf-8"))
+        except Exception:
+            return False, "", "Malformed clientDataJSON"
+        if cd.get("type") != expected_type:
+            return False, "", "Unexpected WebAuthn ceremony type"
+        origin = str(cd.get("origin", ""))
+        parsed = urllib.parse.urlparse(origin)
+        if parsed.hostname != expected_rp_id:
+            return False, "", f"Origin host mismatch ({parsed.hostname} != {expected_rp_id})"
+        return True, str(cd.get("challenge", "")), ""
+
+    @staticmethod
+    def _verify_auth_data(auth_data: bytes, expected_rp_id: str) -> tuple[bool, int, str]:
+        if len(auth_data) < 37:
+            return False, 0, "authenticatorData too short"
+        rp_hash = auth_data[:32]
+        expected_hash = hashlib.sha256(expected_rp_id.encode("utf-8")).digest()
+        if not hmac.compare_digest(rp_hash, expected_hash):
+            return False, 0, "RP ID hash mismatch"
+        flags = auth_data[32]
+        if not (flags & 0x01):
+            return False, 0, "User Present (UP) flag not set"
+        if not (flags & 0x04):
+            return False, 0, "User Verification (Face ID / biometrics) required"
+        sign_count = int.from_bytes(auth_data[33:37], "big")
+        return True, sign_count, ""
+
+    def create_passkey_register_options(self, rp_id: str) -> dict[str, Any]:
+        challenge = self._issue_webauthn_challenge("register", rp_id)
+        existing = self._load_passkeys()
+        return {
+            "challenge": challenge,
+            "rp": {"name": "MaghaWon", "id": rp_id},
+            "user": {
+                "id": _b64u_encode(self.username.encode("utf-8")),
+                "name": self.username,
+                "displayName": self.username,
+            },
+            "pubKeyCredParams": [
+                {"type": "public-key", "alg": -7},
+                {"type": "public-key", "alg": -257},
+            ],
+            "authenticatorSelection": {
+                "authenticatorAttachment": "platform",
+                "userVerification": "required",
+                "residentKey": "preferred",
+            },
+            "excludeCredentials": [{"type": "public-key", "id": pk["id"]} for pk in existing if pk.get("id")],
+            "timeout": 60000,
+            "attestation": "none",
+        }
+
+    def verify_passkey_registration(self, body: dict[str, Any]) -> tuple[bool, int, str]:
+        try:
+            cred_id = str(body.get("id", "")).strip()
+            cd_bytes = _b64u_decode(str(body.get("clientDataJSON", "")))
+            auth_data = _b64u_decode(str(body.get("authenticatorData", "")))
+            spki_bytes = _b64u_decode(str(body.get("publicKeySpki", "")))
+            alg = int(body.get("alg", -7))
+        except Exception:
+            return False, 400, "Invalid Passkey registration payload."
+        if not cred_id or alg not in (-7, -257) or len(spki_bytes) < 32:
+            return False, 400, "Unsupported Passkey algorithm or missing public key."
+        try:
+            cd_preview = json.loads(cd_bytes.decode("utf-8"))
+            ch = str(cd_preview.get("challenge", ""))
+        except Exception:
+            return False, 400, "Invalid clientDataJSON."
+        rp_id = self._consume_webauthn_challenge(ch, "register")
+        if not rp_id:
+            return False, 400, "Expired or invalid Passkey challenge."
+        ok_cd, _, err_cd = self._verify_client_data(cd_bytes, "webauthn.create", rp_id)
+        if not ok_cd:
+            return False, 400, err_cd
+        ok_ad, sign_count, err_ad = self._verify_auth_data(auth_data, rp_id)
+        if not ok_ad:
+            return False, 400, err_ad
+        try:
+            from cryptography.hazmat.primitives.serialization import load_der_public_key
+            load_der_public_key(spki_bytes)
+        except Exception:
+            return False, 400, "Invalid SPKI public key."
+        pks = [pk for pk in self._load_passkeys() if pk.get("id") != cred_id]
+        pks.append({
+            "id": cred_id,
+            "public_key_spki_b64": _b64u_encode(spki_bytes),
+            "alg": alg,
+            "sign_count": sign_count,
+            "label": str(body.get("label", "Face ID / Passkey"))[:60],
+            "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        })
+        self._save_passkeys(pks)
+        return True, 200, str(len(pks))
+
+    def create_passkey_login_options(self, rp_id: str) -> dict[str, Any]:
+        pks = self._load_passkeys()
+        if not pks:
+            return {"has_passkeys": False, "options": None}
+        challenge = self._issue_webauthn_challenge("login", rp_id)
+        return {
+            "has_passkeys": True,
+            "options": {
+                "challenge": challenge,
+                "rpId": rp_id,
+                "allowCredentials": [{"type": "public-key", "id": pk["id"]} for pk in pks if pk.get("id")],
+                "userVerification": "required",
+                "timeout": 60000,
+            },
+        }
+
+    def verify_passkey_login(self, body: dict[str, Any], client_ip: str) -> tuple[bool, int, str]:
+        allowed, retry_after = self.check_rate_limit(client_ip)
+        if not allowed:
+            return False, 429, f"Too many failed attempts. Retry in {retry_after}s."
+        try:
+            cred_id = str(body.get("id", "")).strip()
+            cd_bytes = _b64u_decode(str(body.get("clientDataJSON", "")))
+            auth_data = _b64u_decode(str(body.get("authenticatorData", "")))
+            sig_bytes = _b64u_decode(str(body.get("signature", "")))
+            cd_preview = json.loads(cd_bytes.decode("utf-8"))
+            ch = str(cd_preview.get("challenge", ""))
+        except Exception:
+            self.record_login_result(client_ip, False)
+            return False, 400, "Invalid Passkey assertion payload."
+        rp_id = self._consume_webauthn_challenge(ch, "login")
+        if not rp_id:
+            self.record_login_result(client_ip, False)
+            return False, 401, "Expired or replayed Passkey challenge."
+        ok_cd, _, err_cd = self._verify_client_data(cd_bytes, "webauthn.get", rp_id)
+        if not ok_cd:
+            self.record_login_result(client_ip, False)
+            return False, 401, err_cd
+        ok_ad, sign_count, err_ad = self._verify_auth_data(auth_data, rp_id)
+        if not ok_ad:
+            self.record_login_result(client_ip, False)
+            return False, 401, err_ad
+
+        pks = self._load_passkeys()
+        pk = next((x for x in pks if x.get("id") == cred_id), None)
+        if not pk:
+            self.record_login_result(client_ip, False)
+            return False, 401, "Unrecognized Passkey."
+        prev_cnt = int(pk.get("sign_count", 0))
+        if sign_count > 0 and prev_cnt > 0 and sign_count <= prev_cnt:
+            self.record_login_result(client_ip, False)
+            return False, 401, "Passkey replay counter check failed."
+
+        try:
+            from cryptography.hazmat.primitives import hashes
+            from cryptography.hazmat.primitives.asymmetric import ec, padding as asym_padding
+            from cryptography.hazmat.primitives.serialization import load_der_public_key
+
+            pub = load_der_public_key(_b64u_decode(pk["public_key_spki_b64"]))
+            signed_payload = auth_data + hashlib.sha256(cd_bytes).digest()
+            alg = int(pk.get("alg", -7))
+            if alg == -7:
+                pub.verify(sig_bytes, signed_payload, ec.ECDSA(hashes.SHA256()))
+            elif alg == -257:
+                pub.verify(sig_bytes, signed_payload, asym_padding.PKCS1v15(), hashes.SHA256())
+            else:
+                raise ValueError("Unsupported algorithm")
+        except Exception:
+            self.record_login_result(client_ip, False)
+            return False, 401, "Passkey cryptographic signature invalid."
+
+        if sign_count > prev_cnt:
+            pk["sign_count"] = sign_count
+            self._save_passkeys(pks)
+        self.record_login_result(client_ip, True)
+        return True, 200, self.create_session_token()
+
 
 LOGIN_HTML = r"""<!DOCTYPE html>
 <html lang="en">
@@ -426,6 +644,17 @@ LOGIN_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
   <div class="mode-pill"><span class="dot"></span>PAPER SHADOW · ZERO LIVE ORDERS</div>
+  <div id="passkeyWrap" style="display:none;margin-bottom:14px;">
+    <button id="faceIdBtn" type="button" onclick="doFaceIdLogin()" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;background:#38BDF8;color:#081018;font-weight:700;">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3H5a2 2 0 0 0-2 2v2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M9 9v1"/><path d="M15 9v1"/><path d="M12 9v3h-1"/><path d="M9.5 15a3.5 3.5 0 0 0 5 0"/></svg>
+      <span>Sign in with Face ID</span>
+    </button>
+    <div style="display:flex;align-items:center;gap:10px;margin:14px 0 4px;color:#68707E;font-size:11px;text-transform:uppercase;letter-spacing:0.08em;">
+      <span style="flex:1;height:1px;background:rgba(255,255,255,0.08);"></span>
+      <span>or password</span>
+      <span style="flex:1;height:1px;background:rgba(255,255,255,0.08);"></span>
+    </div>
+  </div>
   <form id="loginForm" method="post" action="/api/login" onsubmit="doLogin(event)">
     <label for="username">Username</label>
     <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
@@ -435,13 +664,83 @@ LOGIN_HTML = r"""<!DOCTYPE html>
     <div id="err"></div>
   </form>
   <div class="hint">
-    Save credentials in your device password manager for one-tap Face ID sign-in, or request a single-use link via <code>/dashboard</code> on Telegram.
+    Enable 1-tap Face ID in <strong>Kite &amp; Ops</strong> after signing in, or request a single-use link via <code>/dashboard</code> on Telegram.
   </div>
 </div>
 <script>
 const params = new URLSearchParams(window.location.search);
 if (params.get('err') === 'expired') {
   document.getElementById('err').textContent = 'Magic link expired or already used. Sign in below or send /dashboard on Telegram.';
+}
+function b64uToBuf(s) {
+  const pad = '='.repeat((4 - (s.length % 4)) % 4);
+  const bin = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8.buffer;
+}
+function bufToB64u(buf) {
+  const u8 = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+let cachedPkOpts = null;
+(async function checkPasskey() {
+  if (!window.PublicKeyCredential) return;
+  try {
+    const r = await fetch('/api/webauthn/login/options', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
+    const j = await r.json();
+    if (j.ok && j.has_passkeys && j.options) {
+      cachedPkOpts = j.options;
+      document.getElementById('passkeyWrap').style.display = 'block';
+    }
+  } catch {}
+})();
+async function doFaceIdLogin() {
+  const btn = document.getElementById('faceIdBtn');
+  const err = document.getElementById('err');
+  err.textContent = '';
+  btn.disabled = true;
+  try {
+    let opts = cachedPkOpts;
+    if (!opts) {
+      const r0 = await fetch('/api/webauthn/login/options', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
+      const j0 = await r0.json();
+      opts = j0.options;
+    }
+    cachedPkOpts = null;
+    if (!opts) { err.textContent = 'No Face ID Passkey registered yet.'; btn.disabled = false; return; }
+    const cred = await navigator.credentials.get({
+      publicKey: {
+        challenge: b64uToBuf(opts.challenge),
+        rpId: opts.rpId,
+        allowCredentials: (opts.allowCredentials || []).map(c => ({ type: 'public-key', id: b64uToBuf(c.id) })),
+        userVerification: 'required',
+        timeout: opts.timeout || 60000
+      }
+    });
+    const res = await fetch('/api/webauthn/login/verify', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        id: cred.id,
+        clientDataJSON: bufToB64u(cred.response.clientDataJSON),
+        authenticatorData: bufToB64u(cred.response.authenticatorData),
+        signature: bufToB64u(cred.response.signature)
+      })
+    });
+    const j = await res.json();
+    if (res.ok && j.ok) {
+      window.location.replace('/');
+    } else {
+      err.textContent = j.error || 'Face ID verification failed.';
+      btn.disabled = false;
+    }
+  } catch (e) {
+    if (e && e.name !== 'NotAllowedError') err.textContent = 'Face ID cancelled or failed. Try again or use password.';
+    btn.disabled = false;
+  }
 }
 async function doLogin(ev) {
   ev.preventDefault();
@@ -2443,6 +2742,35 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "username": auth.username}, code=200, extra_headers=[("Set-Cookie", cookie)])
             return
 
+        if path == "/api/webauthn/login/options":
+            if not auth_enabled or auth is None:
+                self._send_json({"ok": True, "has_passkeys": False, "options": None})
+                return
+            rp_id = (self.headers.get("Host") or "localhost").split(":", 1)[0].strip()
+            res = auth.create_passkey_login_options(rp_id)
+            self._send_json({"ok": True, **res})
+            return
+
+        if path == "/api/webauthn/login/verify":
+            body, err_code = self._read_json_body()
+            if err_code is not None or body is None:
+                self._send_json({"ok": False, "error": "Invalid JSON body"}, code=err_code or 400)
+                return
+            if not auth_enabled or auth is None:
+                self._send_json({"ok": True, "auth_enabled": False})
+                return
+            ok, status, val = auth.verify_passkey_login(body, client_ip=self._client_ip())
+            if not ok:
+                extra = []
+                if status == 429:
+                    _, retry_after = auth.check_rate_limit(self._client_ip())
+                    extra.append(("Retry-After", str(retry_after)))
+                self._send_json({"ok": False, "error": val}, code=status, extra_headers=extra)
+                return
+            cookie = self._format_session_cookie(val, auth.session_ttl)
+            self._send_json({"ok": True, "username": auth.username}, code=200, extra_headers=[("Set-Cookie", cookie)])
+            return
+
         if path == "/api/logout":
             if auth and auth.enabled:
                 tok = self._get_session_cookie()
@@ -2460,6 +2788,26 @@ class DashboardHandler(BaseHTTPRequestHandler):
         body, err_code = self._read_json_body()
         if err_code is not None or body is None:
             self._send_json({"ok": False, "error": "Invalid JSON body"}, code=err_code or 400)
+            return
+
+        if path == "/api/webauthn/register/options":
+            if not auth_enabled or auth is None:
+                self._send_json({"ok": False, "error": "Auth is not enabled"}, code=400)
+                return
+            rp_id = (self.headers.get("Host") or "localhost").split(":", 1)[0].strip()
+            self._send_json({"ok": True, "options": auth.create_passkey_register_options(rp_id)})
+            return
+
+        if path == "/api/webauthn/register/verify":
+            if not auth_enabled or auth is None:
+                self._send_json({"ok": False, "error": "Auth is not enabled"}, code=400)
+                return
+            ok, status, val = auth.verify_passkey_registration(body)
+            if not ok:
+                self._send_json({"ok": False, "error": val}, code=status)
+                return
+            log_operational_event("DASHBOARD_PASSKEY_REGISTERED", {"passkey_count": int(val)})
+            self._send_json({"ok": True, "passkey_count": int(val)})
             return
 
         if path == "/api/kite_token":

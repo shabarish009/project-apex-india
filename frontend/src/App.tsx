@@ -182,6 +182,7 @@ export const App: React.FC = () => {
   };
 
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [enrollingPasskey, setEnrollingPasskey] = useState(false);
   const handleLogout = async () => {
     if (!confirmLogout) {
       setConfirmLogout(true);
@@ -190,6 +191,83 @@ export const App: React.FC = () => {
     }
     await fetch('/api/logout', { method: 'POST' });
     window.location.href = '/login';
+  };
+
+  const handleRegisterPasskey = async () => {
+    if (!window.PublicKeyCredential) {
+      showToast('Face ID / Passkey is not supported in this browser.');
+      return;
+    }
+    setEnrollingPasskey(true);
+    const b64uToBuf = (s: string) => {
+      const pad = '='.repeat((4 - (s.length % 4)) % 4);
+      const bin = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/'));
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return u8.buffer;
+    };
+    const bufToB64u = (buf: ArrayBuffer) => {
+      const u8 = new Uint8Array(buf);
+      let s = '';
+      for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+      return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    };
+    try {
+      const r0 = await fetch('/api/webauthn/register/options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      const j0 = await r0.json();
+      if (!r0.ok || !j0.ok || !j0.options) {
+        showToast(j0.error || 'Could not start Face ID setup.');
+        return;
+      }
+      const opts = j0.options;
+      const cred = (await navigator.credentials.create({
+        publicKey: {
+          ...opts,
+          challenge: b64uToBuf(opts.challenge),
+          user: { ...opts.user, id: b64uToBuf(opts.user.id) },
+          excludeCredentials: (opts.excludeCredentials || []).map((c: { id: string }) => ({
+            type: 'public-key' as const,
+            id: b64uToBuf(c.id),
+          })),
+        },
+      })) as PublicKeyCredential | null;
+      if (!cred) return;
+      const resp = cred.response as AuthenticatorAttestationResponse;
+      const spki = resp.getPublicKey?.();
+      const authData = resp.getAuthenticatorData?.();
+      const alg = resp.getPublicKeyAlgorithm?.() ?? -7;
+      if (!spki || !authData) {
+        showToast('Browser did not return Passkey public key.');
+        return;
+      }
+      const r1 = await fetch('/api/webauthn/register/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: cred.id,
+          clientDataJSON: bufToB64u(resp.clientDataJSON),
+          authenticatorData: bufToB64u(authData),
+          publicKeySpki: bufToB64u(spki),
+          alg,
+          label: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone Face ID' : 'Device Passkey',
+        }),
+      });
+      const j1 = await r1.json();
+      if (r1.ok && j1.ok) {
+        showToast('Face ID Passkey enabled! Next login is 1-tap.');
+      } else {
+        showToast(j1.error || 'Face ID registration failed.');
+      }
+    } catch (e: unknown) {
+      const name = (e as { name?: string })?.name;
+      if (name !== 'NotAllowedError') showToast('Face ID setup cancelled or unavailable.');
+    } finally {
+      setEnrollingPasskey(false);
+    }
   };
 
   const activeTrack = data?.tracks[track];
@@ -770,26 +848,37 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="card mobile-session-card">
-                  <div className="card-header">
-                    <div className="card-title">Terminal Session</div>
-                    <span className="pill pill-shadow">
-                      <ShieldCheck size={12} /> PAPER SHADOW
-                    </span>
+                {data.auth_enabled && (
+                  <div className="card">
+                    <div className="card-header">
+                      <div className="card-title">Device &amp; Session</div>
+                      <span className="pill pill-shadow">
+                        <ShieldCheck size={12} /> PAPER SHADOW
+                      </span>
+                    </div>
+                    <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      <span>IST {istNow}</span>
+                      <span>Bhavcopy: {data.last_bhavcopy_date || '—'}</span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+                      <button
+                        className="btn btn-primary"
+                        onClick={handleRegisterPasskey}
+                        disabled={enrollingPasskey}
+                        style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}
+                      >
+                        <ShieldCheck size={15} /> {enrollingPasskey ? 'Waiting for Face ID…' : 'Enable 1-Tap Face ID'}
+                      </button>
+                      <button
+                        className={`btn mobile-only-btn ${confirmLogout ? 'btn-danger' : ''}`}
+                        onClick={handleLogout}
+                        style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}
+                      >
+                        <LogOut size={15} /> {confirmLogout ? 'Tap again to Sign Out' : 'Sign Out'}
+                      </button>
+                    </div>
                   </div>
-                  <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                    <span>IST {istNow}</span>
-                    <span>Bhavcopy: {data.last_bhavcopy_date || '—'}</span>
-                  </div>
-                  {data.auth_enabled && (
-                    <button
-                      className={`btn btn-session-logout ${confirmLogout ? 'btn-danger' : ''}`}
-                      onClick={handleLogout}
-                    >
-                      <LogOut size={15} /> {confirmLogout ? 'Tap again to Sign Out' : 'Sign Out'}
-                    </button>
-                  )}
-                </div>
+                )}
                 </>
               )}
             </>

@@ -1590,3 +1590,64 @@ def test_49_daemon_0605_reset_and_0845_conditional_auth(tmp_path, monkeypatch):
     assert "Pre-Open Auth Reminder" in sent[0]
     assert "https://kite.zerodha.com/connect/login?api_key=TEST" in sent[0]
     assert events == [("DAEMON_MORNING_AUTH_REMINDER", {"date": "2026-12-24"})]
+
+
+def test_50_webauthn_passkey_registration_and_faceid_login(tmp_path):
+    """Proves native WebAuthn Passkey (Face ID) registration, ECDSA P-256 assertion login, and replay rejection."""
+    import hashlib
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    import src.apex_india_dashboard as dash
+
+    sec_path = tmp_path / ".secrets.json"
+    dash.configure_dashboard_login("shabarish", "ApexIndia!2026Strong", secrets_path=sec_path)
+    auth = dash.DashboardAuthManager.from_config(require_auth=True, secrets_path=sec_path)
+    rp_id = "apex-india-vps.tail4fc0e6.ts.net"
+
+    # Generate real P-256 keypair (simulating iPhone Secure Enclave)
+    priv = ec.generate_private_key(ec.SECP256R1())
+    spki = priv.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    cred_id = dash._b64u_encode(b"iphone-faceid-cred-1")
+
+    # 1. Register Passkey
+    reg_opts = auth.create_passkey_register_options(rp_id)
+    cd_reg = json.dumps({
+        "type": "webauthn.create",
+        "challenge": reg_opts["challenge"],
+        "origin": f"https://{rp_id}",
+    }).encode("utf-8")
+    auth_data_reg = hashlib.sha256(rp_id.encode("utf-8")).digest() + bytes([0x05]) + (1).to_bytes(4, "big")
+    ok_reg, st_reg, cnt = auth.verify_passkey_registration({
+        "id": cred_id,
+        "clientDataJSON": dash._b64u_encode(cd_reg),
+        "authenticatorData": dash._b64u_encode(auth_data_reg),
+        "publicKeySpki": dash._b64u_encode(spki),
+        "alg": -7,
+        "label": "iPhone Face ID",
+    })
+    assert ok_reg is True and st_reg == 200 and cnt == "1"
+
+    # 2. Authenticate with Face ID (valid ECDSA signature)
+    login_res = auth.create_passkey_login_options(rp_id)
+    assert login_res["has_passkeys"] is True
+    cd_get = json.dumps({
+        "type": "webauthn.get",
+        "challenge": login_res["options"]["challenge"],
+        "origin": f"https://{rp_id}",
+    }).encode("utf-8")
+    auth_data_get = hashlib.sha256(rp_id.encode("utf-8")).digest() + bytes([0x05]) + (2).to_bytes(4, "big")
+    sig = priv.sign(auth_data_get + hashlib.sha256(cd_get).digest(), ec.ECDSA(hashes.SHA256()))
+    payload = {
+        "id": cred_id,
+        "clientDataJSON": dash._b64u_encode(cd_get),
+        "authenticatorData": dash._b64u_encode(auth_data_get),
+        "signature": dash._b64u_encode(sig),
+    }
+    ok_log, st_log, tok = auth.verify_passkey_login(payload, client_ip="127.0.0.1")
+    assert ok_log is True and st_log == 200 and auth.verify_session_token(tok) is not None
+
+    # 3. Replay of same challenge MUST be rejected with 401
+    ok_rep, st_rep, _ = auth.verify_passkey_login(payload, client_ip="127.0.0.1")
+    assert ok_rep is False and st_rep == 401
