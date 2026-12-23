@@ -10,7 +10,6 @@ import {
   Scale,
   Server,
   ShieldCheck,
-  Wallet,
 } from 'lucide-react';
 import type { ApiState, TrackKey, ViewKey } from './types';
 import { EquityChart } from './components/EquityChart';
@@ -20,6 +19,14 @@ const inr = (v: number, digits = 0) =>
   '₹' + Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 const pct = (v: number) => `${v >= 0 ? '+' : ''}${Number(v || 0).toFixed(2)}%`;
+
+const humanRegime = (label?: string) => {
+  if (!label) return 'Bootstrapping';
+  if (label === 'RISK_ON_FULL') return 'Full Risk-On';
+  if (label === 'HALF_DEFENSIVE') return 'Half Defensive';
+  if (label.includes('BEAR')) return 'Bear Shield';
+  return label.replace(/_/g, ' ');
+};
 
 const podBadgeClass = (pod: string) => {
   if (pod.includes('POD1')) return 'badge badge-pod1';
@@ -137,12 +144,12 @@ export const App: React.FC = () => {
     });
   }, [data, track, blotterFilter]);
 
-  const navItems: { id: ViewKey; label: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: 'Mission Control', icon: <Activity size={16} /> },
-    { id: 'positions', label: 'Positions', icon: <Layers size={16} /> },
-    { id: 'blotter', label: 'SHA-256 Blotter', icon: <FileCheck2 size={16} /> },
-    { id: 'tax', label: 'FIFO Tax & Costs', icon: <Scale size={16} /> },
-    { id: 'system', label: 'Kite & Ops', icon: <Server size={16} /> },
+  const navItems: { id: ViewKey; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
+    { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: <Activity size={17} /> },
+    { id: 'positions', label: 'Holdings', mobileLabel: 'Holdings', icon: <Layers size={17} /> },
+    { id: 'blotter', label: 'Trade Blotter', mobileLabel: 'Trades', icon: <FileCheck2 size={17} /> },
+    { id: 'tax', label: 'Tax & Costs', mobileLabel: 'Tax', icon: <Scale size={17} /> },
+    { id: 'system', label: 'Kite & Ops', mobileLabel: 'Kite', icon: <Server size={17} /> },
   ];
 
   const istNow = new Date().toLocaleTimeString('en-IN', {
@@ -160,7 +167,7 @@ export const App: React.FC = () => {
           <div className="brand-mark">AX</div>
           <div>
             <div className="brand-title">APEX-INDIA</div>
-            <div className="brand-sub">MaaghaWon Terminal v2</div>
+            <div className="brand-sub">MaaghaWon Terminal</div>
           </div>
         </div>
 
@@ -180,7 +187,7 @@ export const App: React.FC = () => {
           </div>
           <div className="kpi-sub mono" style={{ justifyContent: 'space-between', padding: '0 4px', fontSize: 11 }}>
             <span>IST {istNow}</span>
-            <span>Bhav {data?.last_bhavcopy_date || '—'}</span>
+            <span>{data?.last_bhavcopy_date || '—'}</span>
           </div>
           {data?.auth_enabled && (
             <button className="btn" onClick={handleLogout} style={{ width: '100%' }}>
@@ -196,15 +203,15 @@ export const App: React.FC = () => {
           <div className="topbar-left">
             <div className="track-switch">
               <button className={track === 'V4_4POD' ? 'active-v4' : ''} onClick={() => setTrack('V4_4POD')}>
-                V4 · 4-Pod
+                V4
               </button>
               <button className={track === 'V3_FROZEN' ? 'active-v3' : ''} onClick={() => setTrack('V3_FROZEN')}>
-                V3 · Control
+                V3
               </button>
             </div>
             <span className={`pill ${data?.kite.connected ? 'pill-shadow' : 'pill-warn'}`}>
               <span className="dot" />
-              {data?.kite.connected ? `KITE LIVE · NIFTY ${data.kite.nifty50_ltp ?? ''}` : 'KITE DISCONNECTED'}
+              {data?.kite.connected ? `Kite · ${Math.round(data.kite.nifty50_ltp || 0).toLocaleString('en-IN')}` : 'Kite Off'}
             </span>
           </div>
 
@@ -214,118 +221,109 @@ export const App: React.FC = () => {
               <span>Command</span>
               <span className="kbd">⌘K</span>
             </button>
-            <button className="btn btn-primary" onClick={handleSyncEod} disabled={syncing}>
-              <RefreshCw size={13} className={syncing ? 'spin' : ''} />
-              <span>{syncing ? 'Syncing…' : 'EOD Sync'}</span>
+            <button className="btn btn-primary" onClick={handleSyncEod} disabled={syncing} aria-label="EOD Sync">
+              <RefreshCw size={13} />
+              <span>{syncing ? 'Syncing' : 'Sync'}</span>
             </button>
           </div>
         </header>
 
         <main className="content">
-          {toast && (
-            <div className="pill pill-cyan" style={{ alignSelf: 'flex-start', padding: '7px 14px' }}>
-              {toast}
-            </div>
-          )}
-          {err && (
-            <div className="pill pill-err" style={{ alignSelf: 'flex-start', padding: '7px 14px' }}>
-              API Error: {err}
-            </div>
-          )}
+          {toast && <div className="pill pill-cyan" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>{toast}</div>}
+          {err && <div className="pill pill-err" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>Error: {err}</div>}
 
           {!activeTrack ? (
             <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
-              Loading live virtual broker state…
+              Loading virtual broker state…
             </div>
           ) : (
             <>
-              {/* VIEW 1: MISSION CONTROL */}
+              {/* VIEW 1: OVERVIEW */}
               {view === 'overview' && (
                 <>
-                  <div className="grid-4">
-                    <div className="card">
-                      <div className="card-title">Total Portfolio NAV ({track === 'V4_4POD' ? 'V4' : 'V3'})</div>
-                      <div className="kpi-val">{inr(activeTrack.nav_inr, 2)}</div>
-                      <div className="kpi-sub mono">
-                        <span className={activeTrack.total_pnl_inr >= 0 ? 'pos' : 'neg'}>
-                          {activeTrack.total_pnl_inr >= 0 ? '+' : ''}
-                          {inr(activeTrack.total_pnl_inr, 2)} ({pct(activeTrack.total_return_pct)})
-                        </span>
+                  {/* Full-Width Hero NAV Card */}
+                  <section className="hero-card">
+                    <div className="hero-top">
+                      <div>
+                        <div className="card-title">
+                          {track === 'V4_4POD' ? 'Unified V4 · 4-Pod Portfolio' : 'Frozen V3 · Control Portfolio'}
+                        </div>
+                        <div className="hero-nav" style={{ marginTop: 6 }}>{inr(activeTrack.nav_inr, 2)}</div>
+                        <div className="kpi-sub mono" style={{ marginTop: 6 }}>
+                          <span className={`pill ${activeTrack.total_pnl_inr >= 0 ? 'pill-shadow' : 'pill-err'}`}>
+                            {activeTrack.total_pnl_inr >= 0 ? '+' : ''}
+                            {inr(activeTrack.total_pnl_inr, 2)} ({pct(activeTrack.total_return_pct)})
+                          </span>
+                          <span style={{ fontSize: 11.5 }}>
+                            {otherTrack ? `${otherTrack.track_id === 'V4_4POD' ? 'V4' : 'V3'}: ${inr(otherTrack.nav_inr)}` : ''}
+                          </span>
+                        </div>
                       </div>
+                      <span className="pill pill-cyan">{humanRegime(activeTrack.regime?.label)}</span>
                     </div>
 
-                    <div className="card">
-                      <div className="card-title">Settled Free Cash (MTF-Ready)</div>
-                      <div className="kpi-val">{inr(activeTrack.free_cash_inr, 2)}</div>
-                      <div className="kpi-sub mono">
-                        <span>T+1 Unsettled: {inr(activeTrack.unsettled_cash_inr)}</span>
+                    <div className="hero-metrics">
+                      <div className="metric-box">
+                        <div className="metric-label">Settled Free Cash</div>
+                        <div className="metric-val">{inr(activeTrack.free_cash_inr)}</div>
+                        <div className="metric-sub mono">Unsettled: {inr(activeTrack.unsettled_cash_inr)}</div>
+                      </div>
+                      <div className="metric-box">
+                        <div className="metric-label">Leverage &amp; MTF</div>
+                        <div className="metric-val">{activeTrack.combined_leverage.toFixed(2)}×</div>
+                        <div className="metric-sub mono">Blocked: {inr(activeTrack.blocked_mtf_margin_inr)}</div>
+                      </div>
+                      <div className="metric-box">
+                        <div className="metric-label">Tax &amp; Fees</div>
+                        <div className="metric-val">{inr(activeTrack.total_tax_accrued_inr)}</div>
+                        <div className="metric-sub mono">Fees: {inr(activeTrack.total_charges_inr + activeTrack.total_dp_inr, 2)}</div>
                       </div>
                     </div>
-
-                    <div className="card">
-                      <div className="card-title">Blocked MTF & Leverage</div>
-                      <div className="kpi-val">{activeTrack.combined_leverage.toFixed(2)}×</div>
-                      <div className="kpi-sub mono">
-                        <span>Blocked: {inr(activeTrack.blocked_mtf_margin_inr)}</span>
-                        <span>Cap ≤ 2.50×</span>
-                      </div>
-                    </div>
-
-                    <div className="card">
-                      <div className="card-title">Accrued FIFO Tax & Fees</div>
-                      <div className="kpi-val">{inr(activeTrack.total_tax_accrued_inr, 2)}</div>
-                      <div className="kpi-sub mono">
-                        <span>Fees+DP: {inr(activeTrack.total_charges_inr + activeTrack.total_dp_inr, 2)}</span>
-                      </div>
-                    </div>
-                  </div>
+                  </section>
 
                   <div className="grid-2">
                     <EquityChart history={data.nav_history} />
 
                     <div className="card">
                       <div className="card-header">
-                        <div className="card-title">Market Regime & Dual Crash Shield</div>
-                        <span className="pill pill-cyan">{activeTrack.regime?.label || 'BOOTSTRAP'}</span>
+                        <div className="card-title">Regime &amp; Crash Shield</div>
+                        <span className="pill pill-shadow" style={{ fontSize: 10.5 }}>PAPER ONLY</span>
                       </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 4 }}>
-                        <div style={{ background: 'var(--surface-2)', padding: 12, borderRadius: 8 }}>
-                          <div className="card-title">Nifty 50 &gt; 200 DMA</div>
-                          <div className={`mono ${activeTrack.regime?.nifty_above_200dma ? 'pos' : 'neg'}`} style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}>
-                            {activeTrack.regime?.nifty_above_200dma ? 'BULLISH' : 'BEARISH'}
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <div className="metric-box">
+                          <div className="metric-label">Nifty &gt; 200 DMA</div>
+                          <div className={`metric-val ${activeTrack.regime?.nifty_above_200dma ? 'pos' : 'neg'}`}>
+                            {activeTrack.regime?.nifty_above_200dma ? 'Bullish' : 'Bearish'}
                           </div>
                         </div>
-                        <div style={{ background: 'var(--surface-2)', padding: 12, borderRadius: 8 }}>
-                          <div className="card-title">Ex-Top30 Breadth</div>
-                          <div className="mono" style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}>
-                            {activeTrack.regime?.ex_top30_breadth_pct ?? '—'}%
+                        <div className="metric-box">
+                          <div className="metric-label">Ex-Top30 Breadth</div>
+                          <div className="metric-val">{activeTrack.regime?.ex_top30_breadth_pct ?? '—'}%</div>
+                        </div>
+                        <div className="metric-box">
+                          <div className="metric-label">Pod 4 Gold</div>
+                          <div className={`metric-val ${activeTrack.pod4_gold_active ? 'pos' : 'warn'}`}>
+                            {activeTrack.pod4_gold_active ? 'Active' : 'Liquidcase'}
                           </div>
                         </div>
-                        <div style={{ background: 'var(--surface-2)', padding: 12, borderRadius: 8 }}>
-                          <div className="card-title">Pod 4 Gold Trend</div>
-                          <div className={`mono ${activeTrack.pod4_gold_active ? 'pos' : 'warn'}`} style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}>
-                            {activeTrack.pod4_gold_active ? 'ACTIVE (20%)' : 'CASH / LIQUIDCASE'}
-                          </div>
-                        </div>
-                        <div style={{ background: 'var(--surface-2)', padding: 12, borderRadius: 8 }}>
-                          <div className="card-title">Peer Track ({otherTrack?.track_id === 'V4_4POD' ? 'V4' : 'V3'})</div>
-                          <div className="mono" style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}>
-                            {otherTrack ? inr(otherTrack.nav_inr) : '—'}
+                        <div className="metric-box">
+                          <div className="metric-label">Invested</div>
+                          <div className="metric-val">
+                            {((activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100).toFixed(1)}%
                           </div>
                         </div>
                       </div>
 
-                      <div style={{ marginTop: 8 }}>
-                        <div className="card-header" style={{ marginBottom: 6 }}>
-                          <span className="card-title">Capital Allocation Bar</span>
-                          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            Invested {((activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100).toFixed(1)}%
-                          </span>
-                        </div>
+                      <div>
                         <div className="bar-track">
                           <div className="bar-seg" style={{ width: `${(activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100}%`, background: 'var(--cyan)' }} />
                           <div className="bar-seg" style={{ width: `${(activeTrack.blocked_mtf_margin_inr / Math.max(activeTrack.nav_inr, 1)) * 100}%`, background: 'var(--amber)' }} />
                           <div className="bar-seg" style={{ width: `${(activeTrack.free_cash_inr / Math.max(activeTrack.nav_inr, 1)) * 100}%`, background: 'var(--emerald)' }} />
+                        </div>
+                        <div className="kpi-sub mono" style={{ fontSize: 11, marginTop: 6 }}>
+                          <span style={{ color: 'var(--cyan)' }}>● Invested</span>
+                          <span style={{ color: 'var(--amber)' }}>● MTF Margin</span>
+                          <span style={{ color: 'var(--emerald)' }}>● Free Cash</span>
                         </div>
                       </div>
                     </div>
@@ -333,48 +331,42 @@ export const App: React.FC = () => {
                 </>
               )}
 
-              {/* VIEW 2: POSITIONS */}
+              {/* VIEW 2: HOLDINGS */}
               {view === 'positions' && (
                 <div className="card">
                   <div className="card-header">
-                    <div className="card-title">Live Holdings ({activeTrack.holdings.length} Symbols)</div>
-                    <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                      Invested: {inr(activeTrack.core_invested_inr, 2)} · Unrealised:{' '}
-                      <span className={activeTrack.unrealised_pnl_inr >= 0 ? 'pos' : 'neg'}>
-                        {inr(activeTrack.unrealised_pnl_inr, 2)}
-                      </span>
+                    <div className="card-title">Live Holdings ({activeTrack.holdings.length})</div>
+                    <span className={`mono ${activeTrack.unrealised_pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontSize: 12.5, fontWeight: 600 }}>
+                      Unrealised: {activeTrack.unrealised_pnl_inr >= 0 ? '+' : ''}{inr(activeTrack.unrealised_pnl_inr, 2)}
                     </span>
                   </div>
-                  <div className="table-wrap">
+
+                  {/* Desktop Table */}
+                  <div className="desktop-table">
                     <table>
                       <thead>
                         <tr>
                           <th>Symbol</th>
                           <th>Pod</th>
                           <th className="num">Qty</th>
-                          <th className="num">Avg Price</th>
-                          <th className="num">Live LTP</th>
-                          <th className="num">Value (₹)</th>
-                          <th className="num">P&amp;L (₹ / %)</th>
-                          <th className="num">Held (Days)</th>
+                          <th className="num">Avg</th>
+                          <th className="num">LTP</th>
+                          <th className="num">Value</th>
+                          <th className="num">P&amp;L</th>
+                          <th className="num">Days</th>
                         </tr>
                       </thead>
                       <tbody>
                         {activeTrack.holdings.map((h) => (
                           <tr key={h.symbol}>
-                            <td className="mono" style={{ fontWeight: 700 }}>
-                              {h.symbol} {h.suspended && <span className="pill pill-err">SUSPENDED</span>}
-                            </td>
-                            <td>
-                              <span className={podBadgeClass(h.pod)}>{h.pod}</span>
-                            </td>
+                            <td className="mono" style={{ fontWeight: 700 }}>{h.symbol}</td>
+                            <td><span className={podBadgeClass(h.pod)}>{h.pod}</span></td>
                             <td className="num">{h.qty}</td>
                             <td className="num">{inr(h.avg_price, 2)}</td>
                             <td className="num">{inr(h.ltp, 2)}</td>
                             <td className="num">{inr(h.value_inr, 2)}</td>
                             <td className={`num ${h.pnl_inr >= 0 ? 'pos' : 'neg'}`}>
-                              {h.pnl_inr >= 0 ? '+' : ''}
-                              {inr(h.pnl_inr, 2)} ({pct(h.pnl_pct)})
+                              {h.pnl_inr >= 0 ? '+' : ''}{inr(h.pnl_inr, 2)} ({pct(h.pnl_pct)})
                             </td>
                             <td className="num">{h.holding_days}d</td>
                           </tr>
@@ -382,24 +374,41 @@ export const App: React.FC = () => {
                       </tbody>
                     </table>
                   </div>
+
+                  {/* Mobile Stacked Cards */}
+                  <div className="mobile-cards">
+                    {activeTrack.holdings.map((h) => (
+                      <div key={h.symbol} className="m-card">
+                        <div className="m-row">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span className="mono" style={{ fontWeight: 700, fontSize: 14 }}>{h.symbol}</span>
+                            <span className={podBadgeClass(h.pod)}>{h.pod}</span>
+                          </div>
+                          <span className={`mono ${h.pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700, fontSize: 13 }}>
+                            {h.pnl_inr >= 0 ? '+' : ''}{inr(h.pnl_inr, 2)} ({pct(h.pnl_pct)})
+                          </span>
+                        </div>
+                        <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          <span>{h.qty} sh · Avg {inr(h.avg_price, 2)}</span>
+                          <span>LTP {inr(h.ltp, 2)} · {inr(h.value_inr)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
-              {/* VIEW 3: SHA-256 BLOTTER */}
+              {/* VIEW 3: BLOTTER */}
               {view === 'blotter' && (
                 <div className="card">
                   <div className="card-header">
-                    <div className="card-title">Tamper-Evident SHA-256 Trade Blotter ({filteredBlotter.length})</div>
-                    <div style={{ width: 240 }}>
-                      <input
-                        className="input"
-                        placeholder="Filter symbol, side, pod…"
-                        value={blotterFilter}
-                        onChange={(e) => setBlotterFilter(e.target.value)}
-                      />
+                    <div className="card-title">SHA-256 Blotter ({filteredBlotter.length})</div>
+                    <div style={{ width: 'min(220px, 100%)' }}>
+                      <input className="input" placeholder="Search symbol or pod…" value={blotterFilter} onChange={(e) => setBlotterFilter(e.target.value)} />
                     </div>
                   </div>
-                  <div className="table-wrap">
+
+                  <div className="desktop-table">
                     <table>
                       <thead>
                         <tr>
@@ -408,88 +417,82 @@ export const App: React.FC = () => {
                           <th>Symbol</th>
                           <th>Pod</th>
                           <th className="num">Qty</th>
-                          <th className="num">Fill ₹</th>
-                          <th className="num">Gross ₹</th>
-                          <th className="num">Fees+DP</th>
-                          <th>SHA-256 Hash</th>
+                          <th className="num">Price</th>
+                          <th className="num">Fees</th>
+                          <th>Hash</th>
                         </tr>
                       </thead>
                       <tbody>
                         {filteredBlotter.map((b) => (
                           <tr key={b.entry_hash}>
                             <td className="mono">{b.trade_date}</td>
-                            <td>
-                              <span className={`badge ${b.side.includes('BUY') ? 'badge-liq' : 'badge-pod4'}`}>{b.side}</span>
-                            </td>
+                            <td><span className={`badge ${b.side.includes('BUY') ? 'badge-liq' : 'badge-pod4'}`}>{b.side}</span></td>
                             <td className="mono" style={{ fontWeight: 700 }}>{b.symbol}</td>
                             <td><span className={podBadgeClass(b.pod)}>{b.pod}</span></td>
                             <td className="num">{b.qty}</td>
                             <td className="num">{inr(b.fill_price_inr, 2)}</td>
-                            <td className="num">{inr(b.gross_inr, 2)}</td>
                             <td className="num">{inr(b.charges_inr + b.dp_inr, 2)}</td>
-                            <td className="mono" style={{ color: 'var(--text-dim)', fontSize: 11 }} title={b.entry_hash}>
-                              {b.entry_hash.slice(0, 12)}…
-                            </td>
+                            <td className="mono" style={{ color: 'var(--text-dim)', fontSize: 11 }}>{b.entry_hash.slice(0, 10)}…</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+
+                  <div className="mobile-cards">
+                    {filteredBlotter.map((b) => (
+                      <div key={b.entry_hash} className="m-card">
+                        <div className="m-row">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                            <span className={`badge ${b.side.includes('BUY') ? 'badge-liq' : 'badge-pod4'}`}>{b.side}</span>
+                            <span className="mono" style={{ fontWeight: 700 }}>{b.symbol}</span>
+                          </div>
+                          <span className="mono" style={{ fontSize: 12 }}>{b.trade_date}</span>
+                        </div>
+                        <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          <span>{b.qty} @ {inr(b.fill_price_inr, 2)}</span>
+                          <span>Fees {inr(b.charges_inr + b.dp_inr, 2)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
-              {/* VIEW 4: FIFO TAX & COSTS */}
+              {/* VIEW 4: TAX & COSTS */}
               {view === 'tax' && (
                 <div className="grid-2-eq">
                   <div className="card">
-                    <div className="card-title">Indian FIFO Tax Schedule (Sec 111A / 112A / 50AA)</div>
+                    <div className="card-title">Indian FIFO Tax Schedule</div>
                     {activeTrack.tax_schedule.length === 0 ? (
-                      <div style={{ padding: 24, color: 'var(--text-dim)' }}>No realised sales in this Financial Year yet.</div>
+                      <div style={{ padding: 18, color: 'var(--text-dim)', fontSize: 13 }}>No realised sales this Financial Year yet.</div>
                     ) : (
-                      <div className="table-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>FY</th>
-                              <th className="num">STCG</th>
-                              <th className="num">LTCG</th>
-                              <th className="num">Slab/50AA</th>
-                              <th className="num">Total Tax</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {activeTrack.tax_schedule.map((t) => (
-                              <tr key={t.fy}>
-                                <td className="mono" style={{ fontWeight: 700 }}>{t.fy}</td>
-                                <td className="num">{inr(t.gross_stcg_inr, 2)}</td>
-                                <td className="num">{inr(t.gross_ltcg_inr, 2)}</td>
-                                <td className="num">{inr(t.gross_slab_inr, 2)}</td>
-                                <td className="num warn">{inr(t.total_tax_inr, 2)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {activeTrack.tax_schedule.map((t) => (
+                          <div key={t.fy} className="metric-box">
+                            <div className="m-row">
+                              <span className="mono" style={{ fontWeight: 700 }}>{t.fy}</span>
+                              <span className="mono warn" style={{ fontWeight: 700 }}>Tax: {inr(t.total_tax_inr, 2)}</span>
+                            </div>
+                            <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                              <span>STCG: {inr(t.gross_stcg_inr)}</span>
+                              <span>LTCG: {inr(t.gross_ltcg_inr)}</span>
+                              <span>50AA: {inr(t.gross_slab_inr)}</span>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
 
                   <div className="card">
-                    <div className="card-title">Cumulative Zerodha &amp; Statutory Friction</div>
-                    <div style={{ display: 'grid', gap: 10, marginTop: 6 }}>
-                      <div className="card-header">
-                        <span style={{ color: 'var(--text-muted)' }}>Brokerage, STT, Stamp, Exchange &amp; GST</span>
-                        <span className="mono">{inr(activeTrack.total_charges_inr, 2)}</span>
-                      </div>
-                      <div className="card-header">
-                        <span style={{ color: 'var(--text-muted)' }}>CDSL DP &amp; MTF Unpledge Charges</span>
-                        <span className="mono">{inr(activeTrack.total_dp_inr, 2)}</span>
-                      </div>
-                      <div className="card-header">
-                        <span style={{ color: 'var(--text-muted)' }}>Zerodha MTF Funded Interest (0.04%/night)</span>
-                        <span className="mono">{inr(activeTrack.total_mtf_interest_inr, 2)}</span>
-                      </div>
-                      <div className="card-header" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-                        <span style={{ fontWeight: 600 }}>Total Accrued Indian Income Tax</span>
+                    <div className="card-title">Cumulative Friction &amp; Charges</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div className="m-row"><span style={{ color: 'var(--text-muted)' }}>Brokerage, STT, Stamp &amp; GST</span><span className="mono">{inr(activeTrack.total_charges_inr, 2)}</span></div>
+                      <div className="m-row"><span style={{ color: 'var(--text-muted)' }}>CDSL DP &amp; MTF Unpledge</span><span className="mono">{inr(activeTrack.total_dp_inr, 2)}</span></div>
+                      <div className="m-row"><span style={{ color: 'var(--text-muted)' }}>MTF Funded Interest</span><span className="mono">{inr(activeTrack.total_mtf_interest_inr, 2)}</span></div>
+                      <div className="m-row" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+                        <span style={{ fontWeight: 600 }}>Accrued Income Tax</span>
                         <span className="mono warn" style={{ fontWeight: 700 }}>{inr(activeTrack.total_tax_accrued_inr, 2)}</span>
                       </div>
                     </div>
@@ -497,47 +500,41 @@ export const App: React.FC = () => {
                 </div>
               )}
 
-              {/* VIEW 5: SYSTEM & KITE OPS */}
+              {/* VIEW 5: KITE & OPS */}
               {view === 'system' && (
                 <div className="grid-2-eq">
                   <div className="card">
                     <div className="card-header">
-                      <div className="card-title">Zerodha Kite Connect v3 (Read-Only Quotes)</div>
+                      <div className="card-title">Zerodha Kite Connect (Read-Only)</div>
                       <span className={`pill ${data.kite.connected ? 'pill-shadow' : 'pill-warn'}`}>
-                        {data.kite.connected ? 'CONNECTED' : 'EXPIRED'}
+                        {data.kite.connected ? 'Connected' : 'Expired'}
                       </span>
                     </div>
                     <p style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                      Zerodha resets API tokens daily at 06:00 IST. Log in via Kite, copy the redirect URL, and paste it below.
-                      Zero live order APIs exist in this platform.
+                      Tokens reset daily at 06:00 IST. Tap below to log in, then paste the redirect URL. Zero live order APIs exist.
                     </p>
                     {data.login_url && (
                       <a href={data.login_url} target="_blank" rel="noreferrer" className="btn btn-primary" style={{ textDecoration: 'none' }}>
                         <ExternalLink size={14} /> Open Zerodha Kite Login
                       </a>
                     )}
-                    <form onSubmit={handleKiteToken} style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                      <input
-                        className="input"
-                        placeholder="Paste redirect URL or request_token…"
-                        value={tokenInput}
-                        onChange={(e) => setTokenInput(e.target.value)}
-                      />
+                    <form onSubmit={handleKiteToken} style={{ display: 'flex', gap: 8 }}>
+                      <input className="input" placeholder="Paste redirect URL or token…" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} />
                       <button className="btn btn-primary" type="submit">Connect</button>
                     </form>
                   </div>
 
                   <div className="card">
-                    <div className="card-title">Operational Incident &amp; Audit Stream ({data.events.length})</div>
-                    <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div className="card-title">Operational Events ({data.events.length})</div>
+                    <div style={{ maxHeight: 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
                       {data.events.length === 0 ? (
-                        <div style={{ color: 'var(--text-dim)', padding: 12 }}>No operational incidents recorded.</div>
+                        <div style={{ color: 'var(--text-dim)', fontSize: 13 }}>No incidents recorded.</div>
                       ) : (
-                        data.events.slice(0, 25).map((ev, i) => (
-                          <div key={i} style={{ background: 'var(--surface-2)', padding: '8px 10px', borderRadius: 8, fontSize: 12 }}>
-                            <div className="card-header">
-                              <span className="mono" style={{ fontWeight: 600 }}>{ev.event_type}</span>
-                              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>{ev.timestamp_utc}</span>
+                        data.events.slice(0, 20).map((ev, i) => (
+                          <div key={i} className="metric-box">
+                            <div className="m-row">
+                              <span className="mono" style={{ fontWeight: 600, fontSize: 11.5 }}>{ev.event_type}</span>
+                              <span className="mono" style={{ fontSize: 10, color: 'var(--text-dim)' }}>{ev.timestamp_utc.slice(0, 16)}</span>
                             </div>
                           </div>
                         ))
@@ -551,12 +548,12 @@ export const App: React.FC = () => {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Nav */}
       <nav className="mobile-nav">
         {navItems.map((it) => (
           <button key={it.id} className={view === it.id ? 'active' : ''} onClick={() => setView(it.id)}>
             {it.icon}
-            <span>{it.label.split(' ')[0]}</span>
+            <span>{it.mobileLabel}</span>
           </button>
         ))}
       </nav>
