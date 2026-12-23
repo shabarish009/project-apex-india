@@ -1651,3 +1651,26 @@ def test_50_webauthn_passkey_registration_and_faceid_login(tmp_path):
     # 3. Replay of same challenge MUST be rejected with 401
     ok_rep, st_rep, _ = auth.verify_passkey_login(payload, client_ip="127.0.0.1")
     assert ok_rep is False and st_rep == 401
+
+    # 4. Non-HTTPS origin for non-loopback RP ID MUST be rejected
+    bad_opts = auth.create_passkey_login_options(rp_id)
+    cd_http = json.dumps({
+        "type": "webauthn.get",
+        "challenge": bad_opts["options"]["challenge"],
+        "origin": f"http://{rp_id}",
+    }).encode("utf-8")
+    sig_http = priv.sign(auth_data_get + hashlib.sha256(cd_http).digest(), ec.ECDSA(hashes.SHA256()))
+    ok_http, st_http, _ = auth.verify_passkey_login({
+        "id": cred_id,
+        "clientDataJSON": dash._b64u_encode(cd_http),
+        "authenticatorData": dash._b64u_encode(auth_data_get),
+        "signature": dash._b64u_encode(sig_http),
+    }, client_ip="127.0.0.1")
+    assert ok_http is False and st_http == 401
+
+    # 5. list_passkeys returns safe metadata only, and revoke_passkey removes it cleanly
+    listed = auth.list_passkeys()
+    assert len(listed) == 1 and listed[0]["id"] == cred_id and "public_key_spki_b64" not in listed[0]
+    removed, rem_cnt = auth.revoke_passkey(cred_id)
+    assert removed is True and rem_cnt == 0
+    assert auth.create_passkey_login_options(rp_id)["has_passkeys"] is False

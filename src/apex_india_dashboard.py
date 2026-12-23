@@ -359,6 +359,25 @@ class DashboardAuthManager:
     def passkey_count(self) -> int:
         return len(self._load_passkeys())
 
+    def list_passkeys(self) -> list[dict[str, str]]:
+        return [
+            {
+                "id": str(pk.get("id", "")),
+                "label": str(pk.get("label", "Passkey")),
+                "created_utc": str(pk.get("created_utc", "")),
+            }
+            for pk in self._load_passkeys()
+            if pk.get("id")
+        ]
+
+    def revoke_passkey(self, cred_id: str) -> tuple[bool, int]:
+        pks = self._load_passkeys()
+        kept = [pk for pk in pks if pk.get("id") != cred_id]
+        if len(kept) == len(pks):
+            return False, len(pks)
+        self._save_passkeys(kept)
+        return True, len(kept)
+
     def _issue_webauthn_challenge(self, purpose: str, rp_id: str) -> str:
         ch = _b64u_encode(secrets.token_bytes(32))
         now = time.time()
@@ -392,6 +411,8 @@ class DashboardAuthManager:
         parsed = urllib.parse.urlparse(origin)
         if parsed.hostname != expected_rp_id:
             return False, "", f"Origin host mismatch ({parsed.hostname} != {expected_rp_id})"
+        if expected_rp_id not in LOOPBACK_HOSTS and parsed.scheme != "https":
+            return False, "", "HTTPS origin required for WebAuthn"
         return True, str(cd.get("challenge", "")), ""
 
     @staticmethod
@@ -685,6 +706,9 @@ function bufToB64u(buf) {
   for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+const bioLabel = /iPhone|iPad/i.test(navigator.userAgent)
+  ? 'Sign in with Face ID'
+  : (/Macintosh/i.test(navigator.userAgent) ? 'Sign in with Touch ID' : 'Sign in with Passkey');
 let cachedPkOpts = null;
 (async function checkPasskey() {
   if (!window.PublicKeyCredential) return;
@@ -693,15 +717,18 @@ let cachedPkOpts = null;
     const j = await r.json();
     if (j.ok && j.has_passkeys && j.options) {
       cachedPkOpts = j.options;
+      document.querySelector('#faceIdBtn span').textContent = bioLabel;
       document.getElementById('passkeyWrap').style.display = 'block';
     }
   } catch {}
 })();
 async function doFaceIdLogin() {
   const btn = document.getElementById('faceIdBtn');
+  const lbl = btn.querySelector('span');
   const err = document.getElementById('err');
   err.textContent = '';
   btn.disabled = true;
+  lbl.textContent = 'Verifying…';
   try {
     let opts = cachedPkOpts;
     if (!opts) {
@@ -710,7 +737,7 @@ async function doFaceIdLogin() {
       opts = j0.options;
     }
     cachedPkOpts = null;
-    if (!opts) { err.textContent = 'No Face ID Passkey registered yet.'; btn.disabled = false; return; }
+    if (!opts) { err.textContent = 'No Passkey registered yet.'; btn.disabled = false; lbl.textContent = bioLabel; return; }
     const cred = await navigator.credentials.get({
       publicKey: {
         challenge: b64uToBuf(opts.challenge),
@@ -734,12 +761,14 @@ async function doFaceIdLogin() {
     if (res.ok && j.ok) {
       window.location.replace('/');
     } else {
-      err.textContent = j.error || 'Face ID verification failed.';
+      err.textContent = j.error || 'Biometric verification failed.';
       btn.disabled = false;
+      lbl.textContent = bioLabel;
     }
   } catch (e) {
-    if (e && e.name !== 'NotAllowedError') err.textContent = 'Face ID cancelled or failed. Try again or use password.';
+    if (e && e.name !== 'NotAllowedError') err.textContent = 'Verification cancelled or failed. Try again or use password.';
     btn.disabled = false;
+    lbl.textContent = bioLabel;
   }
 }
 async function doLogin(ev) {
@@ -2645,6 +2674,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(build_api_state(auth_enabled=auth_enabled))
             return
 
+        if path == "/api/webauthn/passkeys":
+            if not self._is_authenticated():
+                self._send_json({"ok": False, "error": "Authentication required"}, code=401)
+                return
+            pks = auth.list_passkeys() if (auth and auth_enabled) else []
+            self._send_json({"ok": True, "passkeys": pks})
+            return
+
         if path == "/api/stream":
             if not self._is_authenticated():
                 self._send_json({"ok": False, "error": "Authentication required"}, code=401)
@@ -2807,7 +2844,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": val}, code=status)
                 return
             log_operational_event("DASHBOARD_PASSKEY_REGISTERED", {"passkey_count": int(val)})
-            self._send_json({"ok": True, "passkey_count": int(val)})
+            self._send_json({"ok": True, "passkey_count": int(val), "passkeys": auth.list_passkeys()})
+            return
+
+        if path == "/api/webauthn/revoke":
+            if not auth_enabled or auth is None:
+                self._send_json({"ok": False, "error": "Auth is not enabled"}, code=400)
+                return
+            cred_id = str(body.get("id", "")).strip()
+            removed, remaining = auth.revoke_passkey(cred_id)
+            if not removed:
+                self._send_json({"ok": False, "error": "Passkey not found"}, code=404)
+                return
+            log_operational_event("DASHBOARD_PASSKEY_REVOKED", {"passkey_count": remaining})
+            self._send_json({"ok": True, "passkey_count": remaining, "passkeys": auth.list_passkeys()})
             return
 
         if path == "/api/kite_token":

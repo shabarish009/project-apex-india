@@ -183,6 +183,19 @@ export const App: React.FC = () => {
 
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [enrollingPasskey, setEnrollingPasskey] = useState(false);
+  const [passkeys, setPasskeys] = useState<Array<{ id: string; label: string; created_utc: string }>>([]);
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (view !== 'system' || !data?.auth_enabled) return;
+    fetch('/api/webauthn/passkeys')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.ok && Array.isArray(j.passkeys)) setPasskeys(j.passkeys);
+      })
+      .catch(() => {});
+  }, [view, data?.auth_enabled]);
+
   const handleLogout = async () => {
     if (!confirmLogout) {
       setConfirmLogout(true);
@@ -191,6 +204,27 @@ export const App: React.FC = () => {
     }
     await fetch('/api/logout', { method: 'POST' });
     window.location.href = '/login';
+  };
+
+  const handleRevokePasskey = async (id: string) => {
+    if (confirmRevokeId !== id) {
+      setConfirmRevokeId(id);
+      setTimeout(() => setConfirmRevokeId((cur) => (cur === id ? null : cur)), 4000);
+      return;
+    }
+    setConfirmRevokeId(null);
+    const r = await fetch('/api/webauthn/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const j = await r.json();
+    if (r.ok && j.ok) {
+      setPasskeys(j.passkeys || []);
+      showToast('Passkey revoked.');
+    } else {
+      showToast(j.error || 'Could not revoke Passkey.');
+    }
   };
 
   const handleRegisterPasskey = async () => {
@@ -220,7 +254,7 @@ export const App: React.FC = () => {
       });
       const j0 = await r0.json();
       if (!r0.ok || !j0.ok || !j0.options) {
-        showToast(j0.error || 'Could not start Face ID setup.');
+        showToast(j0.error || 'Could not start Passkey setup.');
         return;
       }
       const opts = j0.options;
@@ -244,6 +278,11 @@ export const App: React.FC = () => {
         showToast('Browser did not return Passkey public key.');
         return;
       }
+      const deviceLabel = /iPhone|iPad/i.test(navigator.userAgent)
+        ? 'iPhone Face ID'
+        : /Macintosh/i.test(navigator.userAgent)
+        ? 'Mac Touch ID'
+        : 'Device Passkey';
       const r1 = await fetch('/api/webauthn/register/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -253,18 +292,19 @@ export const App: React.FC = () => {
           authenticatorData: bufToB64u(authData),
           publicKeySpki: bufToB64u(spki),
           alg,
-          label: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone Face ID' : 'Device Passkey',
+          label: deviceLabel,
         }),
       });
       const j1 = await r1.json();
       if (r1.ok && j1.ok) {
-        showToast('Face ID Passkey enabled! Next login is 1-tap.');
+        if (Array.isArray(j1.passkeys)) setPasskeys(j1.passkeys);
+        showToast(`${deviceLabel} enabled! Next login is 1-tap.`);
       } else {
-        showToast(j1.error || 'Face ID registration failed.');
+        showToast(j1.error || 'Passkey registration failed.');
       }
     } catch (e: unknown) {
       const name = (e as { name?: string })?.name;
-      if (name !== 'NotAllowedError') showToast('Face ID setup cancelled or unavailable.');
+      if (name !== 'NotAllowedError') showToast('Passkey setup cancelled or unavailable.');
     } finally {
       setEnrollingPasskey(false);
     }
@@ -853,21 +893,51 @@ export const App: React.FC = () => {
                     <div className="card-header">
                       <div className="card-title">Device &amp; Session</div>
                       <span className="pill pill-shadow">
-                        <ShieldCheck size={12} /> PAPER SHADOW
+                        <ShieldCheck size={12} /> {passkeys.length > 0 ? `Passkey Active (${passkeys.length})` : 'PAPER SHADOW'}
                       </span>
                     </div>
                     <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                       <span>IST {istNow}</span>
                       <span>Bhavcopy: {data.last_bhavcopy_date || '—'}</span>
                     </div>
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+                    {passkeys.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                        {passkeys.map((pk) => (
+                          <div key={pk.id} className="metric-box" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            <div>
+                              <div style={{ fontSize: 12.5, fontWeight: 600 }}>{pk.label}</div>
+                              <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
+                                Added {pk.created_utc ? pk.created_utc.slice(0, 10) : '—'}
+                              </div>
+                            </div>
+                            <button
+                              className={`btn ${confirmRevokeId === pk.id ? 'btn-danger' : ''}`}
+                              style={{ padding: '6px 10px', fontSize: 11.5 }}
+                              onClick={() => handleRevokePasskey(pk.id)}
+                            >
+                              {confirmRevokeId === pk.id ? 'Confirm Revoke' : 'Revoke'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
                       <button
                         className="btn btn-primary"
                         onClick={handleRegisterPasskey}
                         disabled={enrollingPasskey}
                         style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}
                       >
-                        <ShieldCheck size={15} /> {enrollingPasskey ? 'Waiting for Face ID…' : 'Enable 1-Tap Face ID'}
+                        <ShieldCheck size={15} />{' '}
+                        {enrollingPasskey
+                          ? 'Waiting for biometrics…'
+                          : passkeys.length > 0
+                          ? 'Add Another Passkey'
+                          : /iPhone|iPad/i.test(navigator.userAgent)
+                          ? 'Enable 1-Tap Face ID'
+                          : /Macintosh/i.test(navigator.userAgent)
+                          ? 'Enable 1-Tap Touch ID'
+                          : 'Enable 1-Tap Passkey'}
                       </button>
                       <button
                         className={`btn mobile-only-btn ${confirmLogout ? 'btn-danger' : ''}`}
