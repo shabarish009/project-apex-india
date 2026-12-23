@@ -49,7 +49,8 @@ export const App: React.FC = () => {
   const [tokenInput, setTokenInput] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [blotterFilter, setBlotterFilter] = useState('');
-  const [blotterTab, setBlotterTab] = useState<'all' | 'open' | 'closed'>('all');
+  const [portfolioTab, setPortfolioTab] = useState<'open' | 'closed'>('open');
+  const [ledgerTab, setLedgerTab] = useState<'all' | 'cnc' | 'mtf'>('all');
   const [selectedHolding, setSelectedHolding] = useState<Holding | null>(null);
   const prevLtpsRef = useRef<Record<string, number>>({});
   const [tickMap, setTickMap] = useState<Record<string, 'up' | 'down'>>({});
@@ -189,23 +190,24 @@ export const App: React.FC = () => {
   const otherTrack = data?.tracks[track === 'V4_4POD' ? 'V3_FROZEN' : 'V4_4POD'];
 
   const trackBlotter = useMemo(() => (data?.blotter || []).filter((b) => b.track === track), [data, track]);
-  const openCount = useMemo(() => trackBlotter.filter((b) => b.side.includes('BUY')).length, [trackBlotter]);
-  const closedCount = useMemo(() => trackBlotter.filter((b) => b.side.includes('SELL')).length, [trackBlotter]);
+  const closedTrades = useMemo(() => trackBlotter.filter((b) => b.side.includes('SELL')), [trackBlotter]);
+  const cncCount = useMemo(() => trackBlotter.filter((b) => !b.side.includes('MTF')).length, [trackBlotter]);
+  const mtfCount = useMemo(() => trackBlotter.filter((b) => b.side.includes('MTF')).length, [trackBlotter]);
 
-  const filteredBlotter = useMemo(() => {
+  const filteredLedger = useMemo(() => {
     const q = blotterFilter.trim().toLowerCase();
     return trackBlotter.filter((b) => {
-      if (blotterTab === 'open' && !b.side.includes('BUY')) return false;
-      if (blotterTab === 'closed' && !b.side.includes('SELL')) return false;
+      if (ledgerTab === 'cnc' && b.side.includes('MTF')) return false;
+      if (ledgerTab === 'mtf' && !b.side.includes('MTF')) return false;
       if (!q) return true;
       return b.symbol.toLowerCase().includes(q) || b.side.toLowerCase().includes(q) || b.pod.toLowerCase().includes(q);
     });
-  }, [trackBlotter, blotterTab, blotterFilter]);
+  }, [trackBlotter, ledgerTab, blotterFilter]);
 
   const navItems: { id: ViewKey; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: <Activity size={17} /> },
-    { id: 'positions', label: 'Holdings', mobileLabel: 'Holdings', icon: <Layers size={17} /> },
-    { id: 'blotter', label: 'Trade Blotter', mobileLabel: 'Trades', icon: <FileCheck2 size={17} /> },
+    { id: 'positions', label: 'Portfolio', mobileLabel: 'Portfolio', icon: <Layers size={17} /> },
+    { id: 'blotter', label: 'SHA-256 Ledger', mobileLabel: 'Ledger', icon: <FileCheck2 size={17} /> },
     { id: 'tax', label: 'Tax & Costs', mobileLabel: 'Tax', icon: <Scale size={17} /> },
     { id: 'system', label: 'Kite & Ops', mobileLabel: 'Kite', icon: <Server size={17} /> },
   ];
@@ -445,102 +447,171 @@ export const App: React.FC = () => {
                 </>
               )}
 
-              {/* VIEW 2: HOLDINGS */}
+              {/* VIEW 2: PORTFOLIO (OPEN POSITIONS + CLOSED TRADES) */}
               {view === 'positions' && (
                 <div className="card">
                   <div className="card-header">
-                    <div className="card-title">Live Holdings ({activeTrack.holdings.length})</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <div className="card-title">Portfolio</div>
+                      <div className="track-switch">
+                        <button className={portfolioTab === 'open' ? 'active-v4' : ''} onClick={() => setPortfolioTab('open')}>
+                          Open ({activeTrack.holdings.length})
+                        </button>
+                        <button className={portfolioTab === 'closed' ? 'active-v3' : ''} onClick={() => setPortfolioTab('closed')}>
+                          Closed ({closedTrades.length})
+                        </button>
+                      </div>
+                    </div>
                     <span className={`mono ${activeTrack.unrealised_pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontSize: 12.5, fontWeight: 600 }}>
                       Unrealised: {activeTrack.unrealised_pnl_inr >= 0 ? '+' : ''}{inr(activeTrack.unrealised_pnl_inr, 2)}
                     </span>
                   </div>
 
-                  {activeTrack.pod3_overnight_notional_inr > 0 && (
-                    <div className="metric-box" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', background: 'rgba(245, 158, 11, 0.07)' }}>
-                      <div className="m-row">
-                        <span className="badge badge-pod4">POD 3 OVERNIGHT MTF ACTIVE</span>
-                        <span className={`mono ${activeTrack.pod3_unrealised_pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
-                          {activeTrack.pod3_unrealised_pnl_inr >= 0 ? '+' : ''}{inr(activeTrack.pod3_unrealised_pnl_inr, 2)}
-                        </span>
-                      </div>
-                      <div className="metric-sub mono" style={{ marginTop: 4 }}>
-                        Notional {inr(activeTrack.pod3_overnight_notional_inr)} · Blocked Margin {inr(activeTrack.blocked_mtf_margin_inr)} · Scheduled Exit 09:20 IST
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Desktop Table */}
-                  <div className="desktop-table">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Symbol</th>
-                          <th>Pod</th>
-                          <th className="num">Qty</th>
-                          <th className="num">Avg</th>
-                          <th className="num">LTP</th>
-                          <th className="num">Value</th>
-                          <th className="num">P&amp;L</th>
-                          <th className="num">Days</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activeTrack.holdings.map((h) => (
-                          <tr key={h.symbol} onClick={() => setSelectedHolding(h)} style={{ cursor: 'pointer' }}>
-                            <td className="mono" style={{ fontWeight: 700 }}>{h.symbol}</td>
-                            <td><span className={podBadgeClass(h.pod)}>{h.pod}</span></td>
-                            <td className="num">{h.qty}</td>
-                            <td className="num">{inr(h.avg_price, 2)}</td>
-                            <td className={`num ${tickMap[h.symbol] ? `tick-${tickMap[h.symbol]}` : ''}`}>{inr(h.ltp, 2)}</td>
-                            <td className="num">{inr(h.value_inr, 2)}</td>
-                            <td className={`num ${h.pnl_inr >= 0 ? 'pos' : 'neg'}`}>
-                              {h.pnl_inr >= 0 ? '+' : ''}{inr(h.pnl_inr, 2)} ({pct(h.pnl_pct)})
-                            </td>
-                            <td className="num">{h.holding_days}d</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Mobile Stacked Cards */}
-                  <div className="mobile-cards">
-                    {activeTrack.holdings.map((h) => (
-                      <div key={h.symbol} className="m-card" onClick={() => setSelectedHolding(h)} style={{ cursor: 'pointer' }}>
-                        <div className="m-row">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span className="mono" style={{ fontWeight: 700, fontSize: 14 }}>{h.symbol}</span>
-                            <span className={podBadgeClass(h.pod)}>{h.pod}</span>
+                  {portfolioTab === 'open' ? (
+                    <>
+                      {activeTrack.pod3_overnight_notional_inr > 0 && (
+                        <div className="metric-box" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', background: 'rgba(245, 158, 11, 0.07)' }}>
+                          <div className="m-row">
+                            <span className="badge badge-pod4">POD 3 OVERNIGHT MTF ACTIVE</span>
+                            <span className={`mono ${activeTrack.pod3_unrealised_pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
+                              {activeTrack.pod3_unrealised_pnl_inr >= 0 ? '+' : ''}{inr(activeTrack.pod3_unrealised_pnl_inr, 2)}
+                            </span>
                           </div>
-                          <span className={`mono ${h.pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700, fontSize: 13 }}>
-                            {h.pnl_inr >= 0 ? '+' : ''}{inr(h.pnl_inr, 2)} ({pct(h.pnl_pct)})
-                          </span>
+                          <div className="metric-sub mono" style={{ marginTop: 4 }}>
+                            Notional {inr(activeTrack.pod3_overnight_notional_inr)} · Blocked Margin {inr(activeTrack.blocked_mtf_margin_inr)} · Scheduled Exit 09:20 IST
+                          </div>
                         </div>
-                        <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                          <span>{h.qty} sh · Avg {inr(h.avg_price, 2)}</span>
-                          <span className={tickMap[h.symbol] ? `tick-${tickMap[h.symbol]}` : ''}>LTP {inr(h.ltp, 2)} · {inr(h.value_inr)}</span>
-                        </div>
+                      )}
+
+                      <div className="desktop-table">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Symbol</th>
+                              <th>Pod</th>
+                              <th className="num">Qty</th>
+                              <th className="num">Avg</th>
+                              <th className="num">LTP</th>
+                              <th className="num">Value</th>
+                              <th className="num">P&amp;L</th>
+                              <th className="num">Days</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {activeTrack.holdings.map((h) => (
+                              <tr key={h.symbol} onClick={() => setSelectedHolding(h)} style={{ cursor: 'pointer' }}>
+                                <td className="mono" style={{ fontWeight: 700 }}>{h.symbol}</td>
+                                <td><span className={podBadgeClass(h.pod)}>{h.pod}</span></td>
+                                <td className="num">{h.qty}</td>
+                                <td className="num">{inr(h.avg_price, 2)}</td>
+                                <td className={`num ${tickMap[h.symbol] ? `tick-${tickMap[h.symbol]}` : ''}`}>{inr(h.ltp, 2)}</td>
+                                <td className="num">{inr(h.value_inr, 2)}</td>
+                                <td className={`num ${h.pnl_inr >= 0 ? 'pos' : 'neg'}`}>
+                                  {h.pnl_inr >= 0 ? '+' : ''}{inr(h.pnl_inr, 2)} ({pct(h.pnl_pct)})
+                                </td>
+                                <td className="num">{h.holding_days}d</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
-                    ))}
-                  </div>
+
+                      <div className="mobile-cards">
+                        {activeTrack.holdings.map((h) => (
+                          <div key={h.symbol} className="m-card" onClick={() => setSelectedHolding(h)} style={{ cursor: 'pointer' }}>
+                            <div className="m-row">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <span className="mono" style={{ fontWeight: 700, fontSize: 14 }}>{h.symbol}</span>
+                                <span className={podBadgeClass(h.pod)}>{h.pod}</span>
+                              </div>
+                              <span className={`mono ${h.pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700, fontSize: 13 }}>
+                                {h.pnl_inr >= 0 ? '+' : ''}{inr(h.pnl_inr, 2)} ({pct(h.pnl_pct)})
+                              </span>
+                            </div>
+                            <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                              <span>{h.qty} sh · Avg {inr(h.avg_price, 2)}</span>
+                              <span className={tickMap[h.symbol] ? `tick-${tickMap[h.symbol]}` : ''}>LTP {inr(h.ltp, 2)} · {inr(h.value_inr)}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : closedTrades.length === 0 ? (
+                    <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-dim)', fontSize: 13 }}>
+                      No closed trades yet. Completed exits and realised P&amp;L will appear here.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="desktop-table">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Exit Date</th>
+                              <th>Symbol</th>
+                              <th>Pod</th>
+                              <th className="num">Qty</th>
+                              <th className="num">Exit Price</th>
+                              <th className="num">Fees+DP</th>
+                              <th className="num">Realised P&amp;L</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {closedTrades.map((b) => (
+                              <tr key={b.entry_hash}>
+                                <td className="mono">{b.trade_date}</td>
+                                <td className="mono" style={{ fontWeight: 700 }}>{b.symbol}</td>
+                                <td><span className={podBadgeClass(b.pod)}>{b.pod}</span></td>
+                                <td className="num">{b.qty}</td>
+                                <td className="num">{inr(b.fill_price_inr, 2)}</td>
+                                <td className="num">{inr(b.charges_inr + b.dp_inr, 2)}</td>
+                                <td className={`num ${b.realised_pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
+                                  {b.realised_pnl_inr >= 0 ? '+' : ''}{inr(b.realised_pnl_inr, 2)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="mobile-cards">
+                        {closedTrades.map((b) => (
+                          <div key={b.entry_hash} className="m-card">
+                            <div className="m-row">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                                <span className="mono" style={{ fontWeight: 700 }}>{b.symbol}</span>
+                                <span className={podBadgeClass(b.pod)}>{b.pod}</span>
+                              </div>
+                              <span className={`mono ${b.realised_pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700, fontSize: 13 }}>
+                                {b.realised_pnl_inr >= 0 ? '+' : ''}{inr(b.realised_pnl_inr, 2)}
+                              </span>
+                            </div>
+                            <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                              <span>{b.trade_date} · {b.qty} @ {inr(b.fill_price_inr, 2)}</span>
+                              <span>Fees {inr(b.charges_inr + b.dp_inr, 2)}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
-              {/* VIEW 3: BLOTTER */}
+              {/* VIEW 3: SHA-256 EXECUTION LEDGER */}
               {view === 'blotter' && (
                 <div className="card">
                   <div className="card-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <div className="card-title">SHA-256 Blotter</div>
+                      <div className="card-title">SHA-256 Execution Ledger</div>
                       <div className="track-switch">
-                        <button className={blotterTab === 'all' ? 'active-v4' : ''} onClick={() => setBlotterTab('all')}>
+                        <button className={ledgerTab === 'all' ? 'active-v4' : ''} onClick={() => setLedgerTab('all')}>
                           All ({trackBlotter.length})
                         </button>
-                        <button className={blotterTab === 'open' ? 'active-v4' : ''} onClick={() => setBlotterTab('open')}>
-                          Open ({openCount})
+                        <button className={ledgerTab === 'cnc' ? 'active-v4' : ''} onClick={() => setLedgerTab('cnc')}>
+                          Core CNC ({cncCount})
                         </button>
-                        <button className={blotterTab === 'closed' ? 'active-v3' : ''} onClick={() => setBlotterTab('closed')}>
-                          Closed ({closedCount})
+                        <button className={ledgerTab === 'mtf' ? 'active-v3' : ''} onClick={() => setLedgerTab('mtf')}>
+                          Pod 3 MTF ({mtfCount})
                         </button>
                       </div>
                     </div>
@@ -561,11 +632,11 @@ export const App: React.FC = () => {
                           <th className="num">Price</th>
                           <th className="num">Fees</th>
                           <th className="num">Realised P&amp;L</th>
-                          <th>Hash</th>
+                          <th>SHA-256 Hash</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredBlotter.map((b) => (
+                        {filteredLedger.map((b) => (
                           <tr key={b.entry_hash}>
                             <td className="mono">{b.trade_date}</td>
                             <td><span className={`badge ${b.side.includes('BUY') ? 'badge-liq' : 'badge-pod4'}`}>{b.side}</span></td>
@@ -585,7 +656,7 @@ export const App: React.FC = () => {
                   </div>
 
                   <div className="mobile-cards">
-                    {filteredBlotter.map((b) => (
+                    {filteredLedger.map((b) => (
                       <div key={b.entry_hash} className="m-card">
                         <div className="m-row">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>

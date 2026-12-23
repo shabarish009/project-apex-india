@@ -20,9 +20,9 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onNavigate, onT
   if (!open) return null;
 
   const actions = [
-    { label: 'Go to Mission Control (Overview)', hint: 'G O', run: () => onNavigate('overview') },
-    { label: 'Go to Live Positions Book', hint: 'G P', run: () => onNavigate('positions') },
-    { label: 'Go to SHA-256 Trade Blotter', hint: 'G B', run: () => onNavigate('blotter') },
+    { label: 'Go to Overview', hint: 'G O', run: () => onNavigate('overview') },
+    { label: 'Go to Portfolio (Open Positions & Closed Trades)', hint: 'G P', run: () => onNavigate('positions') },
+    { label: 'Go to SHA-256 Execution Ledger', hint: 'G L', run: () => onNavigate('blotter') },
     { label: 'Go to Indian FIFO Tax & Cost Ledger', hint: 'G T', run: () => onNavigate('tax') },
     { label: 'Go to System, Kite Connect & Ops Log', hint: 'G S', run: () => onNavigate('system') },
     { label: 'Switch Track -> Unified V4 (4-Pod Challenger)', hint: 'V4', run: () => onTrack('V4_4POD') },
