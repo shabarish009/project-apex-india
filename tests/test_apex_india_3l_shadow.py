@@ -1009,3 +1009,22 @@ def test_29_dashboard_single_use_telegram_magic_link(tmp_path, monkeypatch):
         srv.server_close()
 
 
+def test_30_cloudflared_tunnel_url_sync(tmp_path):
+    """Proves cloudflared runner extracts trycloudflare HTTPS URL and updates external secrets cleanly."""
+    from scripts.apex_cloudflared_tunnel import extract_tunnel_url, persist_dashboard_public_url
+
+    log_line = "2026-12-23T10:15:00Z INF |  https://alpha-beta-gamma.trycloudflare.com  |"
+    url = extract_tunnel_url(log_line)
+    assert url == "https://alpha-beta-gamma.trycloudflare.com"
+    assert extract_tunnel_url("INF Registered tunnel connection") is None
+
+    sec_path = tmp_path / ".secrets.json"
+    sec_path.write_text(json.dumps({"DASHBOARD_USERNAME": "shabarish"}), encoding="utf-8")
+    saved = persist_dashboard_public_url(url, secrets_path=sec_path)
+    assert saved == "https://alpha-beta-gamma.trycloudflare.com"
+    data = json.loads(sec_path.read_text(encoding="utf-8"))
+    assert data["DASHBOARD_PUBLIC_URL"] == "https://alpha-beta-gamma.trycloudflare.com"
+    assert data["DASHBOARD_USERNAME"] == "shabarish"
+
+
+
