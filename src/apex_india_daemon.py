@@ -283,13 +283,32 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
             log_operational_event("DAEMON_1900_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
             send_telegram_alert(f"*APEX-INDIA 19:00 IST EOD Bhavcopy Sync Error:* `{out[:250]}`")
         else:
-            # Off-box WORM-like backup of paper state & SHA-256 blotters to GitHub (never touches secrets)
+            # Off-box WORM-like backup of paper state, SHA-256 blotters & organized YYYY-MM daily snapshot to GitHub
             try:
+                from src.apex_india_virtual_broker import VP_BLOTTER_V3_PATH, VP_BLOTTER_V4_PATH, verify_blotter
+
+                ym = dstr[:7]
+                snap_dir = VP_DIR / "daily_snapshots" / ym
+                snap_dir.mkdir(parents=True, exist_ok=True)
+                snap_file = snap_dir / f"{dstr}_eod_snapshot.json"
+                st_obj = load_broker_state(VP_STATE_PATH)
+                snap_payload = {
+                    "date": dstr,
+                    "mode": MODE,
+                    "last_bhavcopy_date": st_obj.get("last_bhavcopy_date"),
+                    "blotter_v4_verification": verify_blotter(VP_BLOTTER_V4_PATH),
+                    "blotter_v3_verification": verify_blotter(VP_BLOTTER_V3_PATH),
+                    "v4_nav_inr": compute_track_valuation(st_obj["tracks"]["V4_4POD"], {}, dstr)["nav_inr"],
+                    "v3_nav_inr": compute_track_valuation(st_obj["tracks"]["V3_FROZEN"], {}, dstr)["nav_inr"],
+                }
+                _atomic_write_text(snap_file, json.dumps(snap_payload, indent=2, sort_keys=True) + "\n")
+
                 vp_files = [
                     "results/virtual_platform/virtual_broker_state.json",
                     "results/virtual_platform/virtual_blotter_v3.jsonl",
                     "results/virtual_platform/virtual_blotter_v4.jsonl",
                     "results/virtual_platform/virtual_nav_history.jsonl",
+                    f"results/virtual_platform/daily_snapshots/{ym}/{dstr}_eod_snapshot.json",
                 ]
                 subprocess.run(["git", "add", *vp_files], cwd=str(REPO), capture_output=True, text=True, timeout=30)
                 st = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=str(REPO), timeout=15)
@@ -303,7 +322,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                     )
                     push = subprocess.run(["git", "push", "origin", "main"], cwd=str(REPO), capture_output=True, text=True, timeout=60)
                     if push.returncode == 0:
-                        log_operational_event("EOD_GITHUB_BACKUP_OK", {"date": dstr}, severity="INFO", events_path=VP_EVENTS_PATH)
+                        log_operational_event("EOD_GITHUB_BACKUP_OK", {"date": dstr, "snapshot": str(snap_file.name)}, severity="INFO", events_path=VP_EVENTS_PATH)
                     else:
                         log_operational_event("EOD_GITHUB_BACKUP_FAIL", {"date": dstr, "error": (push.stderr or "")[-200:]}, severity="WARNING", events_path=VP_EVENTS_PATH)
             except Exception as e:

@@ -193,3 +193,19 @@ Following explicit user authorisation, all remaining engineering & authorised co
 - **From-Scratch Historical Reproduction:**
   - **Canonical v3.0 (`research/run_india_final_frozen_unified_audit.py`):** **100% bit-for-bit verified** (`0.00e+00` causality drift, `0.0000` diff vs committed `india_final_frozen_unified_audit.csv`: Core 10.5y `17.51%` CAGR / `1.12` Sh / `-26.63%` MDD; Unified 6y `29.01%` CAGR / `1.59` Sh / `-14.75%` MDD).
   - **Canonical v4.0 (`research/run_india_canonical_4pod_v4_audit.py`):** Cannot re-run offline on this host because `data/nse_cache/kite_diagonal_daily_2015_2026.parquet` is not cached locally.
+
+
+---
+
+## Addendum 2 — MaghaWon Terminal v2.1, Real-Time SSE, GitHub EOD Archive & Honest Real-World Caveats
+
+### Achievements Shipped
+1. **Modular React 19 + TypeScript Terminal (`frontend/`):** Replaced monolithic inline HTML with a clean, zero-Node-on-VPS static bundle (`81 kB` gzipped) featuring a full-width mobile-first Hero NAV, `⌘K` Command Palette, touch-scrubbing track-aware Equity/Drawdown chart, tap-to-inspect Position Drawer (with 365-day LTCG / Gold / Sec 50AA tax countdown), weekend-aware IST Session Timeline, V4 vs V3 Head-to-Head Arena, Pod 3 Trigger Radar, and `All / Open / Closed` Blotter sub-tabs.
+2. **Real-Time SSE Market Stream (`GET /api/stream`):** Authenticated 3-second live Kite quote stream during NSE hours (`09:15–15:35 IST`) backed by a 2.5-second shared in-memory cache (`O(1)` Kite API calls regardless of open tabs).
+3. **Organized Off-Box GitHub EOD Archive:** At `19:00 IST` each trading day, `apex_india_daemon.py` automatically commits and pushes the live state, SHA-256 blotters, and a dated snapshot under `results/virtual_platform/daily_snapshots/YYYY-MM/YYYY-MM-DD_eod_snapshot.json` to `origin/main` (strictly excluding secrets and runtime logs).
+
+### Honest Real-World Caveats (Zero Concealment)
+1. **Small-Account Integer Truncation (`₹3L`):** In V4, 56% Pod 1 = `₹1.68L` across 8 stocks (`~₹21k/stock`). High-priced stocks (`> ₹21k`, e.g., `MRF`, `PAGEIND`) round to `0` shares under `TRUNC`, and `₹5k–₹8k` stocks (`HAL`, `INDIGO`) incur ~15%–20% truncation cash drag.
+2. **Pod 3 6-Year Bull-Market Sample (`2021–2026`):** `IND_ON_RIP` has never been tested in a 2008 or 2011–2013 Indian bear market; keeping it strictly frozen in prospective shadow mode is mandatory.
+3. **Pre-Tax Paper NAV:** Accrued Indian income tax is tracked accurately in `total_tax_accrued_inr` but not deducted from `cash_inr` (advance tax is paid outside Zerodha), so long-term paper NAV compounds ~4%–5%/yr faster than net after-tax wealth unless tax is withdrawn.
+4. **Live `09:15` LTP vs Bhavcopy `OPEN`:** Live `09:15–09:19` fills execute at Kite LTP rather than NSE's `09:08` pre-open auction print, introducing minor real-world execution variance vs historical Bhavcopy `OPEN`.

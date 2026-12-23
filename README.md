@@ -1,12 +1,14 @@
 # Project APEX-India — Systematic ₹3,00,000 INR Multi-Pod Alpha Engine
 
-> **Research Status:** Formally Frozen (**Rounds 1–20 Closed** · Engineering & Prospective Paper-Shadow Mode Only · `38/38` pytest invariants)  
+> **Research Status:** Formally Frozen (**Rounds 1–20 Closed** · Engineering & Prospective Paper-Shadow Mode Only · `48/48` pytest invariants)  
+> **Live Paper Terminal:** **MaghaWon Institutional Terminal v2.1** (React 19 + TypeScript + 3s SSE Market Stream · `https://shabarish009.github.io/MaghaWon/`)  
 > **Governance:** Strict Prospective Shadow / Paper Only · Zero Live Orders · Zero Committed Credentials  
 > **Canonical Official Indian Exchange Data Audited (`6.51M+` Rows, Zero Top-500 Truncation):**  
 > `5,080,982` Complete NSE EQ Bhavcopy (`3,908` listed & delisted symbols, `2,959` days, `2015–2026`) + `541,800` NSE Physical Delivery % (`2020–2026`) + `323,082` Zerodha Kite 5m Executable ETFs (`NIFTYBEES`, `BANKBEES`, `JUNIORBEES`, `2021–2026`) + `215,345` Kite 5m Indices + `200,936` NSE UDiFF F&O Option Chains (`2024–2026`) + `137,855` SEBI PIT Insider Filings (`2020–2026`) + `10,832` NSE Participant OI (`2016–2026`)
 
 See **[`docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md`](docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md)** for the complete 14-round audit chronicle, exact mathematical formulas, and the full post-audit engineering remediation log.  
-See **[`docs/APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md`](docs/APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md)** for the complete v4.0 adversarial audit dossier (Rounds 15–20, every fault caught & corrected, exact Indian FIFO post-tax results, and open critique targets).
+See **[`docs/APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md`](docs/APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md)** for the complete v4.0 adversarial audit dossier (Rounds 15–20, every fault caught & corrected, exact Indian FIFO post-tax results, and open critique targets).  
+See **[`docs/PROJECT_APEX_INDIA_FULL_IMPLEMENTATION_CRITIQUE.md`](docs/PROJECT_APEX_INDIA_FULL_IMPLEMENTATION_CRITIQUE.md)** for the complete post-research implementation critique, all 17 audit findings (`F-001`–`F-017`), honest strategic caveats, and deployment audit (`PROSPECTIVE_SHADOW_GO_WITH_CONDITIONS`).
 
 ---
 
@@ -54,7 +56,11 @@ project-apex-india/
 ├── docs/
 │   ├── PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md       # Complete 14-round chronicle & re-audit log
 │   ├── APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md      # v4.0 adversarial audit dossier (reconciled)
+│   ├── PROJECT_APEX_INDIA_FULL_IMPLEMENTATION_CRITIQUE.md # Complete post-research critique & all 17 findings
 │   └── REMOTE_DASHBOARD_ACCESS.md                       # Zero-port HTTPS phone/browser login runbook
+├── frontend/                                            # MaghaWon Terminal v2.1 (React 19 + TS + Vite)
+│   ├── src/                                             # Modular UI (EquityChart, PositionDrawer, Pod3Radar, SessionTimeline)
+│   └── dist/                                            # Pre-built 81 kB gzipped static bundle (zero-Node VPS serving)
 ├── src/
 │   ├── nse_bhavcopy_loader.py                           # Official complete NSE EQ & Index Bhavcopy loader
 │   ├── nse_holidays.py                                  # Official NSE trading holiday calendar (2025–2027)

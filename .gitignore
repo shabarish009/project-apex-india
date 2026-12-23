@@ -7,3 +7,6 @@ __pycache__/
 data/nse_cache/
 
 frontend/node_modules/
+results/virtual_platform/operational_events.jsonl
+results/virtual_platform/daemon_schedule_state.json
+results/virtual_platform/.virtual_broker.lock
