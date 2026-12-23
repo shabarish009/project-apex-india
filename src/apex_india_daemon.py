@@ -218,7 +218,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
     if slot_id == "06:05":
         url = get_kite_login_url()
         send_telegram_alert(
-            f"*MaaghaWon · Zerodha API Reset* (`{dstr} 06:05 IST`)\n"
+            f"*MaghaWon · Zerodha API Reset* (`{dstr} 06:05 IST`)\n"
             f"Zerodha daily token reset is complete.\n"
             f"1. Tap to log in: {url}\n"
             f"2. Paste the redirect URL right back here to connect for today's session."
@@ -233,7 +233,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
             return
         url = get_kite_login_url()
         send_telegram_alert(
-            f"*MaaghaWon · Pre-Open Auth Reminder* (`{dstr} 08:45 IST`)\n"
+            f"*MaghaWon · Pre-Open Auth Reminder* (`{dstr} 08:45 IST`)\n"
             f"Kite is still disconnected before 09:15 IST open.\n"
             f"1. Tap to log in: {url}\n"
             f"2. Paste the redirect URL right back here."

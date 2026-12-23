@@ -220,7 +220,7 @@ export const App: React.FC = () => {
           <div className="brand-mark">AX</div>
           <div>
             <div className="brand-title">APEX-INDIA</div>
-            <div className="brand-sub">MaaghaWon Terminal</div>
+            <div className="brand-sub">MaghaWon Terminal</div>
           </div>
         </div>
 

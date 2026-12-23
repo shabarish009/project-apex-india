@@ -34,7 +34,7 @@ The codebase is **safe to run in prospective paper/shadow mode** (zero live orde
 
 ## 2. Repository Integrity
 
-- **Phase 0 Baseline Check:** Initial local `HEAD` was `dfd5c7c` (1 commit ahead of `607394c`), and `origin/main` was `b58b2b4` (26 commits ahead of `607394c`, containing Rounds 15–20, v4.0 4-Pod architecture, virtual broker, 24/7 daemon, and MaaghaWon web terminal). Per Phase 0 rules, work stopped and the discrepancy was reported; user authorised inspecting the entire project on `origin/main` (`b58b2b4`).
+- **Phase 0 Baseline Check:** Initial local `HEAD` was `dfd5c7c` (1 commit ahead of `607394c`), and `origin/main` was `b58b2b4` (26 commits ahead of `607394c`, containing Rounds 15–20, v4.0 4-Pod architecture, virtual broker, 24/7 daemon, and MaghaWon web terminal). Per Phase 0 rules, work stopped and the discrepancy was reported; user authorised inspecting the entire project on `origin/main` (`b58b2b4`).
 - **Baseline Test Result (Before Remediation on Windows):** **`21 FAILED, 18 PASSED`** (total 39). Root cause: unconditional `import fcntl` in `src/apex_india_virtual_broker.py:25` (`ModuleNotFoundError: No module named 'fcntl'`), crashing the entire virtual broker, daemon, dashboard, and tunnel runner on Windows.
 - **Secret / PII Scan:** **0 matches** across all tracked files (zero Zerodha secrets, access tokens, request tokens, Telegram tokens, PAN, Aadhaar, or bank details).
 - **Live Order Verification:** **0 live order APIs** (`place_order`, `/orders/`, `modify_order`, `cancel_order`) anywhere in `src/` or `scripts/`.
