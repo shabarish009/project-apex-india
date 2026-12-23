@@ -2371,7 +2371,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         and ("09:15" <= hhmm <= "15:35")
                     )
                     if is_mkt:
-                        snap = build_api_state(auth_enabled=auth_enabled)
+                        snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=2.5)
                         payload = json.dumps(
                             {
                                 "ts_ist": now_ist.strftime("%H:%M:%S"),
@@ -2488,6 +2488,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "cycle_mode": "eod_sync", "trade_date": st.get("last_bhavcopy_date"), "fills_count": 0})
         else:
             self.send_error(404)
+
+
+_SSE_CACHE_LOCK = threading.Lock()
+_SSE_CACHE_TS: float = 0.0
+_SSE_CACHE_DATA: dict[str, Any] | None = None
+
+
+def _get_cached_api_state(auth_enabled: bool, ttl_seconds: float = 2.5) -> dict[str, Any]:
+    """Thread-safe shared cache so N open SSE tabs make at most 1 Kite LTP call every 2.5s."""
+    global _SSE_CACHE_TS, _SSE_CACHE_DATA
+    now = time.monotonic()
+    with _SSE_CACHE_LOCK:
+        if _SSE_CACHE_DATA is not None and (now - _SSE_CACHE_TS) < ttl_seconds:
+            return _SSE_CACHE_DATA
+    fresh = build_api_state(auth_enabled=auth_enabled)
+    with _SSE_CACHE_LOCK:
+        _SSE_CACHE_TS = time.monotonic()
+        _SSE_CACHE_DATA = fresh
+    return fresh
 
 
 def create_dashboard_server(

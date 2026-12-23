@@ -282,6 +282,32 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         if not ok:
             log_operational_event("DAEMON_1900_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
             send_telegram_alert(f"*APEX-INDIA 19:00 IST EOD Bhavcopy Sync Error:* `{out[:250]}`")
+        else:
+            # Off-box WORM-like backup of paper state & SHA-256 blotters to GitHub (never touches secrets)
+            try:
+                vp_files = [
+                    "results/virtual_platform/virtual_broker_state.json",
+                    "results/virtual_platform/virtual_blotter_v3.jsonl",
+                    "results/virtual_platform/virtual_blotter_v4.jsonl",
+                    "results/virtual_platform/virtual_nav_history.jsonl",
+                ]
+                subprocess.run(["git", "add", *vp_files], cwd=str(REPO), capture_output=True, text=True, timeout=30)
+                st = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=str(REPO), timeout=15)
+                if st.returncode != 0:
+                    subprocess.run(
+                        ["git", "commit", "-m", f"EOD paper state & SHA-256 blotter snapshot ({dstr})"],
+                        cwd=str(REPO),
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
+                    push = subprocess.run(["git", "push", "origin", "main"], cwd=str(REPO), capture_output=True, text=True, timeout=60)
+                    if push.returncode == 0:
+                        log_operational_event("EOD_GITHUB_BACKUP_OK", {"date": dstr}, severity="INFO", events_path=VP_EVENTS_PATH)
+                    else:
+                        log_operational_event("EOD_GITHUB_BACKUP_FAIL", {"date": dstr, "error": (push.stderr or "")[-200:]}, severity="WARNING", events_path=VP_EVENTS_PATH)
+            except Exception as e:
+                log_operational_event("EOD_GITHUB_BACKUP_ERROR", {"date": dstr, "error": str(e)[:200]}, severity="WARNING", events_path=VP_EVENTS_PATH)
         return
 
 

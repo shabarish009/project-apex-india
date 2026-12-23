@@ -49,6 +49,7 @@ export const App: React.FC = () => {
   const [tokenInput, setTokenInput] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [blotterFilter, setBlotterFilter] = useState('');
+  const [blotterTab, setBlotterTab] = useState<'all' | 'open' | 'closed'>('all');
   const [selectedHolding, setSelectedHolding] = useState<Holding | null>(null);
   const prevLtpsRef = useRef<Record<string, number>>({});
   const [tickMap, setTickMap] = useState<Record<string, 'up' | 'down'>>({});
@@ -187,15 +188,19 @@ export const App: React.FC = () => {
   const activeTrack = data?.tracks[track];
   const otherTrack = data?.tracks[track === 'V4_4POD' ? 'V3_FROZEN' : 'V4_4POD'];
 
+  const trackBlotter = useMemo(() => (data?.blotter || []).filter((b) => b.track === track), [data, track]);
+  const openCount = useMemo(() => trackBlotter.filter((b) => b.side.includes('BUY')).length, [trackBlotter]);
+  const closedCount = useMemo(() => trackBlotter.filter((b) => b.side.includes('SELL')).length, [trackBlotter]);
+
   const filteredBlotter = useMemo(() => {
-    const list = data?.blotter || [];
     const q = blotterFilter.trim().toLowerCase();
-    return list.filter((b) => {
-      if (b.track !== track) return false;
+    return trackBlotter.filter((b) => {
+      if (blotterTab === 'open' && !b.side.includes('BUY')) return false;
+      if (blotterTab === 'closed' && !b.side.includes('SELL')) return false;
       if (!q) return true;
       return b.symbol.toLowerCase().includes(q) || b.side.toLowerCase().includes(q) || b.pod.toLowerCase().includes(q);
     });
-  }, [data, track, blotterFilter]);
+  }, [trackBlotter, blotterTab, blotterFilter]);
 
   const navItems: { id: ViewKey; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: <Activity size={17} /> },
@@ -525,7 +530,20 @@ export const App: React.FC = () => {
               {view === 'blotter' && (
                 <div className="card">
                   <div className="card-header">
-                    <div className="card-title">SHA-256 Blotter ({filteredBlotter.length})</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <div className="card-title">SHA-256 Blotter</div>
+                      <div className="track-switch">
+                        <button className={blotterTab === 'all' ? 'active-v4' : ''} onClick={() => setBlotterTab('all')}>
+                          All ({trackBlotter.length})
+                        </button>
+                        <button className={blotterTab === 'open' ? 'active-v4' : ''} onClick={() => setBlotterTab('open')}>
+                          Open ({openCount})
+                        </button>
+                        <button className={blotterTab === 'closed' ? 'active-v3' : ''} onClick={() => setBlotterTab('closed')}>
+                          Closed ({closedCount})
+                        </button>
+                      </div>
+                    </div>
                     <div style={{ width: 'min(220px, 100%)' }}>
                       <input className="input" placeholder="Search symbol or pod…" value={blotterFilter} onChange={(e) => setBlotterFilter(e.target.value)} />
                     </div>
