@@ -20,15 +20,19 @@ export const SessionTimeline: React.FC = () => {
 
   const istParts = new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata',
+    weekday: 'short',
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
   }).formatToParts(now);
+
+  const wd = istParts.find((p) => p.type === 'weekday')?.value || '';
+  const isWeekend = wd === 'Sat' || wd === 'Sun';
   const hh = Number(istParts.find((p) => p.type === 'hour')?.value || 0);
   const mm = Number(istParts.find((p) => p.type === 'minute')?.value || 0);
   const curMins = hh * 60 + mm;
 
-  const nextSlot = SLOTS.find((s) => s.mins > curMins);
+  const nextSlot = isWeekend ? null : SLOTS.find((s) => s.mins > curMins);
   const minsToNext = nextSlot ? nextSlot.mins - curMins : 24 * 60 - curMins + SLOTS[0].mins;
   const hrsLeft = Math.floor(minsToNext / 60);
   const remMins = minsToNext % 60;
@@ -38,17 +42,19 @@ export const SessionTimeline: React.FC = () => {
       <div className="card-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
           <Clock size={14} color="var(--cyan)" />
-          <span className="card-title">NSE Automated Session Timeline (IST)</span>
+          <span className="card-title">NSE Session Timeline (IST)</span>
         </div>
-        <span className="mono" style={{ fontSize: 11.5, color: 'var(--cyan)' }}>
-          Next: {nextSlot ? nextSlot.label : SLOTS[0].label} in {hrsLeft}h {remMins}m
+        <span className="mono" style={{ fontSize: 11.5, color: isWeekend ? 'var(--amber)' : 'var(--cyan)' }}>
+          {isWeekend
+            ? 'Market Closed (Weekend)'
+            : `Next: ${nextSlot ? nextSlot.label : SLOTS[0].label} in ${hrsLeft}h ${remMins}m`}
         </span>
       </div>
 
       <div className="timeline-grid">
         {SLOTS.map((s) => {
-          const done = curMins >= s.mins;
-          const isNext = nextSlot?.id === s.id;
+          const done = !isWeekend && curMins >= s.mins;
+          const isNext = !isWeekend && nextSlot?.id === s.id;
           return (
             <div key={s.id} className={`timeline-slot ${done ? 'done' : ''} ${isNext ? 'next' : ''}`}>
               <div className="mono" style={{ fontSize: 11.5, fontWeight: 700 }}>{s.id}</div>

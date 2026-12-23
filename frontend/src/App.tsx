@@ -241,7 +241,7 @@ export const App: React.FC = () => {
               <span className="kbd">⌘K</span>
             </button>
             <button className="btn btn-primary" onClick={handleSyncEod} disabled={syncing} aria-label="EOD Sync">
-              <RefreshCw size={13} />
+              <RefreshCw size={13} className={syncing ? 'spin' : ''} />
               <span>{syncing ? 'Syncing' : 'Sync'}</span>
             </button>
           </div>
@@ -283,6 +283,13 @@ export const App: React.FC = () => {
 
                     <div className="hero-metrics">
                       <div className="metric-box">
+                        <div className="metric-label">Core Invested</div>
+                        <div className="metric-val">{inr(activeTrack.core_invested_inr)}</div>
+                        <div className={`metric-sub mono ${activeTrack.unrealised_pnl_inr >= 0 ? 'pos' : 'neg'}`}>
+                          P&amp;L: {activeTrack.unrealised_pnl_inr >= 0 ? '+' : ''}{inr(activeTrack.unrealised_pnl_inr, 2)}
+                        </div>
+                      </div>
+                      <div className="metric-box">
                         <div className="metric-label">Settled Free Cash</div>
                         <div className="metric-val">{inr(activeTrack.free_cash_inr)}</div>
                         <div className="metric-sub mono">Unsettled: {inr(activeTrack.unsettled_cash_inr)}</div>
@@ -301,7 +308,7 @@ export const App: React.FC = () => {
                   </section>
 
                   <div className="grid-2">
-                    <EquityChart history={data.nav_history} />
+                    <EquityChart history={data.nav_history} track={track} />
 
                     <div className="card">
                       <div className="card-header">
@@ -400,6 +407,20 @@ export const App: React.FC = () => {
                     </span>
                   </div>
 
+                  {activeTrack.pod3_overnight_notional_inr > 0 && (
+                    <div className="metric-box" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', background: 'rgba(245, 158, 11, 0.07)' }}>
+                      <div className="m-row">
+                        <span className="badge badge-pod4">POD 3 OVERNIGHT MTF ACTIVE</span>
+                        <span className={`mono ${activeTrack.pod3_unrealised_pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
+                          {activeTrack.pod3_unrealised_pnl_inr >= 0 ? '+' : ''}{inr(activeTrack.pod3_unrealised_pnl_inr, 2)}
+                        </span>
+                      </div>
+                      <div className="metric-sub mono" style={{ marginTop: 4 }}>
+                        Notional {inr(activeTrack.pod3_overnight_notional_inr)} · Blocked Margin {inr(activeTrack.blocked_mtf_margin_inr)} · Scheduled Exit 09:20 IST
+                      </div>
+                    </div>
+                  )}
+
                   {/* Desktop Table */}
                   <div className="desktop-table">
                     <table>
@@ -478,6 +499,7 @@ export const App: React.FC = () => {
                           <th className="num">Qty</th>
                           <th className="num">Price</th>
                           <th className="num">Fees</th>
+                          <th className="num">Realised P&amp;L</th>
                           <th>Hash</th>
                         </tr>
                       </thead>
@@ -491,6 +513,9 @@ export const App: React.FC = () => {
                             <td className="num">{b.qty}</td>
                             <td className="num">{inr(b.fill_price_inr, 2)}</td>
                             <td className="num">{inr(b.charges_inr + b.dp_inr, 2)}</td>
+                            <td className={`num ${b.realised_pnl_inr > 0 ? 'pos' : b.realised_pnl_inr < 0 ? 'neg' : ''}`}>
+                              {b.side.includes('SELL') ? `${b.realised_pnl_inr >= 0 ? '+' : ''}${inr(b.realised_pnl_inr, 2)}` : '—'}
+                            </td>
                             <td className="mono" style={{ color: 'var(--text-dim)', fontSize: 11 }}>{b.entry_hash.slice(0, 10)}…</td>
                           </tr>
                         ))}

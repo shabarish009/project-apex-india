@@ -12,14 +12,34 @@ interface Props {
 const inr = (v: number, digits = 2) =>
   '₹' + Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
+const podBadgeClass = (pod: string) => {
+  if (pod.includes('POD1')) return 'badge badge-pod1';
+  if (pod.includes('POD2')) return 'badge badge-pod2';
+  if (pod.includes('POD4') || pod.includes('GOLD')) return 'badge badge-pod4';
+  if (pod.includes('LIQUID')) return 'badge badge-liq';
+  return 'badge';
+};
+
 export const PositionDrawer: React.FC<Props> = ({ holding, navInr, blotter, onClose }) => {
   if (!holding) return null;
 
   const weightPct = navInr > 0 ? (holding.value_inr / navInr) * 100 : 0;
-  const is50aa = holding.symbol.toUpperCase().startsWith('LIQUID');
+  const symU = holding.symbol.toUpperCase();
+  const is50aa = symU.startsWith('LIQUID');
+  const isGold = symU === 'GOLDBEES';
   const ltcgProgress = Math.min(100, (holding.holding_days / 365) * 100);
   const daysLeft = Math.max(0, 365 - holding.holding_days);
   const symFills = blotter.filter((b) => b.symbol === holding.symbol).slice(0, 12);
+
+  const taxLabel = is50aa
+    ? 'Section 50AA (Always Slab Rate)'
+    : isGold
+      ? daysLeft === 0
+        ? 'Gold LTCG Eligible (13.0%)'
+        : `${daysLeft}d to Gold LTCG (31.2% → 13.0%)`
+      : daysLeft === 0
+        ? 'Sec 112A LTCG Eligible (13.0%)'
+        : `${daysLeft}d to LTCG (20.8% → 13.0%)`;
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
@@ -28,7 +48,7 @@ export const PositionDrawer: React.FC<Props> = ({ holding, navInr, blotter, onCl
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span className="mono" style={{ fontSize: 18, fontWeight: 700 }}>{holding.symbol}</span>
-              <span className="badge badge-pod1">{holding.pod}</span>
+              <span className={podBadgeClass(holding.pod)}>{holding.pod}</span>
             </div>
             <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
               {holding.qty} shares · {weightPct.toFixed(1)}% of Portfolio
@@ -59,10 +79,10 @@ export const PositionDrawer: React.FC<Props> = ({ holding, navInr, blotter, onCl
         <div className="metric-box">
           <div className="m-row" style={{ marginBottom: 6 }}>
             <span className="metric-label" style={{ marginBottom: 0 }}>
-              {is50aa ? 'Section 50AA Tax Class' : 'LTCG 365-Day Tax Countdown'}
+              {is50aa ? 'Tax Treatment' : '365-Day LTCG Countdown'}
             </span>
             <span className="mono" style={{ fontSize: 11, color: is50aa ? 'var(--amber)' : 'var(--cyan)' }}>
-              {is50aa ? 'Slab Rate (Always STCG)' : daysLeft === 0 ? 'LTCG Eligible (13.0%)' : `${daysLeft}d to LTCG`}
+              {taxLabel}
             </span>
           </div>
           {!is50aa && (
@@ -71,7 +91,7 @@ export const PositionDrawer: React.FC<Props> = ({ holding, navInr, blotter, onCl
             </div>
           )}
           <div className="metric-sub mono" style={{ marginTop: 5 }}>
-            Held {holding.holding_days} days · Market Value {inr(holding.value_inr, 0)}
+            Held {holding.holding_days} days · Value {inr(holding.value_inr, 0)}
           </div>
         </div>
 

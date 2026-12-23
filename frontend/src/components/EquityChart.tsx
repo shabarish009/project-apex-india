@@ -3,9 +3,10 @@ import type { NavPoint } from '../types';
 
 interface Props {
   history: NavPoint[];
+  track: 'V4_4POD' | 'V3_FROZEN';
 }
 
-export const EquityChart: React.FC<Props> = ({ history }) => {
+export const EquityChart: React.FC<Props> = ({ history, track }) => {
   const [mode, setMode] = useState<'return' | 'drawdown'>('return');
   const [range, setRange] = useState<'1M' | '3M' | 'ALL'>('ALL');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -59,12 +60,17 @@ export const EquityChart: React.FC<Props> = ({ history }) => {
   const pathFor = (key: 'v4Ret' | 'v3Ret' | 'nRet' | 'v4Dd' | 'v3Dd' | 'nDd') =>
     series.map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(p[key]).toFixed(1)}`).join(' ');
 
-  const areaForV4 = useMemo(() => {
+  const activeColor = track === 'V4_4POD' ? '#38bdf8' : '#a78bfa';
+  const activeKey =
+    track === 'V4_4POD'
+      ? mode === 'return' ? 'v4Ret' : 'v4Dd'
+      : mode === 'return' ? 'v3Ret' : 'v3Dd';
+
+  const areaForActive = useMemo(() => {
     if (series.length < 2) return '';
-    const key = mode === 'return' ? 'v4Ret' : 'v4Dd';
     const baseY = toY(minY);
-    return `${pathFor(key)} L ${toX(series.length - 1).toFixed(1)} ${baseY.toFixed(1)} L ${toX(0).toFixed(1)} ${baseY.toFixed(1)} Z`;
-  }, [series, mode, minY, toX, toY]);
+    return `${pathFor(activeKey)} L ${toX(series.length - 1).toFixed(1)} ${baseY.toFixed(1)} L ${toX(0).toFixed(1)} ${baseY.toFixed(1)} Z`;
+  }, [series, activeKey, minY, toX, toY]);
 
   const handleScrub = (clientX: number) => {
     if (!svgRef.current || series.length === 0) return;
@@ -129,9 +135,9 @@ export const EquityChart: React.FC<Props> = ({ history }) => {
           onPointerLeave={() => setHoverIdx(null)}
         >
           <defs>
-            <linearGradient id="v4Grad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.26" />
-              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.0" />
+            <linearGradient id="activeGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={activeColor} stopOpacity="0.26" />
+              <stop offset="100%" stopColor={activeColor} stopOpacity="0.0" />
             </linearGradient>
           </defs>
 
@@ -152,10 +158,10 @@ export const EquityChart: React.FC<Props> = ({ history }) => {
 
           {series.length > 1 ? (
             <>
-              <path d={areaForV4} fill="url(#v4Grad)" />
+              <path d={areaForActive} fill="url(#activeGrad)" />
               <path d={pathFor(mode === 'return' ? 'nRet' : 'nDd')} fill="none" stroke="#64748b" strokeWidth="1.5" strokeDasharray="4 4" />
-              <path d={pathFor(mode === 'return' ? 'v3Ret' : 'v3Dd')} fill="none" stroke="#a78bfa" strokeWidth="2.1" />
-              <path d={pathFor(mode === 'return' ? 'v4Ret' : 'v4Dd')} fill="none" stroke="#38bdf8" strokeWidth="2.6" />
+              <path d={pathFor(mode === 'return' ? 'v3Ret' : 'v3Dd')} fill="none" stroke="#a78bfa" strokeWidth={track === 'V3_FROZEN' ? '2.6' : '1.8'} opacity={track === 'V3_FROZEN' ? 1 : 0.7} />
+              <path d={pathFor(mode === 'return' ? 'v4Ret' : 'v4Dd')} fill="none" stroke="#38bdf8" strokeWidth={track === 'V4_4POD' ? '2.6' : '1.8'} opacity={track === 'V4_4POD' ? 1 : 0.7} />
             </>
           ) : (
             <>
@@ -167,12 +173,12 @@ export const EquityChart: React.FC<Props> = ({ history }) => {
 
           {active && (
             <g>
-              <line x1={toX(activeIdx)} x2={toX(activeIdx)} y1={PAD.t} y2={H - PAD.b} stroke="rgba(56,189,248,0.45)" strokeDasharray="2 2" />
+              <line x1={toX(activeIdx)} x2={toX(activeIdx)} y1={PAD.t} y2={H - PAD.b} stroke={activeColor} strokeOpacity="0.45" strokeDasharray="2 2" />
               <circle
                 cx={toX(activeIdx)}
-                cy={toY(mode === 'return' ? active.v4Ret : active.v4Dd)}
+                cy={toY(active[activeKey])}
                 r="4.5"
-                fill="#38bdf8"
+                fill={activeColor}
                 stroke="#07090e"
                 strokeWidth="2"
               />
