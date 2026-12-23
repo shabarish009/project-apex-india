@@ -104,8 +104,12 @@ def get_kite_login_url(secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> str:
 
 
 def exchange_kite_request_token(request_token: str, secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> dict[str, Any]:
-    tok = request_token.strip()
-    if "request_token=" in tok:
+    import re
+    tok = urllib.parse.unquote(request_token.strip())
+    m = re.search(r"request_token=([A-Za-z0-9_-]+)", tok)
+    if m:
+        tok = m.group(1).strip()
+    elif "request_token=" in tok:
         parsed = urllib.parse.urlparse(tok)
         qs = urllib.parse.parse_qs(parsed.query)
         tok = (qs.get("request_token") or [""])[0].strip()

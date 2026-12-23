@@ -64,11 +64,12 @@ def poll_telegram_updates(bot_token: str, offset: int | None) -> tuple[list[dict
 
 def handle_telegram_message(text: str) -> None:
     raw = text.strip()
-    low = raw.lower()
+    decoded = urllib.parse.unquote(raw)
+    low = decoded.lower()
 
-    # 1. Auto-detect pasted Zerodha redirect URL or /token command
-    if "request_token=" in raw or low.startswith("/token"):
-        payload = raw.split(None, 1)[1].strip() if low.startswith("/token") and len(raw.split(None, 1)) > 1 else raw
+    # 1. Auto-detect pasted Zerodha redirect URL (including iOS URL-encoded error_page_loaded.html!) or /token
+    if "request_token=" in decoded or low.startswith("/token"):
+        payload = decoded.split(None, 1)[1].strip() if low.startswith("/token") and len(decoded.split(None, 1)) > 1 else decoded
         res = exchange_kite_request_token(payload)
         if res.get("ok"):
             ks = check_kite_status()
