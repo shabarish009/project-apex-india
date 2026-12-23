@@ -320,13 +320,15 @@ export const App: React.FC = () => {
                           <div className="metric-val">{activeTrack.regime?.ex_top30_breadth_pct ?? '—'}%</div>
                         </div>
                         <div className="metric-box">
-                          <div className="metric-label">Pod 4 Gold</div>
-                          <div className={`metric-val ${activeTrack.pod4_gold_active ? 'pos' : 'warn'}`}>
-                            {activeTrack.pod4_gold_active ? 'Active' : 'Liquidcase'}
+                          <div className="metric-label">{track === 'V4_4POD' ? 'Pod 4 Gold' : 'Pod 2 SIP (30%)'}</div>
+                          <div className={`metric-val ${track === 'V4_4POD' ? (activeTrack.pod4_gold_active ? 'pos' : 'warn') : 'mono'}`}>
+                            {track === 'V4_4POD'
+                              ? activeTrack.pod4_gold_active ? 'Active' : 'Liquidcase'
+                              : activeTrack.holdings.some((h) => h.pod === 'POD2') ? 'Active' : 'Free Cash'}
                           </div>
                         </div>
                         <div className="metric-box">
-                          <div className="metric-label">Invested</div>
+                          <div className="metric-label">Total Invested</div>
                           <div className="metric-val">
                             {((activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100).toFixed(1)}%
                           </div>
