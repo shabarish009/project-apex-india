@@ -59,6 +59,7 @@ SCHEDULE_STATE_PATH = VP_DIR / "daemon_schedule_state.json"
 
 # (slot_id, start_hhmm, end_hhmm) inclusive catch-up windows in IST
 SCHEDULE_WINDOWS: tuple[tuple[str, str, str], ...] = (
+    ("06:05", "06:05", "06:20"),
     ("08:45", "08:45", "08:59"),
     ("09:15", "09:15", "09:19"),
     ("09:20", "09:20", "09:30"),
@@ -214,13 +215,28 @@ def handle_telegram_message(text: str) -> None:
 
 
 def _execute_slot(slot_id: str, dstr: str) -> None:
-    if slot_id == "08:45":
+    if slot_id == "06:05":
         url = get_kite_login_url()
         send_telegram_alert(
-            f"*APEX-INDIA Morning Auth* (`{dstr} 08:45 IST`)\n"
-            f"Zerodha daily token reset complete.\n"
+            f"*MaaghaWon · Zerodha API Reset* (`{dstr} 06:05 IST`)\n"
+            f"Zerodha daily token reset is complete.\n"
             f"1. Tap to log in: {url}\n"
-            f"2. Copy the entire redirect URL and paste it right back in this chat — Oracle will connect automatically!"
+            f"2. Paste the redirect URL right back here to connect for today's session."
+        )
+        log_operational_event("DAEMON_TOKEN_RESET_AUTH_REMINDER", {"date": dstr}, events_path=VP_EVENTS_PATH)
+        return
+
+    if slot_id == "08:45":
+        ks = check_kite_status()
+        if ks.get("connected"):
+            log_operational_event("DAEMON_0845_AUTH_OK", {"date": dstr}, events_path=VP_EVENTS_PATH)
+            return
+        url = get_kite_login_url()
+        send_telegram_alert(
+            f"*MaaghaWon · Pre-Open Auth Reminder* (`{dstr} 08:45 IST`)\n"
+            f"Kite is still disconnected before 09:15 IST open.\n"
+            f"1. Tap to log in: {url}\n"
+            f"2. Paste the redirect URL right back here."
         )
         log_operational_event("DAEMON_MORNING_AUTH_REMINDER", {"date": dstr}, events_path=VP_EVENTS_PATH)
         return

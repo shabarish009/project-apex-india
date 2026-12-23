@@ -861,12 +861,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .kv-k { color: var(--text-2); }
   .kv-v { font-family: 'JetBrains Mono', monospace; font-weight: 500; color: var(--text); text-align: right; }
 
-  .timeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .timeline { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
   .slot { padding: 12px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); }
   .slot.next { border-color: var(--accent); background: rgba(56, 189, 248, 0.06); }
   .slot-time { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 600; color: var(--text); }
   .slot-name { font-size: 12px; font-weight: 500; color: var(--text-2); margin-top: 4px; }
   .slot-desc { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+
+  .kite-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.28);
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 12.5px; color: #FDE68A;
+  }
+  .kite-banner.show { display: flex; }
+  .kite-banner-left { display: flex; align-items: center; gap: 8px; }
 
   .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
   .form-row input {
@@ -975,6 +983,16 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <main class="main">
   <!-- TAB 1: OVERVIEW -->
   <section id="view-overview" class="view active">
+    <div id="kiteBanner" class="kite-banner" role="alert">
+      <div class="kite-banner-left">
+        <span class="dot" style="color:var(--amber);"></span>
+        <span>Kite session is disconnected for today's market session. Live quotes &amp; Pod 3 MTF require daily auth.</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button class="btn primary" style="padding:5px 11px;font-size:12px;" onclick="reconnectKite()">Reconnect Kite</button>
+        <button class="btn" style="padding:5px 8px;font-size:11.5px;" onclick="dismissKiteBanner()" aria-label="Dismiss">Dismiss</button>
+      </div>
+    </div>
     <div class="hero-card">
       <div class="hero-top">
         <div>
@@ -1281,7 +1299,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
       </div>
       <div class="timeline" id="scheduleTimeline">
-        <div class="slot" data-min="525"><div class="slot-time">08:45</div><div class="slot-name">Auth Check</div><div class="slot-desc">Kite session reminder if expired</div></div>
+        <div class="slot" data-min="365"><div class="slot-time">06:05</div><div class="slot-name">API Reset</div><div class="slot-desc">Telegram Kite login link on reset</div></div>
+        <div class="slot" data-min="525"><div class="slot-time">08:45</div><div class="slot-name">Auth Backup</div><div class="slot-desc">Reminder only if still disconnected</div></div>
         <div class="slot" data-min="555"><div class="slot-time">09:15</div><div class="slot-name">Morning Open</div><div class="slot-desc">Pod 1 NEXT_OPEN rebalance</div></div>
         <div class="slot" data-min="560"><div class="slot-time">09:20</div><div class="slot-name">Pod 3 Exit</div><div class="slot-desc">Overnight MTF exit &amp; margin release</div></div>
         <div class="slot" data-min="920"><div class="slot-time">15:20</div><div class="slot-name">Close &amp; MTF</div><div class="slot-desc">Pod 2/4 fills &amp; Pod 3 entry check</div></div>
@@ -1449,6 +1468,7 @@ function updateIstClock() {
   const mins = ist.getHours() * 60 + ist.getMinutes();
   const isWknd = (day === 0 || day === 6);
   const slots = [
+    { m: 365, label: '06:05 Reset' },
     { m: 525, label: '08:45 Auth' },
     { m: 555, label: '09:15 Open' },
     { m: 560, label: '09:20 P3 Exit' },
@@ -1464,7 +1484,7 @@ function updateIstClock() {
   }
   if (!nxt) {
     const daysAhead = (day === 5) ? 3 : (day === 6 ? 2 : 1);
-    nxt = { diff: (daysAhead * 86400) - curSec + (525 * 60), label: '08:45 Auth', m: 525 };
+    nxt = { diff: (daysAhead * 86400) - curSec + (365 * 60), label: '06:05 Reset', m: 365 };
   }
   const dh = String(Math.floor(nxt.diff / 3600)).padStart(2, '0');
   const dm = String(Math.floor((nxt.diff % 3600) / 60)).padStart(2, '0');
@@ -1479,7 +1499,24 @@ function updateIstClock() {
     const age = Math.max(0, Math.floor((Date.now() - lastSyncTs) / 1000));
     document.getElementById('syncAge').textContent = `Updated ${age}s ago`;
   }
+  updateKiteBanner(!isWknd && mins >= 360 && mins <= 935);
   return (!isWknd && mins >= 550 && mins <= 935);
+}
+
+let kiteBannerDismissed = false;
+function updateKiteBanner(inAuthWindow) {
+  const el = document.getElementById('kiteBanner');
+  if (!el || !latestData) return;
+  const connected = Boolean(latestData?.kite?.connected);
+  el.classList.toggle('show', !connected && inAuthWindow && !kiteBannerDismissed);
+}
+function dismissKiteBanner() {
+  kiteBannerDismissed = true;
+  document.getElementById('kiteBanner')?.classList.remove('show');
+}
+function reconnectKite() {
+  switchTab('ops');
+  setTimeout(() => document.getElementById('reqTokenInput')?.focus(), 80);
 }
 
 async function fetchState(manual = false) {
