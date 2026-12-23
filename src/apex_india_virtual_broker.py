@@ -306,6 +306,7 @@ def compute_tier2_liquidcase_target(
             "price": float(liquidcase_price),
             "pod": "TREASURY_LIQUIDCASE",
             "is_equity_stt": False,
+            "tax_asset_class": "SPECIFIED_DEBT_MF_50AA",
         }
     }
 
@@ -352,6 +353,7 @@ def _new_track(name: str, capital_inr: float = DEFAULT_CAPITAL_INR) -> dict[str,
         "track_id": name,
         "starting_capital_inr": float(capital_inr),
         "cash_inr": float(capital_inr),
+        "blocked_mtf_margin_inr": 0.0,
         "positions": {},
         "pod3_overnight": None,
         "shadow_state": None,
@@ -420,6 +422,10 @@ def _reconstruct_tax_ledger(track: dict[str, Any]) -> IndiaFIFOTaxLedger:
                 qty=float(l["qty"]),
                 buy_price=float(l["buy_price"]),
                 is_equity_stt=bool(l.get("is_equity_stt", True)),
+                tax_asset_class=str(
+                    l.get("tax_asset_class")
+                    or ("EQUITY_STT" if l.get("is_equity_stt", True) else ("SPECIFIED_DEBT_MF_50AA" if sym in ("LIQUIDCASE", "LIQUIDBEES") else "GOLD_ETF"))
+                ),
             )
             for l in lots
         )
@@ -436,6 +442,7 @@ def _save_tax_ledger_to_track(track: dict[str, Any], ledger: IndiaFIFOTaxLedger)
                 "qty": round(l.qty, 6),
                 "buy_price": round(l.buy_price, 4),
                 "is_equity_stt": bool(l.is_equity_stt),
+                "tax_asset_class": str(getattr(l, "tax_asset_class", "EQUITY_STT" if l.is_equity_stt else "GOLD_ETF")),
             }
             for l in q
             if l.qty > 1e-9
@@ -488,12 +495,15 @@ def enter_pod3_overnight(
         entry_spread = actual_not * ETF_POD3_HALF_SPREAD
         entry_cost = round(MTF_BROK_PER_SIDE_INR + entry_spread, 2)
 
-        # Deduct entry brokerage + half-spread from cash (margin stays blocked in MTF)
-        track["cash_inr"] = round(track["cash_inr"] - entry_cost, 2)
+        # Block MTF margin + deduct entry brokerage & half-spread from free cash (prevents double-use!)
+        if track["cash_inr"] < (mgn_used + entry_cost):
+            continue
+        track["cash_inr"] = round(track["cash_inr"] - mgn_used - entry_cost, 2)
+        track["blocked_mtf_margin_inr"] = round(float(track.get("blocked_mtf_margin_inr", 0.0)) + mgn_used, 2)
         track["total_charges_inr"] = round(track["total_charges_inr"] + entry_cost, 2)
 
         # Record FIFO buy lot in THE SAME unified account tax ledger (tagged symbol for lot clarity)
-        ledger.record_buy(f"{sym}_P3", pd.Timestamp(trade_date), qty, px, is_equity_stt=True)
+        ledger.record_buy(f"{sym}_P3", pd.Timestamp(trade_date), qty, px, is_equity_stt=True, tax_asset_class="EQUITY_STT")
 
         legs[sym] = {
             "qty": qty,
@@ -567,9 +577,12 @@ def exit_pod3_overnight(
         mtf_interest = round(funded * MTF_DAILY_RATE * nights, 2)
         exit_spread = gross_exit * ETF_POD3_HALF_SPREAD
         exit_charges = round(MTF_BROK_PER_SIDE_INR + exit_spread, 2)
+        mgn_used = float(leg["margin_used_inr"])
         net_pnl = round(gross_pnl - exit_charges - mtf_interest, 2)
 
-        track["cash_inr"] = round(track["cash_inr"] + net_pnl, 2)
+        # Release blocked MTF margin back to free cash + apply net realised P&L
+        track["cash_inr"] = round(track["cash_inr"] + mgn_used + net_pnl, 2)
+        track["blocked_mtf_margin_inr"] = round(max(0.0, float(track.get("blocked_mtf_margin_inr", 0.0)) - mgn_used), 2)
         track["total_charges_inr"] = round(track["total_charges_inr"] + exit_charges, 2)
         track["total_mtf_interest_inr"] = round(track["total_mtf_interest_inr"] + mtf_interest, 2)
 
@@ -699,8 +712,11 @@ def _execute_virtual_rebalance(
             track["cash_inr"] = round(track["cash_inr"] - (gross + txn_cost), 2)
             track["total_charges_inr"] = round(track["total_charges_inr"] + txn_cost, 2)
 
-            is_eq_stt = bool(targets[sym].get("is_equity_stt", sym != "GOLDBEES"))
-            ledger.record_buy(sym, pd.Timestamp(trade_date), buy_q, px, is_equity_stt=is_eq_stt)
+            is_eq_stt = bool(targets[sym].get("is_equity_stt", sym not in ("GOLDBEES", "LIQUIDCASE", "LIQUIDBEES")))
+            tax_ac = targets[sym].get("tax_asset_class") or (
+                "EQUITY_STT" if is_eq_stt else ("SPECIFIED_DEBT_MF_50AA" if sym in ("LIQUIDCASE", "LIQUIDBEES") else "GOLD_ETF")
+            )
+            ledger.record_buy(sym, pd.Timestamp(trade_date), buy_q, px, is_equity_stt=is_eq_stt, tax_asset_class=tax_ac)
 
             if sym in pos:
                 old_q = int(pos[sym]["qty"])
@@ -782,7 +798,8 @@ def compute_track_valuation(track: dict[str, Any], live_prices: dict[str, float]
             p3_pnl += q * (ltp - ep)
 
     free_cash = float(track["cash_inr"])
-    nav = free_cash + invested + p3_pnl
+    blocked_mtf = float(track.get("blocked_mtf_margin_inr", 0.0))
+    nav = free_cash + blocked_mtf + invested + p3_pnl
     start_cap = float(track["starting_capital_inr"])
     tot_ret_pct = ((nav / start_cap) - 1.0) * 100.0
     comb_lev = (invested + p3_notional) / max(nav, 1.0)
@@ -798,6 +815,7 @@ def compute_track_valuation(track: dict[str, Any], live_prices: dict[str, float]
         "total_pnl_inr": round(nav - start_cap, 2),
         "total_return_pct": round(tot_ret_pct, 2),
         "free_cash_inr": round(free_cash, 2),
+        "blocked_mtf_margin_inr": round(blocked_mtf, 2),
         "core_invested_inr": round(invested, 2),
         "unrealised_pnl_inr": round(unrealised, 2),
         "pod3_overnight_notional_inr": round(p3_notional, 2),

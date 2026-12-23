@@ -80,6 +80,7 @@ class TaxLot:
     qty: float
     buy_price: float
     is_equity_stt: bool = True
+    tax_asset_class: str = "EQUITY_STT"  # "EQUITY_STT", "GOLD_ETF", "SPECIFIED_DEBT_MF_50AA"
 
 
 @dataclass
@@ -112,16 +113,19 @@ class IndiaFIFOTaxLedger:
         qty: float,
         price: float,
         is_equity_stt: bool = True,
+        tax_asset_class: str | None = None,
     ) -> None:
         if qty <= 0.0:
             return
+        ac = tax_asset_class or ("EQUITY_STT" if is_equity_stt else "GOLD_ETF")
         self.lots.setdefault(symbol, deque()).append(
             TaxLot(
                 symbol=symbol,
                 buy_date=pd.Timestamp(date).normalize(),
                 qty=float(qty),
                 buy_price=float(price),
-                is_equity_stt=is_equity_stt,
+                is_equity_stt=(ac == "EQUITY_STT"),
+                tax_asset_class=ac,
             )
         )
 
@@ -143,7 +147,11 @@ class IndiaFIFOTaxLedger:
             take = min(rem, lot.qty)
             h_days = int((sell_dt - lot.buy_date).days)
             pnl = take * (float(price) - lot.buy_price)
-            if not lot.is_equity_stt:
+            ac = getattr(lot, "tax_asset_class", "EQUITY_STT" if lot.is_equity_stt else "GOLD_ETF")
+            if ac == "SPECIFIED_DEBT_MF_50AA":
+                # Section 50AA (Liquid/Debt ETFs acquired on/after 1 Apr 2023): always slab-rate deemed STCG
+                bucket = "SLAB_NON_EQUITY"
+            elif ac == "GOLD_ETF":
                 if self.use_historical_rates:
                     bucket, _ = classify_gold_etf_bucket(sell_dt, h_days)
                 else:
@@ -270,11 +278,38 @@ class IndiaFIFOTaxLedger:
                 cf_ltcl.append([float(fy_idx), -net_lt])
 
             taxable_st = max(0.0, net_st)
-            taxable_lt = max(0.0, net_lt - lt_exemp) if lt_rate_def > 0.0 else 0.0
             taxable_slab = max(0.0, gross_slab)
 
+            # Exact FY2024-25 intra-year LTCG split around 23 July 2024 (10% pre-23-Jul vs 12.5% post-23-Jul)
+            lt_sub = sub[sub["bucket"] == "LTCG_112A"]
+            if self.use_historical_rates and fy == "FY2024-25" and net_lt > 0.0 and not lt_sub.empty:
+                pre_lt_g = max(0.0, float(lt_sub.loc[lt_sub["sell_ts"] < BUDGET_2024_CUTOFF, "realised_pnl_inr"].sum()))
+                post_lt_g = max(0.0, float(lt_sub.loc[lt_sub["sell_ts"] >= BUDGET_2024_CUTOFF, "realised_pnl_inr"].sum()))
+                # Scale pre/post proportionally to net_lt after any loss setoff
+                tot_g = pre_lt_g + post_lt_g
+                if tot_g > 1e-6:
+                    pre_net = net_lt * (pre_lt_g / tot_g)
+                    post_net = net_lt * (post_lt_g / tot_g)
+                else:
+                    pre_net, post_net = 0.0, net_lt
+                # If ALL FY2024-25 LTCG occurred strictly pre-23-Jul, cap exemption at ₹1,00,000; else ₹1,25,000
+                exemp_eff = 100_000.0 if post_net <= 1e-6 else 125_000.0
+                # Apply exemption to pre_net first (chronological), remainder to post_net
+                ex_pre = min(pre_net, exemp_eff)
+                rem_ex = max(0.0, exemp_eff - ex_pre)
+                ex_post = min(post_net, rem_ex)
+                taxable_pre_lt = max(0.0, pre_net - ex_pre)
+                taxable_post_lt = max(0.0, post_net - ex_post)
+                taxable_lt = taxable_pre_lt + taxable_post_lt
+                tax_lt = (taxable_pre_lt * 0.10 + taxable_post_lt * 0.125) * mult_fy
+                lt_exemp = exemp_eff
+                lt_rate_eff = (tax_lt / (taxable_lt * mult_fy)) if taxable_lt > 1e-6 else lt_rate_def
+            else:
+                taxable_lt = max(0.0, net_lt - lt_exemp) if lt_rate_def > 0.0 else 0.0
+                tax_lt = taxable_lt * lt_rate_def * mult_fy
+                lt_rate_eff = lt_rate_def
+
             tax_st = taxable_st * st_rate_eff * mult_fy
-            tax_lt = taxable_lt * lt_rate_def * mult_fy
             tax_slab = taxable_slab * self.non_equity_slab_rate * mult_fy
             tax_gold_lt = (
                 max(0.0, gross_gold_lt20) * 0.20 + max(0.0, gross_gold_lt125) * 0.125
@@ -285,7 +320,7 @@ class IndiaFIFOTaxLedger:
                 {
                     "fy": fy,
                     "stcg_rate": round(st_rate_eff, 4),
-                    "ltcg_rate": round(lt_rate_def, 4),
+                    "ltcg_rate": round(lt_rate_eff, 4),
                     "ltcg_exemption_inr": round(lt_exemp, 2),
                     "gross_stcg_inr": round(gross_st, 2),
                     "gross_ltcg_inr": round(gross_lt, 2),

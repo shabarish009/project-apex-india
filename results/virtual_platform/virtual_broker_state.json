@@ -1,13 +1,14 @@
 {
-  "created_utc": "2026-12-23T01:49:52Z",
+  "created_utc": "2026-12-23T01:56:01Z",
   "last_bhavcopy_date": "2026-12-22",
-  "last_updated_utc": "2026-12-23T01:49:56Z",
+  "last_updated_utc": "2026-12-23T01:56:04Z",
   "mode": "PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS",
   "nifty50_start_close": 25465.2,
   "parameter_hash": "0df412ee4b2da82958e2cb76d5de13e873c66464c2c030a816121048dbd150e3",
   "schema_version": "apex_india_virtual_broker_v4_1",
   "tracks": {
     "V3_FROZEN": {
+      "blocked_mtf_margin_inr": 0.0,
       "cash_inr": 100173.99,
       "last_rebalance_date": "2026-12-22",
       "pod3_overnight": null,
@@ -166,7 +167,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 1321.2,
             "is_equity_stt": true,
-            "qty": 22.0
+            "qty": 22.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "GLENMARK": [
@@ -174,7 +176,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 3330.8,
             "is_equity_stt": true,
-            "qty": 7.0
+            "qty": 7.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "HAL": [
@@ -182,7 +185,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 5750.0,
             "is_equity_stt": true,
-            "qty": 5.0
+            "qty": 5.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "INDIGO": [
@@ -190,7 +194,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 5473.0,
             "is_equity_stt": true,
-            "qty": 5.0
+            "qty": 5.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "PNB": [
@@ -198,7 +203,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 141.73,
             "is_equity_stt": true,
-            "qty": 156.0
+            "qty": 156.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "SONACOMS": [
@@ -206,7 +212,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 965.95,
             "is_equity_stt": true,
-            "qty": 29.0
+            "qty": 29.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "TFCILTD": [
@@ -214,7 +221,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 156.66,
             "is_equity_stt": true,
-            "qty": 125.0
+            "qty": 125.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "TVSMOTOR": [
@@ -222,7 +230,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 4255.0,
             "is_equity_stt": true,
-            "qty": 5.0
+            "qty": 5.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ]
       },
@@ -233,6 +242,7 @@
       "track_id": "V3_FROZEN"
     },
     "V4_4POD": {
+      "blocked_mtf_margin_inr": 0.0,
       "cash_inr": 83256.79,
       "last_rebalance_date": "2026-12-22",
       "pod3_overnight": null,
@@ -399,7 +409,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 1321.2,
             "is_equity_stt": true,
-            "qty": 17.0
+            "qty": 17.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "GLENMARK": [
@@ -407,7 +418,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 3330.8,
             "is_equity_stt": true,
-            "qty": 5.0
+            "qty": 5.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "HAL": [
@@ -415,7 +427,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 5750.0,
             "is_equity_stt": true,
-            "qty": 4.0
+            "qty": 4.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "INDIGO": [
@@ -423,7 +436,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 5473.0,
             "is_equity_stt": true,
-            "qty": 4.0
+            "qty": 4.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "LIQUIDCASE": [
@@ -431,7 +445,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 117.56,
             "is_equity_stt": false,
-            "qty": 510.0
+            "qty": 510.0,
+            "tax_asset_class": "SPECIFIED_DEBT_MF_50AA"
           }
         ],
         "PNB": [
@@ -439,7 +454,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 141.73,
             "is_equity_stt": true,
-            "qty": 124.0
+            "qty": 124.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "SONACOMS": [
@@ -447,7 +463,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 965.95,
             "is_equity_stt": true,
-            "qty": 23.0
+            "qty": 23.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "TFCILTD": [
@@ -455,7 +472,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 156.66,
             "is_equity_stt": true,
-            "qty": 100.0
+            "qty": 100.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ],
         "TVSMOTOR": [
@@ -463,7 +481,8 @@
             "buy_date": "2026-12-22",
             "buy_price": 4255.0,
             "is_equity_stt": true,
-            "qty": 4.0
+            "qty": 4.0,
+            "tax_asset_class": "EQUITY_STT"
           }
         ]
       },

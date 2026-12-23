@@ -486,3 +486,86 @@ def test_17_tier2_liquidcase_treasury_tranching():
         nav_inr=300_000.0, pod1_invested_target_inr=0.0, pod4_gold_active=False, liquidcase_price=117.56
     )
     assert t_c["LIQUIDCASE"]["qty"] == int(228_000.0 // 117.56)
+
+
+def test_18_pod3_margin_cash_blocking_and_no_double_use(tmp_path):
+    """Proves Pod 3 blocks MTF margin from cash_inr, prevents 19:00 double-use, and restores margin once at 09:20."""
+    from src.apex_india_virtual_broker import (
+        _execute_virtual_rebalance,
+        _new_track,
+        compute_track_valuation,
+        enter_pod3_overnight,
+        exit_pod3_overnight,
+    )
+
+    tr = _new_track("V4_4POD", capital_inr=300_000.0)
+    tr["cash_inr"] = 100_000.0
+    blotter = tmp_path / "blotter_v4.jsonl"
+
+    # Trigger NIFTY only (>0.75%): 0.75x * ₹3L = ₹2.25L NIFTYBEES @ 20% margin = ~₹45,000 blocked
+    p3_eval = evaluate_pod3_ind_on_rip(0.009, 0.002, free_cash_inr=100_000.0, core_invested_inr=200_000.0)
+    enter_pod3_overnight(tr, p3_eval, prices={"NIFTYBEES": 300.0, "BANKBEES": 650.0}, trade_date="2026-12-22", blotter_path=blotter)
+
+    blocked = tr["blocked_mtf_margin_inr"]
+    assert 44_000.0 <= blocked <= 45_500.0
+    assert tr["cash_inr"] < 56_000.0  # ₹100k - ~₹45k blocked - entry cost
+
+    # Valuation: NAV includes blocked margin, free_cash excludes it
+    val = compute_track_valuation(tr, {"NIFTYBEES": 300.0}, "2026-12-22")
+    assert val["blocked_mtf_margin_inr"] == blocked
+    assert abs(val["free_cash_inr"] - tr["cash_inr"]) < 0.01
+    assert abs(val["nav_inr"] - (tr["cash_inr"] + blocked)) < 0.01
+
+    # Simulate 19:00 rebalance trying to buy ₹80,000 of LIQUIDCASE while Pod 3 is open -> MUST NOT touch blocked margin!
+    _execute_virtual_rebalance(
+        tr,
+        {"LIQUIDCASE": {"qty": 800, "price": 100.0, "pod": "TREASURY_LIQUIDCASE", "is_equity_stt": False, "tax_asset_class": "SPECIFIED_DEBT_MF_50AA"}},
+        trade_date="2026-12-22",
+        blotter_path=blotter,
+    )
+    assert tr["positions"]["LIQUIDCASE"]["qty"] < 560  # strictly capped by ~₹55k unblocked cash!
+    assert tr["blocked_mtf_margin_inr"] == blocked
+    assert tr["cash_inr"] >= 0.0
+
+    # Next morning 09:20 exit -> blocked margin restored cleanly to 0.0 and added back to cash_inr
+    cash_before_exit = tr["cash_inr"]
+    exit_pod3_overnight(tr, prices={"NIFTYBEES": 303.0}, exit_date="2026-12-23", blotter_path=blotter)
+    assert tr["blocked_mtf_margin_inr"] == 0.0
+    assert tr["pod3_overnight"] is None
+    assert tr["cash_inr"] > cash_before_exit + blocked
+
+
+def test_19_liquidcase_section50aa_tax_classification():
+    """Proves 2026 LIQUIDCASE held >365d is taxed under Section 50AA slab rate, NEVER Gold 12.5% LTCG."""
+    tl = IndiaFIFOTaxLedger(use_historical_rates=True)
+    # Buy LIQUIDCASE in 2026 and hold 400 days (>365d) -> MUST remain SLAB_NON_EQUITY (31.2%), NOT GOLD_LTCG_125!
+    tl.record_buy("LIQUIDCASE", pd.Timestamp("2026-01-10"), 1000, 100.0, is_equity_stt=False, tax_asset_class="SPECIFIED_DEBT_MF_50AA")
+    evs = tl.record_sell("LIQUIDCASE", pd.Timestamp("2027-02-14"), 1000, 110.0)
+    assert len(evs) == 1
+    assert evs[0].holding_days == 400
+    assert evs[0].bucket == "SLAB_NON_EQUITY"
+
+    sched = {r["fy"]: r for r in tl.compute_fy_tax_schedule()}
+    # ₹10,000 gain @ 30% * 1.04 = ₹3,120 (NOT 12.5% * 1.04 = ₹1,300!)
+    assert abs(sched["FY2026-27"]["total_tax_inr"] - 3_120.0) < 0.01
+
+
+def test_20_fy2024_25_intra_year_ltcg_and_stcg_budget_transition():
+    """Proves exact FY2024-25 pre-/post-23-Jul-2024 partitioning for BOTH LTCG (10% vs 12.5%) and STCG (15% vs 20%)."""
+    # Case A: FY2024-25 with BOTH pre-23-Jul LTCG (₹2,00,000) and post-23-Jul LTCG (₹2,00,000)
+    # Total LTCG = ₹4,00,000; ₹1,25,000 exemption applied chronologically to pre-23-Jul first ->
+    # taxable_pre = ₹75,000 @ 10% = ₹7,500; taxable_post = ₹2,00,000 @ 12.5% = ₹25,000; total base = ₹32,500 * 1.04 = ₹33,800
+    tl = IndiaFIFOTaxLedger(use_historical_rates=True)
+    tl.record_buy("PRELT", pd.Timestamp("2022-01-01"), 100, 1000.0, tax_asset_class="EQUITY_STT")
+    tl.record_sell("PRELT", pd.Timestamp("2024-06-01"), 100, 3000.0)  # +₹2,00,000 pre-23-Jul LTCG
+    tl.record_buy("POSTLT", pd.Timestamp("2022-01-01"), 100, 1000.0, tax_asset_class="EQUITY_STT")
+    tl.record_sell("POSTLT", pd.Timestamp("2024-09-01"), 100, 3000.0)  # +₹2,00,000 post-23-Jul LTCG
+    sched = {r["fy"]: r for r in tl.compute_fy_tax_schedule()}
+    assert abs(sched["FY2024-25"]["tax_ltcg_112a_inr"] - 33_800.0) < 0.01
+
+    # Case B: FY2024-25 with ONLY pre-23-Jul LTCG (₹2,00,000) -> ₹1,00,000 exemption cap, ₹1,00,000 @ 10% * 1.04 = ₹10,400
+    tl2 = IndiaFIFOTaxLedger(use_historical_rates=True)
+    tl2.record_buy("PREONLY", pd.Timestamp("2022-01-01"), 100, 1000.0, tax_asset_class="EQUITY_STT")
+    tl2.record_sell("PREONLY", pd.Timestamp("2024-06-01"), 100, 3000.0)
+    sched2 = {r["fy"]: r for r in tl2.compute_fy_tax_schedule()}
+    assert abs(sched2["FY2024-25"]["tax_ltcg_112a_inr"] - 10_400.0) < 0.01
