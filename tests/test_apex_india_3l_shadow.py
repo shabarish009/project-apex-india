@@ -829,3 +829,183 @@ def test_25_fy2024_25_ltcg_boundary_dates_and_loss_setoff():
     s_mix2 = tl_mix2.compute_fy_tax_schedule()[0]
     assert abs(s_mix2["tax_ltcg_112a_inr"] - 5_200.0) < 0.01
 
+
+def test_26_dashboard_fail_closed_when_exposed_without_password(tmp_path):
+    """Dashboard must refuse to start on non-loopback or --require-auth without a configured password hash."""
+    from src.apex_india_dashboard import (
+        configure_dashboard_login,
+        create_dashboard_server,
+        verify_dashboard_password,
+    )
+
+    sec_path = tmp_path / ".secrets.json"
+    with pytest.raises(RuntimeError, match="Refusing to expose"):
+        create_dashboard_server(host="0.0.0.0", port=0, secrets_path=sec_path)
+    with pytest.raises(RuntimeError, match="Refusing to expose"):
+        create_dashboard_server(host="127.0.0.1", port=0, require_auth=True, secrets_path=sec_path)
+    with pytest.raises(ValueError, match="at least 10 characters"):
+        configure_dashboard_login("shabarish", "shortpw", secrets_path=sec_path)
+
+    res = configure_dashboard_login(
+        "shabarish",
+        "ApexIndia!2026Strong",
+        secrets_path=sec_path,
+        public_url="https://apex.example.com/",
+    )
+    assert res["ok"] is True
+    assert res["public_url"] == "https://apex.example.com"
+    stored = json.loads(sec_path.read_text(encoding="utf-8"))
+    assert "ApexIndia!2026Strong" not in sec_path.read_text(encoding="utf-8")
+    assert stored["DASHBOARD_PASSWORD_HASH"].startswith("pbkdf2_sha256$")
+    assert verify_dashboard_password("ApexIndia!2026Strong", stored["DASHBOARD_PASSWORD_HASH"]) is True
+    assert verify_dashboard_password("WrongPassword123", stored["DASHBOARD_PASSWORD_HASH"]) is False
+
+
+def test_27_dashboard_http_login_session_cookie_logout_and_https_secure_flag(tmp_path, monkeypatch):
+    """End-to-end live HTTP verification of login gate, HttpOnly+Secure cookie, protected APIs, and logout revocation."""
+    import http.client
+    import threading
+    import src.apex_india_dashboard as dash
+
+    sec_path = tmp_path / ".secrets.json"
+    dash.configure_dashboard_login("shabarish", "ApexIndia!2026Strong", secrets_path=sec_path)
+    monkeypatch.setattr(dash, "build_api_state", lambda auth_enabled=False: {"mode": dash.MODE, "auth_enabled": auth_enabled, "tracks": {}})
+
+    srv = dash.create_dashboard_server(host="127.0.0.1", port=0, require_auth=True, secrets_path=sec_path)
+    port = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        def req(method: str, path: str, body: dict | None = None, headers: dict[str, str] | None = None):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            hdrs = dict(headers or {})
+            payload = None
+            if body is not None:
+                payload = json.dumps(body).encode("utf-8")
+                hdrs["Content-Type"] = "application/json"
+            conn.request(method, path, body=payload, headers=hdrs)
+            resp = conn.getresponse()
+            data = resp.read()
+            out_hdrs = dict(resp.getheaders())
+            conn.close()
+            return resp.status, out_hdrs, data
+
+        # 1. Unauthenticated access blocked cleanly
+        st_root, hdr_root, _ = req("GET", "/")
+        assert st_root == 302 and hdr_root.get("Location") == "/login"
+        st_api, _, _ = req("GET", "/api/state")
+        assert st_api == 401
+        st_post, _, _ = req("POST", "/api/run_cycle", {"send_telegram": False})
+        assert st_post == 401
+
+        # 2. /healthz exposes mode only, zero portfolio data
+        st_hz, _, raw_hz = req("GET", "/healthz")
+        assert st_hz == 200
+        hz = json.loads(raw_hz)
+        assert hz["ok"] is True and hz["auth_enabled"] is True and "tracks" not in hz
+
+        # 3. Wrong password rejected
+        st_bad, _, _ = req("POST", "/api/login", {"username": "shabarish", "password": "wrong-password"})
+        assert st_bad == 401
+
+        # 4. Valid password behind HTTPS proxy sets HttpOnly + SameSite=Lax + Secure cookie
+        st_ok, hdr_ok, _ = req(
+            "POST",
+            "/api/login",
+            {"username": "shabarish", "password": "ApexIndia!2026Strong"},
+            headers={"X-Forwarded-Proto": "https"},
+        )
+        assert st_ok == 200
+        set_cookie = hdr_ok.get("Set-Cookie", "")
+        assert "HttpOnly" in set_cookie and "SameSite=Lax" in set_cookie and "Secure" in set_cookie
+        cookie_kv = set_cookie.split(";", 1)[0]
+
+        # 5. Authenticated session accesses / and /api/state
+        st_dash, hdr_dash, html_dash = req("GET", "/", headers={"Cookie": cookie_kv})
+        assert st_dash == 200 and b"APEX-INDIA VIRTUAL TERMINAL" in html_dash
+        assert hdr_dash.get("X-Frame-Options") == "DENY"
+        st_state, _, raw_state = req("GET", "/api/state", headers={"Cookie": cookie_kv})
+        assert st_state == 200 and json.loads(raw_state)["auth_enabled"] is True
+
+        # 6. Logout revokes session token immediately (replaying old cookie fails with 401)
+        st_out, _, _ = req("POST", "/api/logout", headers={"Cookie": cookie_kv})
+        assert st_out == 200
+        st_replay, _, _ = req("GET", "/api/state", headers={"Cookie": cookie_kv})
+        assert st_replay == 401
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_28_dashboard_login_rate_limiting_blocks_brute_force(tmp_path):
+    """5 failed login attempts from one IP must trigger HTTP 429 rate limiting."""
+    from src.apex_india_dashboard import DashboardAuthManager, configure_dashboard_login
+
+    sec_path = tmp_path / ".secrets.json"
+    configure_dashboard_login("shabarish", "ApexIndia!2026Strong", secrets_path=sec_path)
+    mgr = DashboardAuthManager.from_config(host="127.0.0.1", require_auth=True, secrets_path=sec_path)
+
+    for _ in range(5):
+        ok, code, _ = mgr.authenticate_credentials("shabarish", "BadGuess1234", client_ip="203.0.113.9")
+        assert ok is False and code == 401
+
+    # 6th attempt must be rate-limited even with the correct password
+    ok6, code6, msg6 = mgr.authenticate_credentials("shabarish", "ApexIndia!2026Strong", client_ip="203.0.113.9")
+    assert ok6 is False and code6 == 429 and "Retry" in msg6
+
+    # Different client IP is unaffected
+    ok_other, code_other, _ = mgr.authenticate_credentials("shabarish", "ApexIndia!2026Strong", client_ip="198.51.100.7")
+    assert ok_other is True and code_other == 200
+
+
+def test_29_dashboard_single_use_telegram_magic_link(tmp_path, monkeypatch):
+    """Telegram /dashboard magic token logs in cleanly once and is rejected on replay or tampering."""
+    import http.client
+    import threading
+    import urllib.parse
+    import src.apex_india_dashboard as dash
+
+    sec_path = tmp_path / ".secrets.json"
+    dash.configure_dashboard_login("shabarish", "ApexIndia!2026Strong", secrets_path=sec_path)
+    monkeypatch.setattr(dash, "build_api_state", lambda auth_enabled=False: {"mode": dash.MODE, "auth_enabled": auth_enabled})
+
+    tok = dash.create_signed_magic_token(secrets_path=sec_path)
+    assert tok is not None
+
+    srv = dash.create_dashboard_server(host="127.0.0.1", port=0, require_auth=True, secrets_path=sec_path)
+    port = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        def get(path: str, headers: dict[str, str] | None = None):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", path, headers=headers or {})
+            resp = conn.getresponse()
+            data = resp.read()
+            out_hdrs = dict(resp.getheaders())
+            conn.close()
+            return resp.status, out_hdrs, data
+
+        magic_path = "/auth/magic?token=" + urllib.parse.quote(tok, safe="")
+        # 1. First tap succeeds -> redirects to / and issues HttpOnly session cookie
+        st1, hdr1, _ = get(magic_path)
+        assert st1 == 302 and hdr1.get("Location") == "/"
+        cookie_kv = hdr1.get("Set-Cookie", "").split(";", 1)[0]
+        assert cookie_kv.startswith("apex_dash_session=")
+
+        st_api, _, _ = get("/api/state", headers={"Cookie": cookie_kv})
+        assert st_api == 200
+
+        # 2. Replay of the SAME magic link MUST fail (single-use!)
+        st2, hdr2, _ = get(magic_path)
+        assert st2 == 302 and hdr2.get("Location") == "/login?err=expired"
+        assert "Set-Cookie" not in hdr2
+
+        # 3. Tampered token MUST fail
+        st3, hdr3, _ = get("/auth/magic?token=" + urllib.parse.quote(tok + "tamper", safe=""))
+        assert st3 == 302 and hdr3.get("Location") == "/login?err=expired"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+

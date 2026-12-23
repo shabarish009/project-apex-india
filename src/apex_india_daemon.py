@@ -10,8 +10,9 @@ Runs continuously on Oracle Cloud VM (systemd) and executes:
   - Continuous Telegram Listener (authorized chat_id ONLY):
       * Paste the full Zerodha redirect URL (containing `request_token=...`) OR `/token <token>`:
         automatically exchanges it for today's live Kite access_token on Oracle VM and confirms!
-      * `/login`  : sends the 1-click Kite login link immediately.
-      * `/status` : replies with live V4 & V3 virtual NAV, free cash, MTF status, and Kite status.
+      * `/login`     : sends the 1-click Kite login link immediately.
+      * `/dashboard` : sends a 5-minute single-use signed login link for the live paper dashboard.
+      * `/status`    : replies with live V4 & V3 virtual NAV, free cash, MTF status, and Kite status.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
+from src.apex_india_dashboard import create_signed_magic_token
 from src.apex_india_virtual_broker import (
     DEFAULT_EXTERNAL_SECRETS,
     IST,
@@ -115,6 +117,24 @@ def handle_telegram_message(text: str) -> None:
             f"  • Holdings ({len(v4['holdings'])}): "
             + ", ".join(f"{h['symbol']}({h['qty']})" for h in v4["holdings"][:10])
             + f"\n\n*Frozen v3.0:* `₹{v3['nav_inr']:,.0f}` (`{v3['total_return_pct']:+.2f}%`)"
+        )
+        return
+
+    # 4. On-demand /dashboard 1-tap 5-min single-use login link for phone / remote browser
+    if low.startswith("/dashboard"):
+        sec = load_external_secrets(DEFAULT_EXTERNAL_SECRETS)
+        pub_url = (sec.get("DASHBOARD_PUBLIC_URL") or "").strip().rstrip("/")
+        tok = create_signed_magic_token(DEFAULT_EXTERNAL_SECRETS)
+        if not pub_url or not tok:
+            send_telegram_alert(
+                "Dashboard remote login is not configured yet.\n"
+                "Run on your server: python3 -m src.apex_india_dashboard --set-password --public-url https://<your-domain>"
+            )
+            return
+        magic_url = f"{pub_url}/auth/magic?token={urllib.parse.quote(tok, safe='')}"
+        send_telegram_alert(
+            f"APEX-INDIA Live Paper Dashboard (5-min single-use link):\n{magic_url}\n\n"
+            f"Or open {pub_url}/login on any browser and sign in with your username & password."
         )
 
 
