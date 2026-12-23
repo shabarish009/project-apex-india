@@ -2346,6 +2346,56 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(build_api_state(auth_enabled=auth_enabled))
             return
 
+        if path == "/api/stream":
+            if not self._is_authenticated():
+                self._send_json({"ok": False, "error": "Authentication required"}, code=401)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-store")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            self._send_security_headers(no_store=True)
+            self.end_headers()
+            try:
+                import datetime as _dt
+                from src.apex_india_virtual_broker import IST as _IST
+                from src.nse_holidays import is_nse_trading_day as _is_td
+
+                for _ in range(120):  # ~6 min max per SSE connection; browser EventSource auto-reconnects cleanly
+                    now_ist = _dt.datetime.now(_IST)
+                    hhmm = now_ist.strftime("%H:%M")
+                    is_mkt = (
+                        now_ist.weekday() < 5
+                        and _is_td(now_ist.strftime("%Y-%m-%d"))
+                        and ("09:15" <= hhmm <= "15:35")
+                    )
+                    if is_mkt:
+                        snap = build_api_state(auth_enabled=auth_enabled)
+                        payload = json.dumps(
+                            {
+                                "ts_ist": now_ist.strftime("%H:%M:%S"),
+                                "market_open": True,
+                                "kite": snap.get("kite"),
+                                "tracks": snap.get("tracks"),
+                            },
+                            separators=(",", ":"),
+                        )
+                        self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                        time.sleep(3.0)
+                    else:
+                        payload = json.dumps(
+                            {"ts_ist": now_ist.strftime("%H:%M:%S"), "market_open": False},
+                            separators=(",", ":"),
+                        )
+                        self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                        time.sleep(15.0)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
+            return
+
         self.send_error(404)
 
     def _origin_matches_host(self) -> bool:

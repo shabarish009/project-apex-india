@@ -16,6 +16,7 @@ import { EquityChart } from './components/EquityChart';
 import { CommandPalette } from './components/CommandPalette';
 import { PositionDrawer } from './components/PositionDrawer';
 import { SessionTimeline } from './components/SessionTimeline';
+import { Pod3Radar } from './components/Pod3Radar';
 
 const inr = (v: number, digits = 0) =>
   '₹' + Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -51,6 +52,8 @@ export const App: React.FC = () => {
   const [selectedHolding, setSelectedHolding] = useState<Holding | null>(null);
   const prevLtpsRef = useRef<Record<string, number>>({});
   const [tickMap, setTickMap] = useState<Record<string, 'up' | 'down'>>({});
+  const [streamLive, setStreamLive] = useState(false);
+  const [marketOpen, setMarketOpen] = useState(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -88,8 +91,39 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     fetchState();
-    const id = setInterval(fetchState, 20_000);
-    return () => clearInterval(id);
+    const es = new EventSource('/api/stream');
+    es.onopen = () => setStreamLive(true);
+    es.onerror = () => setStreamLive(false);
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        setMarketOpen(Boolean(msg.market_open));
+        if (msg.tracks) {
+          const nextTicks: Record<string, 'up' | 'down'> = {};
+          for (const tr of Object.values(msg.tracks) as any[]) {
+            for (const h of tr.holdings || []) {
+              const prev = prevLtpsRef.current[h.symbol];
+              if (prev !== undefined && h.ltp !== prev) {
+                nextTicks[h.symbol] = h.ltp > prev ? 'up' : 'down';
+              }
+              prevLtpsRef.current[h.symbol] = h.ltp;
+            }
+          }
+          if (Object.keys(nextTicks).length) {
+            setTickMap(nextTicks);
+            setTimeout(() => setTickMap({}), 1100);
+          }
+          setData((prev) => (prev ? { ...prev, kite: msg.kite || prev.kite, tracks: msg.tracks } : prev));
+        }
+      } catch {
+        // ignore malformed heartbeat
+      }
+    };
+    const id = setInterval(fetchState, 60_000);
+    return () => {
+      es.close();
+      clearInterval(id);
+    };
   }, [fetchState]);
 
   useEffect(() => {
@@ -229,8 +263,10 @@ export const App: React.FC = () => {
               </button>
             </div>
             <span className={`pill ${data?.kite.connected ? 'pill-shadow' : 'pill-warn'}`}>
-              <span className="dot" />
-              {data?.kite.connected ? `Kite · ${Math.round(data.kite.nifty50_ltp || 0).toLocaleString('en-IN')}` : 'Kite Off'}
+              <span className={`dot ${streamLive && marketOpen ? 'pulse-dot' : ''}`} />
+              {data?.kite.connected
+                ? `${marketOpen ? 'LIVE' : 'Kite'} · ${Math.round(data.kite.nifty50_ltp || 0).toLocaleString('en-IN')}`
+                : 'Kite Off'}
             </span>
           </div>
 
@@ -357,6 +393,13 @@ export const App: React.FC = () => {
                     </div>
                   </div>
                   <SessionTimeline />
+
+                  <Pod3Radar
+                    freeCashInr={activeTrack.free_cash_inr}
+                    navInr={activeTrack.nav_inr}
+                    marketOpen={marketOpen}
+                    pod3NotionalInr={activeTrack.pod3_overnight_notional_inr}
+                  />
 
                   {/* V4 vs V3 Head-to-Head Arena */}
                   <div className="card">
