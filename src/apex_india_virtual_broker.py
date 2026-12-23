@@ -234,13 +234,22 @@ def send_telegram_alert(text: str, secrets_path: Path = DEFAULT_EXTERNAL_SECRETS
     if not bot_tok or not chat_id:
         return {"ok": False, "error": "Telegram credentials not found in external secrets"}
     url = f"https://api.telegram.org/bot{bot_tok}/sendMessage"
-    body = urllib.parse.urlencode({"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}).encode("utf-8")
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=body, method="POST"), timeout=12) as resp:
-            j = json.loads(resp.read().decode("utf-8"))
-        return {"ok": bool(j.get("ok")), "message_id": j.get("result", {}).get("message_id")}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+    for payload in (
+        {"chat_id": chat_id, "text": text, "parse_mode": "Markdown"},
+        {"chat_id": chat_id, "text": text},
+    ):
+        body = urllib.parse.urlencode(payload).encode("utf-8")
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=body, method="POST"), timeout=12) as resp:
+                j = json.loads(resp.read().decode("utf-8"))
+            return {"ok": bool(j.get("ok")), "message_id": j.get("result", {}).get("message_id")}
+        except urllib.error.HTTPError as e:
+            if e.code == 400 and "parse_mode" in payload:
+                continue  # fallback cleanly to plain text when URLs contain underscores
+            return {"ok": False, "error": str(e)}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+    return {"ok": False, "error": "Failed to send Telegram message"}
 
 
 # --- DEDICATED V4 POD 2 & POD 4 SIGNAL GENERATORS ---
