@@ -341,64 +341,114 @@ LOGIN_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>APEX-India Terminal · Sign In</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<meta name="theme-color" content="#030712" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>MaaghaWon · J.A.R.V.I.S. Auth</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #0b0f17; --card: #121826; --border: #1e293b; --text: #e2e8f0;
-    --muted: #94a3b8; --green: #10b981; --red: #ef4444; --blue: #3b82f6;
+    --bg: #030712; --panel: rgba(8, 17, 32, 0.86); --cyan: #22d3ee; --cyan-dim: rgba(34, 211, 238, 0.22);
+    --blue: #3b82f6; --green: #10b981; --red: #f43f5e; --text: #e2f1ff; --muted: #7da2c4;
   }
-  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; }
+  * { box-sizing: border-box; }
   body {
     margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
-    display: flex; align-items: center; justify-content: center; padding: 20px;
+    font-family: 'Rajdhani', -apple-system, BlinkMacSystemFont, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 20px; overflow: hidden;
+    background-image:
+      radial-gradient(circle at 50% 30%, rgba(34, 211, 238, 0.14), transparent 55%),
+      linear-gradient(rgba(34, 211, 238, 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(34, 211, 238, 0.04) 1px, transparent 1px);
+    background-size: 100% 100%, 34px 34px, 34px 34px;
   }
-  .box {
-    width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--border);
-    border-radius: 12px; padding: 28px 24px;
+  .hud-card {
+    position: relative; width: 100%; max-width: 420px; background: var(--panel);
+    border: 1px solid rgba(34, 211, 238, 0.35); border-radius: 14px; padding: 30px 26px;
+    box-shadow: 0 0 40px rgba(34, 211, 238, 0.12), inset 0 0 24px rgba(34, 211, 238, 0.05);
+    backdrop-filter: blur(14px);
   }
-  .title { font-size: 18px; font-weight: 700; margin: 0 0 6px 0; letter-spacing: 0.4px; }
-  .pill {
-    display: inline-block; font-size: 10.5px; padding: 3px 9px; border-radius: 999px; font-weight: 600;
-    background: rgba(16,185,129,0.15); color: var(--green); border: 1px solid rgba(16,185,129,0.4);
-    margin-bottom: 18px;
+  .hud-card::before, .hud-card::after {
+    content: ""; position: absolute; width: 16px; height: 16px; border: 2px solid var(--cyan);
   }
-  label { display: block; font-size: 11.5px; color: var(--muted); text-transform: uppercase; margin: 12px 0 6px 0; }
+  .hud-card::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; border-radius: 14px 0 0 0; }
+  .hud-card::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; border-radius: 0 0 14px 0; }
+  .reactor-wrap { display: flex; justify-content: center; margin-bottom: 14px; }
+  .reactor { width: 78px; height: 78px; filter: drop-shadow(0 0 14px rgba(34, 211, 238, 0.65)); }
+  .spin-cw { transform-origin: 50px 50px; animation: spinCW 14s linear infinite; }
+  .spin-ccw { transform-origin: 50px 50px; animation: spinCCW 9s linear infinite; }
+  @keyframes spinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes spinCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+  .brand {
+    font-family: 'Orbitron', monospace; text-align: center; font-size: 20px; font-weight: 800;
+    letter-spacing: 2.5px; color: #f0fdff; margin: 0; text-shadow: 0 0 12px rgba(34, 211, 238, 0.55);
+  }
+  .sub {
+    text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 10.5px;
+    color: var(--cyan); letter-spacing: 1.4px; margin: 6px 0 16px 0; opacity: 0.9;
+  }
+  .shield {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.9px;
+    padding: 5px 10px; border-radius: 999px; margin: 0 auto 20px auto; width: fit-content;
+    background: rgba(16, 185, 129, 0.12); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);
+  }
+  label {
+    display: block; font-family: 'JetBrains Mono', monospace; font-size: 10.5px;
+    color: var(--muted); text-transform: uppercase; letter-spacing: 1.2px; margin: 12px 0 6px 0;
+  }
   input {
-    width: 100%; background: #0b0f17; border: 1px solid var(--border); color: var(--text);
-    padding: 12px; border-radius: 8px; font-size: 15px;
+    width: 100%; background: rgba(3, 10, 22, 0.92); border: 1px solid rgba(34, 211, 238, 0.28);
+    color: var(--text); padding: 12px 14px; border-radius: 9px; font-size: 15px;
+    font-family: 'JetBrains Mono', monospace; transition: border-color 0.2s, box-shadow 0.2s;
   }
-  input:focus { outline: none; border-color: var(--blue); }
+  input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 16px rgba(34, 211, 238, 0.24); }
   button {
-    width: 100%; margin-top: 18px; background: var(--blue); color: #fff; border: none;
-    padding: 12px; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer;
+    width: 100%; margin-top: 20px; padding: 13px; border-radius: 9px; border: 1px solid var(--cyan);
+    background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(59, 130, 246, 0.35));
+    color: #f0fdff; font-family: 'Orbitron', monospace; font-size: 13px; font-weight: 700;
+    letter-spacing: 1.8px; cursor: pointer; text-transform: uppercase;
+    box-shadow: 0 0 20px rgba(34, 211, 238, 0.22); transition: all 0.2s;
   }
-  button:hover { opacity: 0.92; }
-  #err { margin-top: 12px; font-size: 12.5px; color: var(--red); min-height: 18px; }
-  .hint { margin-top: 14px; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+  button:hover { background: linear-gradient(135deg, rgba(34, 211, 238, 0.36), rgba(59, 130, 246, 0.5)); box-shadow: 0 0 28px rgba(34, 211, 238, 0.4); }
+  #err { margin-top: 12px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--red); min-height: 18px; text-align: center; }
+  .hint { margin-top: 14px; font-size: 12px; color: var(--muted); line-height: 1.45; text-align: center; }
+  .hint code { color: var(--cyan); font-family: 'JetBrains Mono', monospace; }
 </style>
 </head>
 <body>
-<div class="box">
-  <h1 class="title">APEX-INDIA VIRTUAL TERMINAL</h1>
-  <div class="pill">PAPER SHADOW ONLY · ZERO LIVE ORDERS</div>
-  <form id="loginForm" onsubmit="doLogin(event)">
-    <label for="username">Username</label>
-    <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" required />
-    <label for="password">Password</label>
+<div class="hud-card">
+  <div class="reactor-wrap">
+    <svg class="reactor" viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(34,211,238,0.22)" stroke-width="2" />
+      <circle class="spin-cw" cx="50" cy="50" r="38" fill="none" stroke="#22d3ee" stroke-width="2.5" stroke-dasharray="16 8 6 8" />
+      <circle class="spin-ccw" cx="50" cy="50" r="28" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="10 6" />
+      <circle cx="50" cy="50" r="14" fill="rgba(34,211,238,0.2)" stroke="#22d3ee" stroke-width="2" />
+      <circle cx="50" cy="50" r="5" fill="#e0faff" />
+    </svg>
+  </div>
+  <h1 class="brand">MAAGHAWON</h1>
+  <div class="sub">APEX-INDIA · J.A.R.V.I.S. TACTICAL HUD</div>
+  <div class="shield">● PAPER SHADOW ONLY · ZERO LIVE ORDERS</div>
+  <form id="loginForm" method="post" action="/api/login" onsubmit="doLogin(event)">
+    <label for="username">Operator ID</label>
+    <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+    <label for="password">Passphrase</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required />
-    <button id="submitBtn" type="submit">Sign In</button>
+    <button id="submitBtn" type="submit">Initialize HUD</button>
     <div id="err"></div>
   </form>
   <div class="hint">
-    Tip: Save credentials in your phone's password manager for 1-tap FaceID / biometric login, or send
-    <code>/dashboard</code> in your private Telegram bot for a 5-minute single-use login link.
+    Save credentials in iPhone Keychain / Password Manager for 1-tap <strong>Face ID</strong> entry, or send <code>/dashboard</code> on Telegram.
   </div>
 </div>
 <script>
 const params = new URLSearchParams(window.location.search);
 if (params.get('err') === 'expired') {
-  document.getElementById('err').textContent = 'Magic link expired or already used. Sign in below or request a new /dashboard link.';
+  document.getElementById('err').textContent = 'Magic link expired or already consumed. Authenticate below or send /dashboard.';
 }
 async function doLogin(ev) {
   ev.preventDefault();
@@ -406,7 +456,7 @@ async function doLogin(ev) {
   const err = document.getElementById('err');
   err.textContent = '';
   btn.disabled = true;
-  btn.textContent = 'Signing in...';
+  btn.textContent = 'VERIFYING...';
   try {
     const res = await fetch('/api/login', {
       method: 'POST',
@@ -418,15 +468,16 @@ async function doLogin(ev) {
     });
     const j = await res.json();
     if (res.ok && j.ok) {
+      btn.textContent = 'ACCESS GRANTED';
       window.location.replace('/');
     } else {
-      err.textContent = j.error || 'Authentication failed.';
+      err.textContent = j.error || 'Authentication denied.';
     }
   } catch (e) {
-    err.textContent = 'Network error. Please retry.';
+    err.textContent = 'Telemetry link error. Retry.';
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Sign In';
+    if (btn.textContent === 'VERIFYING...') btn.textContent = 'Initialize HUD';
   }
 }
 </script>
@@ -438,148 +489,375 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>APEX-India Virtual Trading Terminal</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<meta name="theme-color" content="#030712" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>MaaghaWon · APEX-INDIA VIRTUAL TERMINAL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17; --card: #121826; --border: #1e293b; --text: #e2e8f0;
-    --muted: #94a3b8; --green: #10b981; --red: #ef4444; --blue: #3b82f6; --amber: #f59e0b;
+    --bg: #030712; --panel: rgba(8, 17, 32, 0.84); --panel-hi: rgba(12, 26, 48, 0.92);
+    --border: rgba(34, 211, 238, 0.24); --border-hi: rgba(34, 211, 238, 0.65);
+    --cyan: #22d3ee; --sky: #38bdf8; --blue: #3b82f6; --green: #10b981;
+    --amber: #f59e0b; --red: #f43f5e; --purple: #a855f7; --text: #e2f1ff; --muted: #7da2c4;
   }
-  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; }
-  body { margin: 0; background: var(--bg); color: var(--text); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Rajdhani', -apple-system, BlinkMacSystemFont, sans-serif; }
+  body {
+    min-height: 100vh;
+    background-image:
+      radial-gradient(ellipse at 18% 0%, rgba(34, 211, 238, 0.13), transparent 45%),
+      radial-gradient(ellipse at 82% 10%, rgba(59, 130, 246, 0.12), transparent 45%),
+      linear-gradient(rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(34, 211, 238, 0.035) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    padding-bottom: 40px;
+  }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+  .hud-font { font-family: 'Orbitron', monospace; }
+
+  /* Top Tactical Header */
   header {
-    display: flex; justify-content: space-between; align-items: center; padding: 14px 24px;
-    background: #0f1523; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 12px;
+    position: sticky; top: 0; z-index: 40;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    padding: 12px 20px; background: rgba(3, 9, 20, 0.9); backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border); box-shadow: 0 4px 24px rgba(0, 0, 0, 0.55);
   }
-  .brand { font-size: 18px; font-weight: 700; letter-spacing: 0.5px; }
-  .badge { font-size: 11px; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
-  .badge-paper { background: rgba(16,185,129,0.15); color: var(--green); border: 1px solid rgba(16,185,129,0.4); }
-  .badge-kite-on { background: rgba(59,130,246,0.15); color: var(--blue); border: 1px solid rgba(59,130,246,0.4); }
-  .badge-kite-off { background: rgba(245,158,11,0.15); color: var(--amber); border: 1px solid rgba(245,158,11,0.4); }
-  .container { max-width: 1440px; margin: 0 auto; padding: 20px 24px; }
-  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 18px; }
-  .grid-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 18px; }
-  @media (max-width: 1000px) { .grid-2 { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-  .card h3 { margin: 0 0 12px 0; font-size: 13px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.6px; }
-  .kpi-val { font-size: 26px; font-weight: 700; margin: 4px 0; }
-  .kpi-sub { font-size: 12px; color: var(--muted); }
-  .pos { color: var(--green); } .neg { color: var(--red); }
-  .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
-  .tab {
-    background: var(--card); border: 1px solid var(--border); color: var(--muted);
-    padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+  .brand-wrap { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .brand-title {
+    font-family: 'Orbitron', monospace; font-size: 16px; font-weight: 800; letter-spacing: 2px;
+    color: #f0fdff; text-shadow: 0 0 12px rgba(34, 211, 238, 0.5);
   }
-  .tab.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .brand-sub { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--cyan); letter-spacing: 1px; opacity: 0.85; }
+  .pill {
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.8px;
+    padding: 4px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .pill-paper { background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.42); }
+  .pill-live { background: rgba(34, 211, 238, 0.14); color: var(--cyan); border: 1px solid rgba(34, 211, 238, 0.48); box-shadow: 0 0 12px rgba(34, 211, 238, 0.22); }
+  .pill-warn { background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulseDot 1.8s infinite; }
+  @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.8); } }
+
+  .clock-strip {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text);
+  }
+  .clock-box {
+    background: rgba(12, 26, 48, 0.8); border: 1px solid var(--border); border-radius: 8px;
+    padding: 5px 10px; display: flex; align-items: center; gap: 8px;
+  }
+  .clock-time { color: var(--cyan); font-weight: 600; font-size: 12px; }
+  .countdown { color: #fbbf24; font-weight: 600; }
+
+  .hdr-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .btn {
-    background: var(--blue); color: #fff; border: none; padding: 8px 14px; border-radius: 7px;
-    cursor: pointer; font-size: 12px; font-weight: 600;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.5px;
+    padding: 7px 12px; border-radius: 8px; cursor: pointer; border: 1px solid var(--border);
+    background: rgba(12, 26, 48, 0.85); color: var(--text); text-decoration: none;
+    transition: all 0.18s; display: inline-flex; align-items: center; gap: 6px;
   }
-  .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
-  .btn-green { background: var(--green); color: #052e16; }
-  .btn:hover { opacity: 0.9; }
-  input[type="text"] {
-    background: #0b0f17; border: 1px solid var(--border); color: var(--text);
-    padding: 8px 10px; border-radius: 7px; font-size: 12px; width: 280px; max-width: 100%;
+  .btn:hover { border-color: var(--cyan); box-shadow: 0 0 14px rgba(34, 211, 238, 0.25); color: #fff; }
+  .btn-cyan { background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(59, 130, 246, 0.28)); border-color: rgba(34, 211, 238, 0.55); color: #e0faff; }
+  .btn-green { background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.55); color: #6ee7b7; }
+  .btn-voice-on { background: rgba(34, 211, 238, 0.28); border-color: var(--cyan); color: #fff; box-shadow: 0 0 16px rgba(34, 211, 238, 0.35); }
+
+  .container { max-width: 1480px; margin: 0 auto; padding: 16px 20px; }
+
+  /* JARVIS Command Bar */
+  .jarvis-bar {
+    position: relative; background: linear-gradient(135deg, rgba(8, 22, 42, 0.92), rgba(5, 14, 28, 0.92));
+    border: 1px solid rgba(34, 211, 238, 0.42); border-radius: 12px; padding: 12px 16px;
+    margin-bottom: 16px; box-shadow: 0 0 28px rgba(34, 211, 238, 0.1);
   }
-  @media (max-width: 720px) {
-    header { padding: 12px 14px; }
-    .container { padding: 14px; }
-    .toolbar { width: 100%; }
-    input[type="text"] { width: 100%; font-size: 14px; padding: 10px; }
-    .btn { padding: 9px 12px; font-size: 12.5px; }
+  .jarvis-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .jarvis-tag {
+    font-family: 'Orbitron', monospace; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;
+    color: var(--cyan); padding: 4px 8px; border-radius: 6px; background: rgba(34, 211, 238, 0.12);
+    border: 1px solid rgba(34, 211, 238, 0.35); white-space: nowrap;
   }
-  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+  .jarvis-input {
+    flex: 1; min-width: 200px; background: rgba(2, 8, 18, 0.85); border: 1px solid rgba(34, 211, 238, 0.28);
+    color: #f0fdff; padding: 9px 12px; border-radius: 8px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px;
+  }
+  .jarvis-input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 16px rgba(34, 211, 238, 0.25); }
+  .jarvis-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  .chip {
+    font-family: 'JetBrains Mono', monospace; font-size: 10.5px; padding: 4px 9px; border-radius: 6px;
+    background: rgba(34, 211, 238, 0.08); border: 1px solid rgba(34, 211, 238, 0.22); color: #bae6fd;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .chip:hover { background: rgba(34, 211, 238, 0.2); border-color: var(--cyan); color: #fff; }
+  .jarvis-reply {
+    margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+    background: rgba(3, 12, 24, 0.88); border-left: 3px solid var(--cyan);
+    font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #cffafe; line-height: 1.5;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  }
+
+  /* Track Switcher & Head-to-Head Banner */
+  .track-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab {
+    font-family: 'Orbitron', monospace; font-size: 11.5px; font-weight: 700; letter-spacing: 0.8px;
+    padding: 9px 16px; border-radius: 9px; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted); transition: all 0.2s;
+  }
+  .tab.active {
+    background: linear-gradient(135deg, rgba(34, 211, 238, 0.24), rgba(59, 130, 246, 0.34));
+    border-color: var(--cyan); color: #fff; box-shadow: 0 0 18px rgba(34, 211, 238, 0.25);
+  }
+  .h2h-strip {
+    display: flex; gap: 12px; flex-wrap: wrap; align-items: center;
+    font-family: 'JetBrains Mono', monospace; font-size: 11.5px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 7px 14px;
+  }
+
+  /* Tactical HUD Panel */
+  .panel {
+    position: relative; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px; backdrop-filter: blur(10px);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35), inset 0 0 18px rgba(34, 211, 238, 0.03);
+    transition: border-color 0.25s, box-shadow 0.25s;
+  }
+  .panel:hover { border-color: rgba(34, 211, 238, 0.42); }
+  .panel.highlight { border-color: var(--cyan); box-shadow: 0 0 28px rgba(34, 211, 238, 0.35); }
+  .panel::before, .panel::after {
+    content: ""; position: absolute; width: 11px; height: 11px; border: 1.5px solid var(--cyan); pointer-events: none; opacity: 0.7;
+  }
+  .panel::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; border-radius: 12px 0 0 0; }
+  .panel::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; border-radius: 0 0 12px 0; }
+  .panel h3 {
+    margin: 0 0 12px 0; font-family: 'Orbitron', monospace; font-size: 11px; font-weight: 700;
+    letter-spacing: 1.4px; text-transform: uppercase; color: var(--cyan);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+
+  /* Grids */
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 14px; margin-bottom: 16px; }
+  .grid-hero { display: grid; grid-template-columns: 360px 1fr; gap: 16px; margin-bottom: 16px; }
+  .grid-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 1020px) { .grid-hero, .grid-2 { grid-template-columns: 1fr; } }
+
+  .kpi-val { font-family: 'Orbitron', monospace; font-size: 25px; font-weight: 800; color: #f8fafc; letter-spacing: 0.5px; margin: 2px 0 6px 0; }
+  .kpi-sub { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted); line-height: 1.55; }
+  .pos { color: #34d399; } .neg { color: #fb7185; } .amber { color: #fbbf24; } .cyan { color: var(--cyan); }
+
+  /* Pod Status Matrix */
+  .pod-matrix { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 8px; }
+  .pod-led {
+    font-family: 'JetBrains Mono', monospace; font-size: 10.5px; padding: 5px 8px; border-radius: 6px;
+    background: rgba(3, 10, 22, 0.8); border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;
+  }
+  .led-on { color: #34d399; border-color: rgba(16, 185, 129, 0.45); }
+  .led-idle { color: var(--muted); }
+  .led-hot { color: var(--cyan); border-color: rgba(34, 211, 238, 0.55); box-shadow: 0 0 10px rgba(34, 211, 238, 0.2); }
+
+  /* Arc Reactor Core & Leverage Gauge */
+  .reactor-panel { display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+  .reactor-svg { width: 210px; height: 210px; filter: drop-shadow(0 0 18px rgba(34, 211, 238, 0.3)); }
+  .spin-slow { transform-origin: 110px 110px; animation: spinCW 24s linear infinite; }
+  .spin-rev { transform-origin: 110px 110px; animation: spinCCW 15s linear infinite; }
+  @keyframes spinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes spinCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+  .bar-bg { width: 100%; background: rgba(15, 23, 42, 0.9); border: 1px solid var(--border); height: 10px; border-radius: 99px; overflow: hidden; margin: 8px 0; }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, #10b981, #22d3ee, #f59e0b); transition: width 0.5s ease; }
+
+  /* Kite Auth Drawer */
+  .kite-drawer {
+    display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px;
+    background: rgba(8, 17, 32, 0.78); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px;
+  }
+  .kite-drawer input {
+    flex: 1; min-width: 210px; background: rgba(2, 8, 18, 0.9); border: 1px solid var(--border);
+    color: var(--text); padding: 8px 11px; border-radius: 7px; font-family: 'JetBrains Mono', monospace; font-size: 12px;
+  }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(34, 211, 238, 0.12); }
+  th { color: var(--muted); font-weight: 600; font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px; }
+  tbody tr:hover { background: rgba(34, 211, 238, 0.06); }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
-  .pod-pill { font-size: 10px; padding: 2px 7px; border-radius: 5px; font-weight: 700; }
-  .POD1 { background: rgba(59,130,246,0.2); color: #60a5fa; }
-  .POD2 { background: rgba(168,85,247,0.2); color: #c084fc; }
-  .POD4_GOLD { background: rgba(245,158,11,0.2); color: #fbbf24; }
-  .TREASURY_LIQUIDCASE { background: rgba(16,185,129,0.2); color: #34d399; }
-  .bar-bg { background: #1e293b; height: 10px; border-radius: 99px; overflow: hidden; margin: 8px 0; }
-  .bar-fill { height: 100%; background: linear-gradient(90deg, var(--green), var(--amber)); transition: width 0.3s; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); }
-  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  #toast { font-size: 12px; color: var(--amber); margin-left: 8px; }
+  .pod-pill { font-size: 9.5px; padding: 2px 7px; border-radius: 5px; font-weight: 700; letter-spacing: 0.4px; }
+  .POD1 { background: rgba(59, 130, 246, 0.22); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); }
+  .POD2 { background: rgba(168, 85, 247, 0.22); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); }
+  .POD4_GOLD { background: rgba(245, 158, 11, 0.22); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+  .TREASURY_LIQUIDCASE { background: rgba(16, 185, 129, 0.22); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
+
+  /* Mobile Polish */
+  @media (max-width: 720px) {
+    header { padding: 10px 12px; }
+    .container { padding: 12px; }
+    .kpi-val { font-size: 21px; }
+    .brand-title { font-size: 14px; }
+    .clock-strip { width: 100%; justify-content: space-between; }
+    .hdr-actions { width: 100%; }
+    .btn { flex: 1; justify-content: center; padding: 9px 8px; }
+    .reactor-svg { width: 180px; height: 180px; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-    <span class="brand">APEX-INDIA VIRTUAL TERMINAL</span>
-    <span class="badge badge-paper">PAPER SHADOW ONLY · ZERO LIVE ORDERS</span>
-    <span id="kiteBadge" class="badge badge-kite-off">KITE: CHECKING...</span>
+  <div class="brand-wrap">
+    <div>
+      <div class="brand-title">MAAGHAWON <span style="color:var(--cyan);">//</span> APEX-INDIA VIRTUAL TERMINAL</div>
+      <div class="brand-sub">STARK-HUD TELEMETRY · PROSPECTIVE PAPER SHADOW ENGINE</div>
+    </div>
+    <span class="pill pill-paper"><span class="dot"></span>PAPER SHADOW · ZERO LIVE ORDERS</span>
+    <span id="kiteBadge" class="pill pill-warn"><span class="dot"></span>KITE: INITIALIZING</span>
   </div>
-  <div class="toolbar">
-    <a id="kiteLoginLink" href="#" target="_blank" class="btn btn-outline" style="text-decoration:none;">1. Kite Login</a>
-    <input id="reqTokenInput" type="text" placeholder="Paste Kite redirect URL or token..." />
-    <button class="btn" onclick="submitToken()">2. Connect Kite</button>
-    <button class="btn btn-green" onclick="runEodSync(false)">Refresh EOD Mark</button>
-    <button class="btn btn-outline" onclick="runEodSync(true)">Send Telegram</button>
-    <button id="btnLogout" class="btn btn-outline" style="display:none;" onclick="doLogout()">Logout</button>
-    <span id="toast"></span>
+
+  <div class="clock-strip">
+    <div class="clock-box">
+      <span id="marketPhase" class="cyan">SYNC</span>
+      <span id="istClock" class="clock-time">--:--:-- IST</span>
+    </div>
+    <div class="clock-box">
+      <span style="color:var(--muted);">NEXT:</span>
+      <span id="nextEvent" class="countdown">--</span>
+    </div>
+  </div>
+
+  <div class="hdr-actions">
+    <button id="btnVoice" class="btn" onclick="toggleVoice()">🔇 VOICE: OFF</button>
+    <button class="btn btn-cyan" onclick="jarvisBriefing()">⚡ BRIEFING</button>
+    <button class="btn btn-green" onclick="runEodSync(false)">↻ EOD MARK</button>
+    <button class="btn" onclick="runEodSync(true)">✈ TELEGRAM</button>
+    <button id="btnLogout" class="btn" style="display:none;" onclick="doLogout()">⏻ LOGOUT</button>
   </div>
 </header>
 
 <div class="container">
-  <div class="tabs">
-    <button id="btnTrackV4" class="tab active" onclick="selectTrack('V4_4POD')">Upgraded 4-Pod v4.0 (56/24/20 + P3)</button>
-    <button id="btnTrackV3" class="tab" onclick="selectTrack('V3_FROZEN')">Frozen v3.0 Benchmark (70/30 + P3)</button>
+  <!-- J.A.R.V.I.S. Interactive Command & Voice Console -->
+  <div class="jarvis-bar">
+    <div class="jarvis-top">
+      <span class="jarvis-tag">J.A.R.V.I.S.</span>
+      <input id="jarvisInput" class="jarvis-input" type="text" placeholder="Ask JARVIS... (press / or type: briefing, compare, mtf, holdings, tax, kite, eod, help)" onkeydown="if(event.key==='Enter') runJarvisCommand();" />
+      <button id="btnMic" class="btn btn-cyan" onclick="startVoiceInput()" title="Voice Command">🎤 SPEAK</button>
+      <button class="btn btn-cyan" onclick="runJarvisCommand()">EXECUTE</button>
+    </div>
+    <div class="jarvis-chips">
+      <span class="chip" onclick="quickCmd('briefing')">Executive Briefing</span>
+      <span class="chip" onclick="quickCmd('compare')">Compare V4 vs V3</span>
+      <span class="chip" onclick="quickCmd('mtf')">Pod 3 MTF Fuel</span>
+      <span class="chip" onclick="quickCmd('holdings')">Inspect Holdings</span>
+      <span class="chip" onclick="quickCmd('tax')">FIFO Tax Status</span>
+      <span class="chip" onclick="quickCmd('incidents')">Audit Log</span>
+      <span class="chip" onclick="quickCmd('kite')">Kite Auth</span>
+    </div>
+    <div id="jarvisReply" class="jarvis-reply">
+      <span id="jarvisText">J.A.R.V.I.S. online. All systems nominal in PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS mode. Awaiting telemetry...</span>
+      <span id="syncAge" class="mono" style="color:var(--muted);white-space:nowrap;font-size:10.5px;">SYNC --</span>
+    </div>
   </div>
 
+  <!-- Collapsible / Inline Kite Auth Strip -->
+  <div id="kitePanel" class="kite-drawer">
+    <a id="kiteLoginLink" href="#" target="_blank" class="btn btn-cyan">1. KITE LOGIN</a>
+    <input id="reqTokenInput" type="text" placeholder="Paste Zerodha redirect URL (iOS/Android/Desktop) or 32-char token..." />
+    <button class="btn btn-green" onclick="submitToken()">2. CONNECT KITE</button>
+    <span id="toast" class="mono amber" style="font-size:11.5px;"></span>
+  </div>
+
+  <!-- Track Switcher + Live Head-to-Head Spread -->
+  <div class="track-row">
+    <div class="tabs">
+      <button id="btnTrackV4" class="tab active" onclick="selectTrack('V4_4POD')">V4_4POD · CHALLENGER (56/24/20 + P3)</button>
+      <button id="btnTrackV3" class="tab" onclick="selectTrack('V3_FROZEN')">V3_FROZEN · CONTROL (70/30 + P3)</button>
+    </div>
+    <div class="h2h-strip">
+      <span>V4 vs V3 SPREAD: <strong id="h2hSpread" class="cyan">--</strong></span>
+      <span style="color:var(--border);">|</span>
+      <span>BHAVCOPY: <strong id="bhavDate" class="cyan">--</strong></span>
+      <span style="color:var(--border);">|</span>
+      <span>CADENCE: <strong id="pollRate" class="pos">30s</strong></span>
+    </div>
+  </div>
+
+  <!-- 4 Holographic KPI Pods -->
   <div class="grid-4">
-    <div class="card">
-      <h3>Virtual Account NAV</h3>
-      <div id="kpiNav" class="kpi-val">₹3,00,000</div>
-      <div id="kpiPnl" class="kpi-sub">Total P&L: ₹0 (0.00%)</div>
+    <div class="panel" id="cardNav">
+      <h3>Virtual Account NAV <span id="kpiRetBadge" class="mono">--</span></h3>
+      <div id="kpiNav" class="kpi-val">₹3,00,000.00</div>
+      <div id="kpiPnl" class="kpi-sub">Total P&L: ₹0.00 (0.00%)</div>
     </div>
-    <div class="card">
-      <h3>Settled Free Cash (MTF Fuel)</h3>
-      <div id="kpiCash" class="kpi-val">₹0</div>
-      <div id="kpiInv" class="kpi-sub">Core Invested: ₹0 | T+1 Unsettled: ₹0</div>
+    <div class="panel" id="cardCash">
+      <h3>Liquidity Matrix <span class="mono cyan">SETTLED</span></h3>
+      <div id="kpiCash" class="kpi-val">₹0.00</div>
+      <div id="kpiInv" class="kpi-sub">Invested: ₹0 | T+1 Unsettled: ₹0</div>
     </div>
-    <div class="card">
-      <h3>Active Regime & Pod 4</h3>
-      <div id="kpiRegime" class="kpi-val" style="font-size:18px;">—</div>
-      <div id="kpiGold" class="kpi-sub">Pod 4 Gold-INR: —</div>
+    <div class="panel" id="cardRegime">
+      <h3>Regime & 4-Pod Matrix <span id="kpiRegime" class="mono cyan">--</span></h3>
+      <div class="pod-matrix">
+        <div id="ledP1" class="pod-led led-idle"><span>P1 EQ</span><span>--</span></div>
+        <div id="ledP2" class="pod-led led-idle"><span>P2 SIP</span><span>--</span></div>
+        <div id="ledP3" class="pod-led led-idle"><span>P3 MTF</span><span>--</span></div>
+        <div id="ledP4" class="pod-led led-idle"><span>P4 GOLD</span><span>--</span></div>
+      </div>
     </div>
-    <div class="card">
-      <h3>Accrued FIFO Tax & Costs</h3>
-      <div id="kpiTax" class="kpi-val">₹0</div>
-      <div id="kpiCosts" class="kpi-sub">Charges + DP: ₹0</div>
+    <div class="panel" id="cardTax">
+      <h3>Tax & Friction Ledger <span class="mono">FIFO</span></h3>
+      <div id="kpiTax" class="kpi-val">₹0.00</div>
+      <div id="kpiCosts" class="kpi-sub">Charges + DP: ₹0 | MTF Int: ₹0</div>
     </div>
   </div>
 
-  <div class="grid-2">
-    <div class="card">
-      <h3>Live Equity Curve vs. Nifty 50 (% Return Since Inception)</h3>
-      <canvas id="navChart" height="105"></canvas>
+  <!-- Centerpiece Stark Hero Row: Arc-Reactor Core + Dual-Track Equity Curve -->
+  <div class="grid-hero">
+    <div class="panel reactor-panel" id="cardMtf">
+      <h3 style="width:100%;">Arc-Reactor · MTF Core <span id="levVal" class="mono cyan">0.00×</span></h3>
+      <svg class="reactor-svg" viewBox="0 0 220 220" aria-label="MTF Leverage Arc Reactor">
+        <defs>
+          <linearGradient id="arcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#10b981" />
+            <stop offset="50%" stop-color="#22d3ee" />
+            <stop offset="100%" stop-color="#f59e0b" />
+          </linearGradient>
+        </defs>
+        <circle cx="110" cy="110" r="96" fill="none" stroke="rgba(34,211,238,0.14)" stroke-width="2" />
+        <circle class="spin-slow" cx="110" cy="110" r="88" fill="none" stroke="rgba(34,211,238,0.45)" stroke-width="2" stroke-dasharray="18 10 5 10" />
+        <circle cx="110" cy="110" r="74" fill="none" stroke="rgba(15,23,42,0.9)" stroke-width="11" />
+        <circle id="levArc" cx="110" cy="110" r="74" fill="none" stroke="url(#arcGrad)" stroke-width="11"
+          stroke-linecap="round" stroke-dasharray="465" stroke-dashoffset="465" transform="rotate(-90 110 110)" style="transition:stroke-dashoffset 0.7s ease;" />
+        <circle class="spin-rev" cx="110" cy="110" r="56" fill="none" stroke="rgba(56,189,248,0.45)" stroke-width="1.5" stroke-dasharray="8 8" />
+        <circle id="coreGlow" cx="110" cy="110" r="44" fill="rgba(34,211,238,0.10)" stroke="#22d3ee" stroke-width="1.5" />
+        <text id="arcLevText" x="110" y="106" text-anchor="middle" fill="#f0fdff" font-family="Orbitron, monospace" font-size="22" font-weight="800">0.00×</text>
+        <text x="110" y="124" text-anchor="middle" fill="#7da2c4" font-family="JetBrains Mono, monospace" font-size="9.5" letter-spacing="1.2">CAP 2.50× MTF</text>
+      </svg>
+      <div style="width:100%;">
+        <div class="bar-bg"><div id="levBar" class="bar-fill" style="width:0%"></div></div>
+        <div class="kpi-sub">
+          <div>Pod 3 Overnight Notional: <strong id="p3Notional" class="cyan">₹0.00</strong></div>
+          <div>Blocked MTF Margin: <strong id="p3Blocked" class="amber">₹0.00</strong></div>
+          <div>Pod 3 Unrealised P&L: <strong id="p3Pnl">₹0.00</strong></div>
+          <div>Usable MTF Cash (90% RMS): <strong id="usableCash" class="pos">₹0.00</strong></div>
+        </div>
+      </div>
     </div>
-    <div class="card">
-      <h3>Zerodha Cash & MTF Leverage Meter</h3>
-      <div style="font-size:13px;margin-bottom:6px;">Combined Overnight Leverage: <strong id="levVal">0.00×</strong> / 2.50× cap</div>
-      <div class="bar-bg"><div id="levBar" class="bar-fill" style="width:0%"></div></div>
-      <div class="kpi-sub" style="margin-top:10px;">
-        <div>Pod 3 Overnight MTF Notional: <strong id="p3Notional">₹0</strong></div>
-        <div>Pod 3 Blocked MTF Margin: <strong id="p3Blocked">₹0</strong></div>
-        <div>Pod 3 Unrealised P&L: <strong id="p3Pnl">₹0</strong></div>
-        <div>Usable MTF Cash (90% RMS rule): <strong id="usableCash">₹0</strong></div>
-        <div>Last Official Bhavcopy Cutoff: <strong id="bhavDate">—</strong></div>
+
+    <div class="panel" id="cardChart">
+      <h3>Live Equity Curve vs. Nifty 50 <span class="mono muted">% RETURN SINCE INCEPTION</span></h3>
+      <div style="position:relative;height:300px;width:100%;">
+        <canvas id="navChart"></canvas>
       </div>
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:18px;">
-    <h3>Live Virtual Holdings (<span id="holdCount">0</span> Positions)</h3>
+  <!-- Live Virtual Holdings -->
+  <div class="panel" id="cardHoldings" style="margin-bottom:16px;">
+    <h3>Live Virtual Holdings (<span id="holdCount">0</span> Positions) <span id="kpiGold" class="mono amber">--</span></h3>
     <div style="overflow-x:auto;">
       <table>
         <thead>
           <tr>
-            <th>Symbol</th><th>Pod</th><th class="num">Qty</th><th class="num">Avg Price</th>
-            <th class="num">LTP</th><th class="num">Value (₹)</th><th class="num">P&L (₹)</th>
+            <th>Symbol</th><th>Pod</th><th class="num">Qty</th><th class="num">Avg ₹</th>
+            <th class="num">LTP ₹</th><th class="num">Value (₹)</th><th class="num">P&L (₹)</th>
             <th class="num">P&L (%)</th><th class="num">Days</th>
           </tr>
         </thead>
@@ -588,9 +866,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- Blotter + FIFO Tax -->
   <div class="grid-2">
-    <div class="card">
-      <h3>Tamper-Evident SHA-256 Trade Blotter (Latest 25 Fills)</h3>
+    <div class="panel" id="cardBlotter">
+      <h3>Tamper-Evident SHA-256 Blotter <span class="mono pos">CHAIN LOCKED</span></h3>
       <div style="overflow-x:auto;">
         <table>
           <thead>
@@ -600,12 +879,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         </table>
       </div>
     </div>
-    <div class="card">
-      <h3>Live Indian FIFO Tax Ledger (Sec 111A / 112A / 50AA)</h3>
+    <div class="panel" id="cardTaxTable">
+      <h3>Indian FIFO Tax Ledger <span class="mono cyan">111A / 112A / 50AA</span></h3>
       <div style="overflow-x:auto;">
         <table>
           <thead>
-            <tr><th>FY</th><th class="num">Taxable STCG</th><th class="num">Taxable LTCG</th><th class="num">Slab / 50AA</th><th class="num">Tax Due (₹)</th></tr>
+            <tr><th>FY</th><th class="num">STCG</th><th class="num">LTCG</th><th class="num">Slab/50AA</th><th class="num">Tax Due</th></tr>
           </thead>
           <tbody id="taxBody"></tbody>
         </table>
@@ -613,8 +892,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:18px;">
-    <h3>Operational Audit & Incident Log (Rule #11 · Latest 15 Events)</h3>
+  <!-- Rule #11 Operational Telemetry Feed -->
+  <div class="panel" id="cardEvents">
+    <h3>Operational Audit & Incident Telemetry <span class="mono">RULE #11 · HONEST LOG</span></h3>
     <div style="overflow-x:auto;">
       <table>
         <thead>
@@ -630,9 +910,87 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 let currentTrack = 'V4_4POD';
 let latestData = null;
 let chart = null;
+let voiceEnabled = false;
+let lastSyncTs = null;
+let pollTimer = null;
+const animState = { nav: 300000, cash: 0, tax: 0 };
 
 function fmtINR(x) {
   return '₹' + Number(x || 0).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+function animateINR(elId, key, targetVal) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const startVal = Number(animState[key] ?? targetVal);
+  const endVal = Number(targetVal || 0);
+  if (Math.abs(endVal - startVal) < 0.01) {
+    el.textContent = fmtINR(endVal);
+    animState[key] = endVal;
+    return;
+  }
+  const dur = 520;
+  const t0 = performance.now();
+  function step(now) {
+    const p = Math.min(1, (now - t0) / dur);
+    const ease = 1 - Math.pow(1 - p, 3);
+    const cur = startVal + (endVal - startVal) * ease;
+    el.textContent = fmtINR(cur);
+    if (p < 1) requestAnimationFrame(step);
+    else animState[key] = endVal;
+  }
+  requestAnimationFrame(step);
+}
+
+/* Live IST Market Clock & Next-Event Countdown */
+function updateIstClock() {
+  const now = new Date();
+  const istMs = now.getTime() + (now.getTimezoneOffset() * 60000) + (5.5 * 3600000);
+  const ist = new Date(istMs);
+  const hh = String(ist.getHours()).padStart(2, '0');
+  const mm = String(ist.getMinutes()).padStart(2, '0');
+  const ss = String(ist.getSeconds()).padStart(2, '0');
+  document.getElementById('istClock').textContent = `${hh}:${mm}:${ss} IST`;
+
+  const day = ist.getDay();
+  const mins = ist.getHours() * 60 + ist.getMinutes();
+  const isWknd = (day === 0 || day === 6);
+  let phase = 'AFTER HOURS';
+  if (isWknd) phase = 'WEEKEND';
+  else if (mins >= 525 && mins < 555) phase = 'PRE-OPEN';
+  else if (mins >= 555 && mins < 915) phase = 'NSE LIVE';
+  else if (mins >= 915 && mins <= 930) phase = 'POD3 WINDOW';
+  document.getElementById('marketPhase').textContent = phase;
+
+  const slots = [
+    { m: 8*60+45, label: '08:45 AUTH' },
+    { m: 9*60+15, label: '09:15 OPEN' },
+    { m: 9*60+20, label: '09:20 P3 EXIT' },
+    { m: 15*60+20, label: '15:20 CLOSE/MTF' },
+    { m: 19*60+0,  label: '19:00 EOD SYNC' }
+  ];
+  const curSec = ist.getHours()*3600 + ist.getMinutes()*60 + ist.getSeconds();
+  let nxt = null;
+  if (!isWknd) {
+    for (const s of slots) {
+      if (s.m * 60 > curSec) { nxt = { diff: s.m * 60 - curSec, label: s.label }; break; }
+    }
+  }
+  if (!nxt) {
+    const daysAhead = (day === 5) ? 3 : (day === 6 ? 2 : 1);
+    const diff = (daysAhead * 86400) - curSec + (8*3600 + 45*60);
+    nxt = { diff, label: '08:45 AUTH' };
+  }
+  const dh = String(Math.floor(nxt.diff / 3600)).padStart(2, '0');
+  const dm = String(Math.floor((nxt.diff % 3600) / 60)).padStart(2, '0');
+  const ds = String(nxt.diff % 60).padStart(2, '0');
+  document.getElementById('nextEvent').textContent = `T-${dh}:${dm}:${ds} → ${nxt.label}`;
+
+  if (lastSyncTs) {
+    const age = Math.max(0, Math.floor((Date.now() - lastSyncTs) / 1000));
+    document.getElementById('syncAge').textContent = `SYNC ${age}s AGO`;
+  }
+  return (!isWknd && mins >= 550 && mins <= 935);
 }
 
 function selectTrack(t) {
@@ -642,62 +1000,248 @@ function selectTrack(t) {
   if (latestData) render(latestData);
 }
 
-async function fetchState() {
-  const res = await fetch('/api/state');
-  if (res.status === 401) {
-    window.location.replace('/login');
+function jarvisSay(text, speakNow = false) {
+  document.getElementById('jarvisText').textContent = text;
+  if ((voiceEnabled || speakNow) && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text.replace(/[₹]/g, 'Rupees '));
+      u.rate = 1.03; u.pitch = 0.95;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+}
+
+function toggleVoice() {
+  voiceEnabled = !voiceEnabled;
+  const b = document.getElementById('btnVoice');
+  b.textContent = voiceEnabled ? '🔊 VOICE: ON' : '🔇 VOICE: OFF';
+  b.classList.toggle('btn-voice-on', voiceEnabled);
+  jarvisSay(voiceEnabled ? 'Voice telemetry engaged, sir. J.A.R.V.I.S. is listening.' : 'Voice output muted.');
+}
+
+function focusPanel(id) {
+  document.querySelectorAll('.panel.highlight').forEach(p => p.classList.remove('highlight'));
+  const el = document.getElementById(id);
+  if (el) {
+    el.classList.add('highlight');
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => el.classList.remove('highlight'), 2400);
+  }
+}
+
+function jarvisBriefing() {
+  if (!latestData || !latestData.tracks) { jarvisSay('Telemetry still loading.'); return; }
+  const v4 = latestData.tracks.V4_4POD;
+  const v3 = latestData.tracks.V3_FROZEN;
+  const spread = (v4.nav_inr - v3.nav_inr);
+  const k = latestData.kite && latestData.kite.connected ? `Kite live, Nifty at ${latestData.kite.nifty50_ltp}` : 'Kite offline in Bhavcopy mode';
+  const reg = (v4.regime && v4.regime.label) ? v4.regime.label : 'INITIALIZING';
+  const p3 = v4.pod3_overnight_notional_inr > 0
+    ? `Pod 3 MTF active at ${fmtINR(v4.pod3_overnight_notional_inr)} with ${fmtINR(v4.blocked_mtf_margin_inr)} blocked margin.`
+    : `Pod 3 MTF flat, ${fmtINR(v4.free_cash_inr)} settled cash ready.`;
+  const msg = `Executive briefing: V4 Challenger NAV is ${fmtINR(v4.nav_inr)} (${v4.total_return_pct >= 0 ? '+' : ''}${v4.total_return_pct}%), ${spread >= 0 ? 'ahead of' : 'behind'} V3 Control by ${fmtINR(Math.abs(spread))}. Regime is ${reg}. ${p3} ${k}.`;
+  jarvisSay(msg);
+}
+
+function quickCmd(cmd) {
+  document.getElementById('jarvisInput').value = cmd;
+  runJarvisCommand();
+}
+
+function runJarvisCommand() {
+  const inp = document.getElementById('jarvisInput');
+  const q = (inp.value || '').trim().toLowerCase();
+  if (!q) { jarvisBriefing(); return; }
+
+  if (q.includes('brief') || q.includes('status') || q.includes('report')) {
+    jarvisBriefing();
+  } else if (q.includes('v4')) {
+    selectTrack('V4_4POD');
+    jarvisSay('Switched HUD telemetry to V4_4POD Challenger track.');
+  } else if (q.includes('v3')) {
+    selectTrack('V3_FROZEN');
+    jarvisSay('Switched HUD telemetry to V3_FROZEN Control track.');
+  } else if (q.includes('compare') || q.includes('spread') || q.includes('alpha')) {
+    if (!latestData) return;
+    const v4 = latestData.tracks.V4_4POD, v3 = latestData.tracks.V3_FROZEN;
+    const d = v4.nav_inr - v3.nav_inr;
+    jarvisSay(`Head-to-head: V4 ${fmtINR(v4.nav_inr)} (${v4.total_return_pct}%) vs V3 ${fmtINR(v3.nav_inr)} (${v3.total_return_pct}%). Net spread: ${d >= 0 ? '+' : ''}${fmtINR(d)}. V4 holdings: ${v4.holdings.length}, V3 holdings: ${v3.holdings.length}.`);
+    focusPanel('cardChart');
+  } else if (q.includes('mtf') || q.includes('margin') || q.includes('leverage') || q.includes('pod 3') || q.includes('pod3')) {
+    const tr = latestData?.tracks?.[currentTrack];
+    if (tr) jarvisSay(`${currentTrack} MTF telemetry: Settled fuel ${fmtINR(tr.free_cash_inr)}, T+1 unsettled ${fmtINR(tr.unsettled_cash_inr || 0)}, blocked MTF margin ${fmtINR(tr.blocked_mtf_margin_inr)}, overnight notional ${fmtINR(tr.pod3_overnight_notional_inr)}, combined leverage ${tr.combined_leverage.toFixed(2)}x of 2.50x cap.`);
+    focusPanel('cardMtf');
+  } else if (q.includes('hold') || q.includes('pos') || q.includes('stock')) {
+    const tr = latestData?.tracks?.[currentTrack];
+    if (tr) jarvisSay(`${currentTrack} holds ${tr.holdings.length} positions totaling ${fmtINR(tr.core_invested_inr)} (${tr.holdings.map(h => h.symbol).join(', ')}).`);
+    focusPanel('cardHoldings');
+  } else if (q.includes('tax') || q.includes('fifo') || q.includes('50aa')) {
+    const tr = latestData?.tracks?.[currentTrack];
+    if (tr) jarvisSay(`${currentTrack} FIFO tax accrued: ${fmtINR(tr.total_tax_accrued_inr)}. Cumulative charges + DP: ${fmtINR(tr.total_charges_inr + tr.total_dp_inr)}. MTF interest: ${fmtINR(tr.total_mtf_interest_inr)}.`);
+    focusPanel('cardTaxTable');
+  } else if (q.includes('blotter') || q.includes('fill') || q.includes('trade')) {
+    jarvisSay(`Displaying tamper-evident SHA-256 blotter (${(latestData?.blotter || []).length} recent fills).`);
+    focusPanel('cardBlotter');
+  } else if (q.includes('incident') || q.includes('audit') || q.includes('event') || q.includes('log')) {
+    jarvisSay(`Rule #11 operational log active: ${(latestData?.events || []).length} recent telemetry events recorded.`);
+    focusPanel('cardEvents');
+  } else if (q.includes('kite') || q.includes('token') || q.includes('auth')) {
+    const k = latestData?.kite;
+    jarvisSay(k?.connected ? `Kite Connect is LIVE (Nifty 50: ${k.nifty50_ltp}).` : 'Kite session expired. Tap 1. KITE LOGIN above and paste the redirect URL.');
+    document.getElementById('reqTokenInput').focus();
+  } else if (q.includes('eod') || q.includes('sync') || q.includes('refresh')) {
+    runEodSync(false);
+  } else if (q.includes('voice') || q.includes('mute')) {
+    toggleVoice();
+  } else if (q.includes('help')) {
+    jarvisSay('Commands: briefing, v4, v3, compare, mtf, holdings, tax, blotter, incidents, kite, eod, voice. Press / anywhere to focus J.A.R.V.I.S.');
+  } else {
+    jarvisSay(`Command "${q}" not recognized. Try: briefing, compare, mtf, holdings, tax, blotter, incidents, kite, or help.`);
+  }
+  inp.value = '';
+}
+
+function startVoiceInput() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    jarvisSay('Browser speech recognition unavailable here. Type any command or tap the chips below.');
     return;
   }
-  latestData = await res.json();
-  render(latestData);
+  const btn = document.getElementById('btnMic');
+  const rec = new SR();
+  rec.lang = 'en-IN';
+  rec.interimResults = false;
+  btn.textContent = '● LISTENING...';
+  rec.onresult = (ev) => {
+    const said = ev.results[0][0].transcript;
+    document.getElementById('jarvisInput').value = said;
+    if (!voiceEnabled) toggleVoice();
+    runJarvisCommand();
+  };
+  rec.onerror = () => { jarvisSay('Voice capture timed out. Tap SPEAK again or type a command.'); };
+  rec.onend = () => { btn.textContent = '🎤 SPEAK'; };
+  rec.start();
+}
+
+/* Global keyboard shortcut: press / or Cmd+K to summon JARVIS */
+document.addEventListener('keydown', (e) => {
+  if ((e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) && document.activeElement.tagName !== 'INPUT') {
+    e.preventDefault();
+    document.getElementById('jarvisInput').focus();
+  }
+});
+
+async function fetchState() {
+  try {
+    const res = await fetch('/api/state');
+    if (res.status === 401) {
+      window.location.replace('/login');
+      return;
+    }
+    latestData = await res.json();
+    lastSyncTs = Date.now();
+    render(latestData);
+    scheduleNextPoll();
+  } catch (e) {
+    document.getElementById('syncAge').textContent = 'LINK RETRYING...';
+  }
+}
+
+function scheduleNextPoll() {
+  if (pollTimer) clearTimeout(pollTimer);
+  const liveMarket = updateIstClock();
+  const kiteLive = Boolean(latestData?.kite?.connected);
+  const ms = (liveMarket && kiteLive) ? 5000 : 30000;
+  document.getElementById('pollRate').textContent = (ms / 1000) + 's';
+  pollTimer = setTimeout(fetchState, ms);
 }
 
 function render(data) {
   const lb = document.getElementById('btnLogout');
   if (lb) lb.style.display = data.auth_enabled ? 'inline-block' : 'none';
+
   const k = data.kite || {};
   const kb = document.getElementById('kiteBadge');
   if (k.connected) {
-    kb.textContent = 'KITE LIVE · NIFTY ' + (k.nifty50_ltp || '');
-    kb.className = 'badge badge-kite-on';
+    kb.innerHTML = '<span class="dot"></span>KITE LIVE · NIFTY ' + (k.nifty50_ltp || '');
+    kb.className = 'pill pill-live';
   } else {
-    kb.textContent = 'KITE EXPIRED · BHAVCOPY MODE';
-    kb.className = 'badge badge-kite-off';
+    kb.innerHTML = '<span class="dot"></span>KITE STANDBY · BHAVCOPY';
+    kb.className = 'pill pill-warn';
   }
   if (data.login_url) document.getElementById('kiteLoginLink').href = data.login_url;
   document.getElementById('bhavDate').textContent = data.last_bhavcopy_date || '—';
 
+  const v4 = data.tracks?.V4_4POD;
+  const v3 = data.tracks?.V3_FROZEN;
+  if (v4 && v3) {
+    const sp = v4.nav_inr - v3.nav_inr;
+    const spEl = document.getElementById('h2hSpread');
+    spEl.textContent = `${sp >= 0 ? '+' : ''}${fmtINR(sp)} (${(v4.total_return_pct - v3.total_return_pct >= 0 ? '+' : '')}${(v4.total_return_pct - v3.total_return_pct).toFixed(2)}%)`;
+    spEl.className = sp >= 0 ? 'pos' : 'neg';
+  }
+
   const tr = data.tracks[currentTrack];
   if (!tr) return;
 
-  document.getElementById('kpiNav').textContent = fmtINR(tr.nav_inr);
+  animateINR('kpiNav', 'nav', tr.nav_inr);
   const pnlCls = tr.total_pnl_inr >= 0 ? 'pos' : 'neg';
-  document.getElementById('kpiPnl').innerHTML = `Total P&L: <span class="${pnlCls}">${fmtINR(tr.total_pnl_inr)} (${tr.total_return_pct >= 0 ? '+' : ''}${tr.total_return_pct}%)</span>`;
-  document.getElementById('kpiCash').textContent = fmtINR(tr.free_cash_inr);
-  document.getElementById('kpiInv').textContent = 'Core Invested: ' + fmtINR(tr.core_invested_inr) + ' | T+1 Unsettled: ' + fmtINR(tr.unsettled_cash_inr || 0);
+  const retBadge = document.getElementById('kpiRetBadge');
+  retBadge.textContent = `${tr.total_return_pct >= 0 ? '+' : ''}${tr.total_return_pct}%`;
+  retBadge.className = 'mono ' + pnlCls;
+  document.getElementById('kpiPnl').innerHTML = `Total P&L: <span class="${pnlCls}">${fmtINR(tr.total_pnl_inr)}</span> · Start: ₹3,00,000`;
+
+  animateINR('kpiCash', 'cash', tr.free_cash_inr);
+  document.getElementById('kpiInv').textContent = `Invested: ${fmtINR(tr.core_invested_inr)} | T+1 Unsettled: ${fmtINR(tr.unsettled_cash_inr || 0)}`;
 
   const reg = tr.regime ? tr.regime.label : 'INITIALIZING';
   document.getElementById('kpiRegime').textContent = reg;
   document.getElementById('kpiGold').textContent = currentTrack === 'V4_4POD'
-    ? ('Pod 4 Gold-INR: ' + (tr.pod4_gold_active ? 'ACTIVE (20% GOLDBEES)' : 'TIER-2 TREASURY (LIQUIDCASE)'))
-    : 'Frozen v3.0 (No Pod 4)';
+    ? ('POD 4: ' + (tr.pod4_gold_active ? 'ACTIVE (20% GOLDBEES)' : 'TIER-2 TREASURY (LIQUIDCASE)'))
+    : 'FROZEN V3 CONTROL (NO POD 4)';
 
-  document.getElementById('kpiTax').textContent = fmtINR(tr.total_tax_accrued_inr);
-  document.getElementById('kpiCosts').textContent = 'Charges + DP: ' + fmtINR(tr.total_charges_inr + tr.total_dp_inr);
+  /* 4-Pod LED Matrix */
+  const hasP1 = tr.holdings.some(h => h.pod === 'POD1');
+  const hasP2 = tr.holdings.some(h => h.pod === 'POD2');
+  const hasP3 = tr.pod3_overnight_notional_inr > 0;
+  const hasLC = tr.holdings.some(h => h.pod === 'TREASURY_LIQUIDCASE');
+  const setLed = (id, label, txt, cls) => {
+    const el = document.getElementById(id);
+    el.className = 'pod-led ' + cls;
+    el.innerHTML = `<span>${label}</span><span>${txt}</span>`;
+  };
+  setLed('ledP1', 'P1 EQ', hasP1 ? 'ACTIVE' : 'SHIELD', hasP1 ? 'led-on' : 'led-idle');
+  setLed('ledP2', 'P2 SIP', hasP2 ? 'IN WINDOW' : 'MTF CASH', hasP2 ? 'led-hot' : 'led-idle');
+  setLed('ledP3', 'P3 MTF', hasP3 ? 'OPEN' : 'FLAT', hasP3 ? 'led-hot' : 'led-idle');
+  setLed('ledP4', currentTrack === 'V4_4POD' ? 'P4 GOLD' : 'P4 N/A',
+    currentTrack === 'V4_4POD' ? (tr.pod4_gold_active ? 'GOLD ON' : (hasLC ? 'LIQUIDCASE' : 'CASH')) : 'DISABLED',
+    currentTrack === 'V4_4POD' && (tr.pod4_gold_active || hasLC) ? 'led-on' : 'led-idle');
 
-  document.getElementById('levVal').textContent = tr.combined_leverage.toFixed(2) + '×';
-  document.getElementById('levBar').style.width = Math.min(100, (tr.combined_leverage / 2.5) * 100) + '%';
+  animateINR('kpiTax', 'tax', tr.total_tax_accrued_inr);
+  document.getElementById('kpiCosts').textContent = `Charges+DP: ${fmtINR(tr.total_charges_inr + tr.total_dp_inr)} | MTF Int: ${fmtINR(tr.total_mtf_interest_inr)}`;
+
+  /* Arc-Reactor Leverage Ring */
+  const lev = Number(tr.combined_leverage || 0);
+  const pct = Math.min(1, lev / 2.5);
+  document.getElementById('levVal').textContent = lev.toFixed(2) + '×';
+  document.getElementById('arcLevText').textContent = lev.toFixed(2) + '×';
+  document.getElementById('levArc').setAttribute('stroke-dashoffset', String(Math.round(465 * (1 - pct))));
+  document.getElementById('levBar').style.width = (pct * 100) + '%';
   document.getElementById('p3Notional').textContent = fmtINR(tr.pod3_overnight_notional_inr);
   document.getElementById('p3Blocked').textContent = fmtINR(tr.blocked_mtf_margin_inr);
-  document.getElementById('p3Pnl').textContent = fmtINR(tr.pod3_unrealised_pnl_inr);
+  const p3p = document.getElementById('p3Pnl');
+  p3p.textContent = fmtINR(tr.pod3_unrealised_pnl_inr);
+  p3p.className = tr.pod3_unrealised_pnl_inr >= 0 ? 'pos' : 'neg';
   document.getElementById('usableCash').textContent = fmtINR(tr.free_cash_inr * 0.90);
 
+  /* Holdings Table */
   document.getElementById('holdCount').textContent = tr.holdings.length;
-  const hb = document.getElementById('holdingsBody');
-  hb.innerHTML = tr.holdings.map(h => {
+  document.getElementById('holdingsBody').innerHTML = tr.holdings.map(h => {
     const c = h.pnl_inr >= 0 ? 'pos' : 'neg';
+    const susp = h.suspended ? ' <span class="amber">[SUSP]</span>' : '';
     return `<tr>
-      <td><strong>${h.symbol}</strong></td>
+      <td><strong>${h.symbol}</strong>${susp}</td>
       <td><span class="pod-pill ${h.pod}">${h.pod}</span></td>
       <td class="num">${h.qty}</td>
       <td class="num">${fmtINR(h.avg_price)}</td>
@@ -707,10 +1251,10 @@ function render(data) {
       <td class="num ${c}">${h.pnl_pct >= 0 ? '+' : ''}${h.pnl_pct}%</td>
       <td class="num">${h.holding_days}d</td>
     </tr>`;
-  }).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--muted);">No active positions yet — click Run Shadow Cycle.</td></tr>';
+  }).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--muted);">No active positions recorded.</td></tr>';
 
-  const bb = document.getElementById('blotterBody');
-  bb.innerHTML = (data.blotter || []).slice(0, 25).map(b => `<tr>
+  /* Blotter Table */
+  document.getElementById('blotterBody').innerHTML = (data.blotter || []).slice(0, 25).map(b => `<tr>
     <td>${b.trade_date}</td>
     <td>${b.track}</td>
     <td class="${(b.side || '').startsWith('BUY') ? 'pos' : 'neg'}"><strong>${b.side}</strong></td>
@@ -718,11 +1262,11 @@ function render(data) {
     <td class="num">${b.qty}</td>
     <td class="num">${fmtINR(b.fill_price_inr)}</td>
     <td class="num">${fmtINR((b.charges_inr || 0) + (b.dp_inr || 0))}</td>
-    <td class="mono">${(b.entry_hash || '').slice(0, 10)}…</td>
+    <td class="mono" style="color:var(--muted);">${(b.entry_hash || '').slice(0, 10)}…</td>
   </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">No virtual fills recorded yet.</td></tr>';
 
-  const tb = document.getElementById('taxBody');
-  tb.innerHTML = (tr.tax_schedule || []).map(r => `<tr>
+  /* FIFO Tax Table */
+  document.getElementById('taxBody').innerHTML = (tr.tax_schedule || []).map(r => `<tr>
     <td>${r.fy}</td>
     <td class="num">${fmtINR(r.taxable_stcg_inr || 0)}</td>
     <td class="num">${fmtINR(r.taxable_ltcg_inr || 0)}</td>
@@ -730,45 +1274,45 @@ function render(data) {
     <td class="num"><strong>${fmtINR(r.total_tax_inr || 0)}</strong></td>
   </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);">No realised FY tax events yet.</td></tr>';
 
-  // Equity curve chart
+  /* Rule #11 Operational Telemetry Feed */
+  document.getElementById('eventsBody').innerHTML = (data.events || []).slice(0, 15).map(e => {
+    const cls = e.severity === 'ERROR' ? 'neg' : (e.severity === 'WARNING' ? 'amber' : 'cyan');
+    const det = JSON.stringify(e.details || {}).slice(0, 140);
+    return `<tr>
+      <td style="color:var(--muted);">${(e.timestamp_utc || '').replace('T', ' ').replace('Z', '')}</td>
+      <td class="${cls}"><strong>${e.severity || 'INFO'}</strong></td>
+      <td>${e.event_type || ''}</td>
+      <td style="color:var(--muted);">${det}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--muted);">No operational incidents logged yet.</td></tr>';
+
+  /* Glowing Stark Equity Curve */
   const navs = data.nav_history || [];
-  const labels = navs.map(n => n.date);
-  const v4Series = navs.map(n => n.v4_ret_pct);
-  const v3Series = navs.map(n => n.v3_ret_pct);
-  const n50Series = navs.map(n => n.nifty50_ret_pct);
   const ctx = document.getElementById('navChart').getContext('2d');
+  const gCyan = ctx.createLinearGradient(0, 0, 0, 280);
+  gCyan.addColorStop(0, 'rgba(34, 211, 238, 0.28)');
+  gCyan.addColorStop(1, 'rgba(34, 211, 238, 0.0)');
   if (chart) chart.destroy();
   chart = new Chart(ctx, {
     type: 'line',
     data: {
-      labels,
+      labels: navs.map(n => n.date),
       datasets: [
-        { label: '4-Pod v4.0 (%)', data: v4Series, borderColor: '#10b981', tension: 0.2, borderWidth: 2 },
-        { label: 'Frozen v3.0 (%)', data: v3Series, borderColor: '#3b82f6', tension: 0.2, borderWidth: 2 },
-        { label: 'Nifty 50 (%)', data: n50Series, borderColor: '#94a3b8', borderDash: [4,4], tension: 0.2, borderWidth: 1.5 }
+        { label: 'V4_4POD (%)', data: navs.map(n => n.v4_ret_pct), borderColor: '#22d3ee', backgroundColor: gCyan, fill: true, tension: 0.25, borderWidth: 2.4, pointRadius: 3 },
+        { label: 'V3_FROZEN (%)', data: navs.map(n => n.v3_ret_pct), borderColor: '#3b82f6', tension: 0.25, borderWidth: 2, pointRadius: 2.5 },
+        { label: 'Nifty 50 (%)', data: navs.map(n => n.nifty50_ret_pct), borderColor: '#64748b', borderDash: [5, 5], tension: 0.25, borderWidth: 1.5, pointRadius: 0 }
       ]
     },
     options: {
-      plugins: { legend: { labels: { color: '#cbd5e1' } } },
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: '#cbd5e1', font: { family: 'JetBrains Mono', size: 11 } } } },
       scales: {
-        x: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } },
-        y: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } }
+        x: { ticks: { color: '#7da2c4', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: 'rgba(34,211,238,0.08)' } },
+        y: { ticks: { color: '#7da2c4', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: 'rgba(34,211,238,0.08)' } }
       }
     }
   });
-  const eb = document.getElementById('eventsBody');
-  if (eb) {
-    eb.innerHTML = (data.events || []).slice(0, 15).map(e => {
-      const cls = e.severity === 'ERROR' ? 'neg' : (e.severity === 'WARNING' ? 'amber' : 'muted');
-      const det = JSON.stringify(e.details || {}).slice(0, 140);
-      return `<tr>
-        <td class="mono">${(e.timestamp_utc || '').replace('T', ' ').replace('Z', '')}</td>
-        <td class="${cls}"><strong>${e.severity || 'INFO'}</strong></td>
-        <td>${e.event_type || ''}</td>
-        <td class="mono">${det}</td>
-      </tr>`;
-    }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--muted);">No operational events logged yet.</td></tr>';
-  }
 }
 
 async function submitToken() {
@@ -778,15 +1322,17 @@ async function submitToken() {
   const res = await fetch('/api/kite_token', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({request_token: val}) });
   if (res.status === 401) { window.location.replace('/login'); return; }
   const j = await res.json();
-  document.getElementById('toast').textContent = j.ok ? 'Kite Connected!' : ('Error: ' + j.error);
+  const msg = j.ok ? 'Kite telemetry link established.' : ('Kite auth failed: ' + j.error);
+  document.getElementById('toast').textContent = msg;
+  jarvisSay(msg);
   document.getElementById('reqTokenInput').value = '';
   fetchState();
 }
 
 async function runEodSync(sendTg) {
-  const label = sendTg ? 'Refresh EOD mark-to-market snapshot & send Telegram briefing (ZERO trades)?' : 'Refresh EOD mark-to-market snapshot (ZERO trades)?';
+  const label = sendTg ? 'Refresh EOD mark-to-market snapshot & dispatch Telegram briefing (ZERO trades)?' : 'Refresh EOD mark-to-market snapshot (ZERO trades)?';
   if (!window.confirm(label)) return;
-  document.getElementById('toast').textContent = sendTg ? 'Refreshing EOD + Telegram...' : 'Refreshing EOD mark...';
+  document.getElementById('toast').textContent = sendTg ? 'Syncing EOD + Telegram...' : 'Syncing EOD mark...';
   const res = await fetch('/api/run_cycle', {
     method: 'POST',
     headers: {'Content-Type':'application/json'},
@@ -794,7 +1340,9 @@ async function runEodSync(sendTg) {
   });
   if (res.status === 401) { window.location.replace('/login'); return; }
   const j = await res.json();
-  document.getElementById('toast').textContent = `EOD Synced (${j.trade_date}, ${j.fills_count} fills)`;
+  const msg = `EOD mark synchronized (${j.trade_date || 'latest'}, ${j.fills_count || 0} fills).`;
+  document.getElementById('toast').textContent = msg;
+  jarvisSay(msg);
   fetchState();
 }
 
@@ -803,8 +1351,9 @@ async function doLogout() {
   window.location.replace('/login');
 }
 
+updateIstClock();
+setInterval(updateIstClock, 1000);
 fetchState();
-setInterval(fetchState, 30000);
 </script>
 </body>
 </html>
