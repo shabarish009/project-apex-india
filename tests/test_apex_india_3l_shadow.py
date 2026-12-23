@@ -589,3 +589,243 @@ def test_21_smart_kite_token_parser():
     assert extract_kite_request_token(f"/token {tok}") == tok
     # 6. Random chat text must NOT falsely trigger
     assert extract_kite_request_token("hello how is the portfolio doing today?") is None
+
+
+def _make_synthetic_panel(end_date: str, n_days: int = 280) -> tuple[dict, pd.Series]:
+    """Build a self-contained official-format NSE Bhavcopy panel (zero external cache dependency)."""
+    cal = pd.bdate_range(end=pd.Timestamp(end_date), periods=n_days)
+    rng = np.random.default_rng(42)
+    syms = [f"STK{i:03d}" for i in range(1, 131)]
+    rets = rng.normal(0.0008, 0.012, size=(n_days, len(syms)))
+    r_cc = pd.DataFrame(rets, index=cal, columns=syms)
+    r_co = pd.DataFrame(0.0, index=cal, columns=syms)
+    r_oc = r_cc.copy()
+    tr_px = (1.0 + r_cc).cumprod() * 500.0
+    raw_c = tr_px.copy()
+    raw_o = tr_px.copy()
+    # Deterministic turnover ranks so ranks 31..125 are always populated
+    tval_base = np.linspace(1e10, 1e8, len(syms))
+    tval = pd.DataFrame(np.tile(tval_base, (n_days, 1)), index=cal, columns=syms)
+
+    etfs = {}
+    for etf, base_px in (("GOLDBEES", 100.0), ("JUNIORBEES", 700.0), ("NIFTYBEES", 290.0), ("BANKBEES", 650.0)):
+        # Flat/downtrending GOLDBEES so Pod 4 stays inactive (Tier-2 LIQUIDCASE active)
+        if etf == "GOLDBEES":
+            px_arr = np.linspace(base_px * 1.05, base_px * 0.95, n_days)
+        else:
+            px_arr = np.linspace(base_px * 0.95, base_px * 1.05, n_days)
+        s = pd.Series(px_arr, index=cal)
+        er = s.pct_change().fillna(0.0)
+        etfs[etf] = pd.DataFrame(
+            {"open": s, "close": s, "prev_close": s.shift(1).bfill(), "turnover_inr": 1e9, "r_cc": er, "r_co": 0.0, "r_oc": er, "tr_px": s},
+            index=cal,
+        )
+
+    panel = {
+        "cal": cal,
+        "r_cc": r_cc,
+        "r_co": r_co,
+        "r_oc": r_oc,
+        "tr_px": tr_px,
+        "raw_c": raw_c,
+        "raw_o": raw_o,
+        "tval": tval,
+        "etfs": etfs,
+        "total_eq_symbols_on_disk": len(syms) + 4,
+        "total_eq_rows_on_disk": n_days * (len(syms) + 4),
+        "retained_candidate_symbols": len(syms),
+    }
+    nifty = pd.Series(np.linspace(22_000.0, 25_500.0, n_days), index=cal)
+    return panel, nifty
+
+
+def test_22_pod3_1520_to_1900_same_day_cycle_preserves_blocked_margin_and_0920_single_release(tmp_path, monkeypatch):
+    """
+    End-to-end daemon sequence test through run_shadow_cycle + run_pod3_morning_exit_all:
+      1. 15:20 IST on 2026-12-23 (Bhavcopy still at 2026-12-22): opens Pod 3 MTF and blocks margin.
+      2. 19:00 IST on 2026-12-23 (Bhavcopy refreshed to 2026-12-23): MUST NOT close Pod 3 or reuse blocked margin!
+      3. 09:20 IST on 2026-12-24: closes Pod 3 and releases blocked margin EXACTLY ONCE (idempotent on re-run).
+    """
+    import src.apex_india_virtual_broker as vb
+
+    panel_d1, nifty_d1 = _make_synthetic_panel("2026-12-22")
+    panel_d2, nifty_d2 = _make_synthetic_panel("2026-12-23")
+    active = {"panel": panel_d1, "nifty": nifty_d1}
+
+    monkeypatch.setattr(vb, "update_official_nse_cache", lambda *a, **kw: active.update(panel=panel_d2, nifty=nifty_d2))
+    monkeypatch.setattr(vb, "load_complete_bhavcopy_panel", lambda *a, **kw: active["panel"])
+    monkeypatch.setattr(vb, "load_nifty50_official", lambda *a, **kw: active["nifty"])
+    monkeypatch.setattr(vb, "_latest_bhav_symbol_close", lambda sym: 117.56 if sym == "LIQUIDCASE" else None)
+    monkeypatch.setattr(vb, "fetch_kite_ltps", lambda syms, *a, **kw: {"NIFTYBEES": 300.0, "BANKBEES": 650.0, "LIQUIDCASE": 117.56})
+
+    state_path = tmp_path / "state.json"
+    nav_path = tmp_path / "nav.jsonl"
+
+    # 1. 15:20 IST on 2026-12-23 (Bhavcopy still at 2026-12-22): trigger NIFTY > +0.75%
+    r1520 = vb.run_shadow_cycle(
+        refresh_nse=False,
+        evaluate_pod3=True,
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        nav_path=nav_path,
+        override_intraday_rets=(0.009, 0.002),
+        execution_date="2026-12-23",
+    )
+    st_after_1520 = vb.load_broker_state(state_path)
+    v4_1520 = st_after_1520["tracks"]["V4_4POD"]
+    assert v4_1520["pod3_overnight"] is not None
+    assert v4_1520["pod3_overnight"]["entry_date"] == "2026-12-23"
+    blocked_1520 = v4_1520["blocked_mtf_margin_inr"]
+    assert blocked_1520 > 30_000.0
+    assert v4_1520["cash_inr"] >= 0.0
+    assert r1520["summaries"]["V4_4POD"]["blocked_mtf_margin_inr"] == blocked_1520
+
+    # 2. 19:00 IST on 2026-12-23 (Bhavcopy refreshes to 2026-12-23): Pod 3 MUST remain open & margin MUST stay blocked!
+    vb.run_shadow_cycle(
+        refresh_nse=True,
+        evaluate_pod3=False,
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        nav_path=nav_path,
+        execution_date="2026-12-23",
+    )
+    st_after_1900 = vb.load_broker_state(state_path)
+    v4_1900 = st_after_1900["tracks"]["V4_4POD"]
+    assert v4_1900["pod3_overnight"] is not None
+    assert v4_1900["pod3_overnight"]["entry_date"] == "2026-12-23"
+    assert v4_1900["blocked_mtf_margin_inr"] == blocked_1520
+    assert v4_1900["cash_inr"] >= 0.0
+
+    # 3. 09:20 IST on 2026-12-24: exact single margin release + realised P&L + MTF interest
+    cash_before_exit = v4_1900["cash_inr"]
+    leg = v4_1900["pod3_overnight"]["legs"]["NIFTYBEES"]
+    ex1 = vb.run_pod3_morning_exit_all(
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        override_prices={"NIFTYBEES": 303.0, "BANKBEES": 655.0},
+        exit_date="2026-12-24",
+    )
+    assert ex1["fills_count"] >= 2  # V4 + V3 each exit NIFTYBEES
+    st_after_0920 = vb.load_broker_state(state_path)
+    v4_0920 = st_after_0920["tracks"]["V4_4POD"]
+    assert v4_0920["pod3_overnight"] is None
+    assert v4_0920["blocked_mtf_margin_inr"] == 0.0
+
+    exp_gross_pnl = leg["qty"] * (303.0 - leg["entry_price"])
+    exp_interest = round(leg["funded_inr"] * vb.MTF_DAILY_RATE * 1, 2)
+    exp_exit_chg = round(vb.MTF_BROK_PER_SIDE_INR + leg["qty"] * 303.0 * vb.ETF_POD3_HALF_SPREAD, 2)
+    exp_cash = round(cash_before_exit + blocked_1520 + round(exp_gross_pnl - exp_exit_chg - exp_interest, 2), 2)
+    assert abs(v4_0920["cash_inr"] - exp_cash) < 0.02
+
+    # Second 09:20 exit call MUST be a strict no-op (never releases margin twice!)
+    ex2 = vb.run_pod3_morning_exit_all(
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        override_prices={"NIFTYBEES": 303.0, "BANKBEES": 655.0},
+        exit_date="2026-12-24",
+    )
+    assert ex2["fills_count"] == 0
+    assert vb.load_broker_state(state_path)["tracks"]["V4_4POD"]["cash_inr"] == v4_0920["cash_inr"]
+
+
+def test_23_pod3_atomic_price_validation_prevents_partial_margin_leak_or_double_release(tmp_path):
+    """Missing price on a second Pod 3 leg must fail atomically with zero cash/margin mutation."""
+    from src.apex_india_virtual_broker import _new_track, enter_pod3_overnight, exit_pod3_overnight
+
+    tr = _new_track("V4_4POD", capital_inr=300_000.0)
+    tr["cash_inr"] = 120_000.0
+    blotter = tmp_path / "blotter_atomic.jsonl"
+
+    p3_eval = evaluate_pod3_ind_on_rip(0.009, 0.013, free_cash_inr=120_000.0, core_invested_inr=180_000.0)
+    # Missing BANKBEES price at entry -> MUST NOT deduct NIFTYBEES margin or write blotter!
+    with pytest.raises(IndiaShadowDataError, match="BANKBEES"):
+        enter_pod3_overnight(tr, p3_eval, prices={"NIFTYBEES": 300.0}, trade_date="2026-12-22", blotter_path=blotter)
+    assert tr["cash_inr"] == 120_000.0
+    assert tr["blocked_mtf_margin_inr"] == 0.0
+    assert tr["pod3_overnight"] is None
+    assert not blotter.exists()
+
+    # Valid entry with both prices
+    enter_pod3_overnight(
+        tr, p3_eval, prices={"NIFTYBEES": 300.0, "BANKBEES": 650.0}, trade_date="2026-12-22", blotter_path=blotter
+    )
+    cash_open = tr["cash_inr"]
+    blocked_open = tr["blocked_mtf_margin_inr"]
+    assert blocked_open > 0.0
+
+    # Missing NIFTYBEES exit price -> BANKBEES MUST NOT partially exit or partially release margin!
+    with pytest.raises(IndiaShadowDataError, match="NIFTYBEES"):
+        exit_pod3_overnight(tr, prices={"BANKBEES": 655.0}, exit_date="2026-12-23", blotter_path=blotter)
+    assert tr["cash_inr"] == cash_open
+    assert tr["blocked_mtf_margin_inr"] == blocked_open
+    assert tr["pod3_overnight"] is not None
+
+    # Complete exit succeeds cleanly and releases blocked margin exactly once
+    exit_pod3_overnight(
+        tr, prices={"NIFTYBEES": 303.0, "BANKBEES": 655.0}, exit_date="2026-12-23", blotter_path=blotter
+    )
+    assert tr["blocked_mtf_margin_inr"] == 0.0
+    assert tr["pod3_overnight"] is None
+
+
+def test_24_liquidcase_50aa_vs_gold_etf_and_invalid_tax_class_guard():
+    """Proves LIQUIDCASE always routes to Section 50AA (never Gold LTCG), GOLDBEES gets Gold ETF LTCG, and invalid classes fail closed."""
+    tl = IndiaFIFOTaxLedger(use_historical_rates=True)
+
+    # Even without explicit tax_asset_class, LIQUIDCASE with is_equity_stt=False must infer SPECIFIED_DEBT_MF_50AA!
+    tl.record_buy("LIQUIDCASE", pd.Timestamp("2025-01-10"), 1000, 100.0, is_equity_stt=False)
+    lc_evs = tl.record_sell("LIQUIDCASE", pd.Timestamp("2026-06-15"), 1000, 110.0)
+    assert lc_evs[0].holding_days > 365
+    assert lc_evs[0].bucket == "SLAB_NON_EQUITY"
+
+    # GOLDBEES held >365d post-Budget-2024 must receive Gold ETF 12.5% LTCG (NOT slab!)
+    tl.record_buy("GOLDBEES", pd.Timestamp("2025-01-10"), 1000, 100.0, is_equity_stt=False)
+    gb_evs = tl.record_sell("GOLDBEES", pd.Timestamp("2026-06-15"), 1000, 110.0)
+    assert gb_evs[0].holding_days > 365
+    assert gb_evs[0].bucket == "GOLD_LTCG_125"
+
+    sched = {r["fy"]: r for r in tl.compute_fy_tax_schedule()}
+    # LIQUIDCASE ₹10,000 @ 30% * 1.04 = ₹3,120; GOLDBEES ₹10,000 @ 12.5% * 1.04 = ₹1,300 -> total ₹4,420
+    assert abs(sched["FY2026-27"]["total_tax_inr"] - 4_420.0) < 0.01
+
+    with pytest.raises(ValueError, match="Unknown tax_asset_class"):
+        tl.record_buy("LIQUIDCASE", pd.Timestamp("2026-01-01"), 10, 100.0, is_equity_stt=False, tax_asset_class="BAD_CLASS")
+
+
+def test_25_fy2024_25_ltcg_boundary_dates_and_loss_setoff():
+    """Proves exact 2024-07-22 vs 2024-07-23 LTCG cutoff dates and intra-year pre/post loss setoff in FY2024-25."""
+    # 1. Exact pre-cutoff boundary (2024-07-22): 10% rate, ₹1,00,000 cap
+    tl_pre = IndiaFIFOTaxLedger(use_historical_rates=True)
+    tl_pre.record_buy("STK1", pd.Timestamp("2022-01-01"), 100, 1000.0, tax_asset_class="EQUITY_STT")
+    tl_pre.record_sell("STK1", pd.Timestamp("2024-07-22"), 100, 1800.0)  # +₹80,000 fully under ₹1L cap
+    s_pre = tl_pre.compute_fy_tax_schedule()[0]
+    assert s_pre["ltcg_exemption_inr"] == 100_000.0
+    assert s_pre["ltcg_rate"] == 0.10
+    assert s_pre["tax_ltcg_112a_inr"] == 0.0
+
+    # 2. Exact post-cutoff boundary (2024-07-23): 12.5% rate, ₹1,25,000 exemption
+    tl_post = IndiaFIFOTaxLedger(use_historical_rates=True)
+    tl_post.record_buy("STK2", pd.Timestamp("2022-01-01"), 100, 1000.0, tax_asset_class="EQUITY_STT")
+    tl_post.record_sell("STK2", pd.Timestamp("2024-07-23"), 100, 3000.0)  # +₹2,00,000 -> ₹75k * 12.5% * 1.04 = ₹9,750
+    s_post = tl_post.compute_fy_tax_schedule()[0]
+    assert s_post["ltcg_exemption_inr"] == 125_000.0
+    assert abs(s_post["tax_ltcg_112a_inr"] - 9_750.0) < 0.01
+
+    # 3. Pre-cutoff LTCL (-₹50,000) + Post-cutoff LTCG (+₹2,00,000) -> net ₹1,50,000 post-cutoff -> ₹25k * 12.5% * 1.04 = ₹3,250
+    tl_mix1 = IndiaFIFOTaxLedger(use_historical_rates=True)
+    tl_mix1.record_buy("LOSS1", pd.Timestamp("2022-01-01"), 100, 1000.0, tax_asset_class="EQUITY_STT")
+    tl_mix1.record_sell("LOSS1", pd.Timestamp("2024-06-15"), 100, 500.0)
+    tl_mix1.record_buy("GAIN1", pd.Timestamp("2022-01-01"), 100, 1000.0, tax_asset_class="EQUITY_STT")
+    tl_mix1.record_sell("GAIN1", pd.Timestamp("2024-09-15"), 100, 3000.0)
+    s_mix1 = tl_mix1.compute_fy_tax_schedule()[0]
+    assert abs(s_mix1["tax_ltcg_112a_inr"] - 3_250.0) < 0.01
+
+    # 4. Pre-cutoff LTCG (+₹2,00,000) + Post-cutoff LTCL (-₹50,000) -> net ₹1,50,000 pre-cutoff -> ₹50k * 10% * 1.04 = ₹5,200
+    tl_mix2 = IndiaFIFOTaxLedger(use_historical_rates=True)
+    tl_mix2.record_buy("GAIN2", pd.Timestamp("2022-01-01"), 100, 1000.0, tax_asset_class="EQUITY_STT")
+    tl_mix2.record_sell("GAIN2", pd.Timestamp("2024-06-15"), 100, 3000.0)
+    tl_mix2.record_buy("LOSS2", pd.Timestamp("2022-01-01"), 100, 1000.0, tax_asset_class="EQUITY_STT")
+    tl_mix2.record_sell("LOSS2", pd.Timestamp("2024-09-15"), 100, 500.0)
+    s_mix2 = tl_mix2.compute_fy_tax_schedule()[0]
+    assert abs(s_mix2["tax_ltcg_112a_inr"] - 5_200.0) < 0.01
+

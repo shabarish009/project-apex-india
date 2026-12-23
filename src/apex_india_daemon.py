@@ -160,13 +160,13 @@ def main() -> None:
             elif hhmm == "15:20" and (dstr, "15:20") not in fired:
                 fired.add((dstr, "15:20"))
                 try:
-                    run_shadow_cycle(refresh_nse=False, evaluate_pod3=True, send_telegram=True)
+                    run_shadow_cycle(refresh_nse=False, evaluate_pod3=True, send_telegram=True, execution_date=dstr)
                 except Exception as e:
                     send_telegram_alert(f"*APEX-INDIA 15:20 IST Error:* `{e}`")
             elif hhmm == "19:00" and (dstr, "19:00") not in fired:
                 fired.add((dstr, "19:00"))
                 try:
-                    run_shadow_cycle(refresh_nse=True, evaluate_pod3=False, send_telegram=True)
+                    run_shadow_cycle(refresh_nse=True, evaluate_pod3=False, send_telegram=True, execution_date=dstr)
                 except Exception as e:
                     send_telegram_alert(f"*APEX-INDIA 19:00 IST Bhavcopy Sync Error:* `{e}`")
 

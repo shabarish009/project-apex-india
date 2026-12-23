@@ -162,6 +162,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="bar-bg"><div id="levBar" class="bar-fill" style="width:0%"></div></div>
       <div class="kpi-sub" style="margin-top:10px;">
         <div>Pod 3 Overnight MTF Notional: <strong id="p3Notional">₹0</strong></div>
+        <div>Pod 3 Blocked MTF Margin: <strong id="p3Blocked">₹0</strong></div>
         <div>Pod 3 Unrealised P&L: <strong id="p3Pnl">₹0</strong></div>
         <div>Usable MTF Cash (90% RMS rule): <strong id="usableCash">₹0</strong></div>
         <div>Last Official Bhavcopy Cutoff: <strong id="bhavDate">—</strong></div>
@@ -198,11 +199,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       </div>
     </div>
     <div class="card">
-      <h3>Live Indian FIFO Tax Ledger (Sec 111A / 112A)</h3>
+      <h3>Live Indian FIFO Tax Ledger (Sec 111A / 112A / 50AA)</h3>
       <div style="overflow-x:auto;">
         <table>
           <thead>
-            <tr><th>FY</th><th class="num">STCG 20.8%</th><th class="num">LTCG 13%</th><th class="num">Tax Due (₹)</th></tr>
+            <tr><th>FY</th><th class="num">Taxable STCG</th><th class="num">Taxable LTCG</th><th class="num">Slab / 50AA</th><th class="num">Tax Due (₹)</th></tr>
           </thead>
           <tbody id="taxBody"></tbody>
         </table>
@@ -258,7 +259,7 @@ function render(data) {
   const reg = tr.regime ? tr.regime.label : 'INITIALIZING';
   document.getElementById('kpiRegime').textContent = reg;
   document.getElementById('kpiGold').textContent = currentTrack === 'V4_4POD'
-    ? ('Pod 4 Gold-INR: ' + (tr.pod4_gold_active ? 'ACTIVE (20% GOLDBEES)' : 'CASH (LIQUIDBEES)'))
+    ? ('Pod 4 Gold-INR: ' + (tr.pod4_gold_active ? 'ACTIVE (20% GOLDBEES)' : 'TIER-2 TREASURY (LIQUIDCASE)'))
     : 'Frozen v3.0 (No Pod 4)';
 
   document.getElementById('kpiTax').textContent = fmtINR(tr.total_tax_accrued_inr);
@@ -267,6 +268,7 @@ function render(data) {
   document.getElementById('levVal').textContent = tr.combined_leverage.toFixed(2) + '×';
   document.getElementById('levBar').style.width = Math.min(100, (tr.combined_leverage / 2.5) * 100) + '%';
   document.getElementById('p3Notional').textContent = fmtINR(tr.pod3_overnight_notional_inr);
+  document.getElementById('p3Blocked').textContent = fmtINR(tr.blocked_mtf_margin_inr);
   document.getElementById('p3Pnl').textContent = fmtINR(tr.pod3_unrealised_pnl_inr);
   document.getElementById('usableCash').textContent = fmtINR(tr.free_cash_inr * 0.90);
 
@@ -291,7 +293,7 @@ function render(data) {
   bb.innerHTML = (data.blotter || []).slice(0, 25).map(b => `<tr>
     <td>${b.trade_date}</td>
     <td>${b.track}</td>
-    <td class="${b.side === 'BUY' ? 'pos' : 'neg'}"><strong>${b.side}</strong></td>
+    <td class="${(b.side || '').startsWith('BUY') ? 'pos' : 'neg'}"><strong>${b.side}</strong></td>
     <td>${b.symbol}</td>
     <td class="num">${b.qty}</td>
     <td class="num">${fmtINR(b.fill_price_inr)}</td>
@@ -302,10 +304,11 @@ function render(data) {
   const tb = document.getElementById('taxBody');
   tb.innerHTML = (tr.tax_schedule || []).map(r => `<tr>
     <td>${r.fy}</td>
-    <td class="num">${fmtINR(r.net_stcg_inr || 0)}</td>
-    <td class="num">${fmtINR(r.net_ltcg_inr || 0)}</td>
+    <td class="num">${fmtINR(r.taxable_stcg_inr || 0)}</td>
+    <td class="num">${fmtINR(r.taxable_ltcg_inr || 0)}</td>
+    <td class="num">${fmtINR(r.gross_slab_inr || 0)}</td>
     <td class="num"><strong>${fmtINR(r.total_tax_inr || 0)}</strong></td>
-  </tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--muted);">No realised FY tax events yet.</td></tr>';
+  </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);">No realised FY tax events yet.</td></tr>';
 
   // Equity curve chart
   const navs = data.nav_history || [];

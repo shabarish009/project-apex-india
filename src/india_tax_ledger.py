@@ -73,6 +73,24 @@ def indian_fy(dt: pd.Timestamp) -> str:
     return f"FY{start_yr}-{(start_yr + 1) % 100:02d}"
 
 
+VALID_TAX_ASSET_CLASSES = frozenset({"EQUITY_STT", "GOLD_ETF", "SPECIFIED_DEBT_MF_50AA"})
+
+
+def infer_tax_asset_class(symbol: str, is_equity_stt: bool = True) -> str:
+    """
+    Deterministic tax asset class inference:
+      - EQUITY_STT              : STT-paid NSE equities & equity ETFs (Sec 111A / 112A)
+      - SPECIFIED_DEBT_MF_50AA  : Liquid/TREPS/debt ETFs like LIQUIDCASE, LIQUIDBEES (Sec 50AA slab)
+      - GOLD_ETF                : Domestic Gold ETFs like GOLDBEES (Gold ETF LTCG/slab rules)
+    """
+    if is_equity_stt:
+        return "EQUITY_STT"
+    sym_u = str(symbol or "").strip().upper()
+    if sym_u.startswith("LIQUID"):
+        return "SPECIFIED_DEBT_MF_50AA"
+    return "GOLD_ETF"
+
+
 @dataclass
 class TaxLot:
     symbol: str
@@ -94,7 +112,7 @@ class RealisedGainEvent:
     buy_price: float
     sell_price: float
     realised_pnl_inr: float
-    bucket: str  # "STCG_111A", "LTCG_112A", "SLAB_NON_EQUITY"
+    bucket: str  # "STCG_111A", "LTCG_112A", "SLAB_NON_EQUITY", "GOLD_LTCG_20", "GOLD_LTCG_125"
 
 
 @dataclass
@@ -117,7 +135,14 @@ class IndiaFIFOTaxLedger:
     ) -> None:
         if qty <= 0.0:
             return
-        ac = tax_asset_class or ("EQUITY_STT" if is_equity_stt else "GOLD_ETF")
+        if tax_asset_class is not None:
+            if tax_asset_class not in VALID_TAX_ASSET_CLASSES:
+                raise ValueError(
+                    f"Unknown tax_asset_class={tax_asset_class!r}; expected one of {sorted(VALID_TAX_ASSET_CLASSES)}"
+                )
+            ac = tax_asset_class
+        else:
+            ac = infer_tax_asset_class(symbol, is_equity_stt=is_equity_stt)
         self.lots.setdefault(symbol, deque()).append(
             TaxLot(
                 symbol=symbol,
@@ -147,7 +172,7 @@ class IndiaFIFOTaxLedger:
             take = min(rem, lot.qty)
             h_days = int((sell_dt - lot.buy_date).days)
             pnl = take * (float(price) - lot.buy_price)
-            ac = getattr(lot, "tax_asset_class", "EQUITY_STT" if lot.is_equity_stt else "GOLD_ETF")
+            ac = getattr(lot, "tax_asset_class", None) or infer_tax_asset_class(symbol, is_equity_stt=lot.is_equity_stt)
             if ac == "SPECIFIED_DEBT_MF_50AA":
                 # Section 50AA (Liquid/Debt ETFs acquired on/after 1 Apr 2023): always slab-rate deemed STCG
                 bucket = "SLAB_NON_EQUITY"
@@ -303,7 +328,11 @@ class IndiaFIFOTaxLedger:
                 taxable_lt = taxable_pre_lt + taxable_post_lt
                 tax_lt = (taxable_pre_lt * 0.10 + taxable_post_lt * 0.125) * mult_fy
                 lt_exemp = exemp_eff
-                lt_rate_eff = (tax_lt / (taxable_lt * mult_fy)) if taxable_lt > 1e-6 else lt_rate_def
+                lt_rate_eff = (
+                    (tax_lt / (taxable_lt * mult_fy))
+                    if taxable_lt > 1e-6
+                    else (0.10 if post_net <= 1e-6 else 0.125)
+                )
             else:
                 taxable_lt = max(0.0, net_lt - lt_exemp) if lt_rate_def > 0.0 else 0.0
                 tax_lt = taxable_lt * lt_rate_def * mult_fy

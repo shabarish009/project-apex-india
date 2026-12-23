@@ -44,7 +44,7 @@ from src.apex_india_3l_shadow import (
     default_zerodha_mtf_snapshot,
     evaluate_pod3_ind_on_rip,
 )
-from src.india_tax_ledger import IndiaFIFOTaxLedger
+from src.india_tax_ledger import IndiaFIFOTaxLedger, infer_tax_asset_class
 from src.nse_bhavcopy_loader import (
     FULL_BHAV_PARQUET,
     load_complete_bhavcopy_panel,
@@ -315,6 +315,7 @@ def compute_v4_pod2_target(
             "price": float(juniorbees_price),
             "pod": "POD2",
             "is_equity_stt": True,
+            "tax_asset_class": "EQUITY_STT",
         }
     }
 
@@ -469,7 +470,7 @@ def _reconstruct_tax_ledger(track: dict[str, Any]) -> IndiaFIFOTaxLedger:
                 is_equity_stt=bool(l.get("is_equity_stt", True)),
                 tax_asset_class=str(
                     l.get("tax_asset_class")
-                    or ("EQUITY_STT" if l.get("is_equity_stt", True) else ("SPECIFIED_DEBT_MF_50AA" if sym in ("LIQUIDCASE", "LIQUIDBEES") else "GOLD_ETF"))
+                    or infer_tax_asset_class(sym, is_equity_stt=bool(l.get("is_equity_stt", True)))
                 ),
             )
             for l in lots
@@ -487,7 +488,9 @@ def _save_tax_ledger_to_track(track: dict[str, Any], ledger: IndiaFIFOTaxLedger)
                 "qty": round(l.qty, 6),
                 "buy_price": round(l.buy_price, 4),
                 "is_equity_stt": bool(l.is_equity_stt),
-                "tax_asset_class": str(getattr(l, "tax_asset_class", "EQUITY_STT" if l.is_equity_stt else "GOLD_ETF")),
+                "tax_asset_class": str(
+                    getattr(l, "tax_asset_class", None) or infer_tax_asset_class(sym, is_equity_stt=bool(l.is_equity_stt))
+                ),
             }
             for l in q
             if l.qty > 1e-9
@@ -519,10 +522,9 @@ def enter_pod3_overnight(
 
     snap = pod3_eval.get("broker_mtf_snapshot") or default_zerodha_mtf_snapshot()
     syms_cfg = snap.get("symbols", {})
-    ledger = _reconstruct_tax_ledger(track)
-    legs: dict[str, dict[str, Any]] = {}
-    fills: list[dict[str, Any]] = []
 
+    # Fail-closed atomic pre-validation: verify ALL triggered leg prices before mutating cash/blocked margin
+    validated_legs: list[tuple[str, float, float]] = []
     for sym, not_key in (("NIFTYBEES", "niftybees_notional_inr"), ("BANKBEES", "bankbees_notional_inr")):
         target_not = float(pod3_eval.get(not_key, 0.0))
         if target_not <= 0.0:
@@ -530,6 +532,13 @@ def enter_pod3_overnight(
         px = float(prices.get(sym, 0.0))
         if px <= 0.0 or not math.isfinite(px):
             raise IndiaShadowDataError(f"Missing live/valid 15:20 price for Pod 3 {sym}")
+        validated_legs.append((sym, target_not, px))
+
+    ledger = _reconstruct_tax_ledger(track)
+    legs: dict[str, dict[str, Any]] = {}
+    fills: list[dict[str, Any]] = []
+
+    for sym, target_not, px in validated_legs:
         qty = int(math.floor(target_not / px))
         if qty <= 0:
             continue
@@ -606,16 +615,21 @@ def exit_pod3_overnight(
     if not p3 or not p3.get("legs"):
         return []
 
+    # Fail-closed atomic pre-validation: verify ALL open leg exit prices before releasing any margin
+    validated_exits: list[tuple[str, dict[str, Any], float]] = []
+    for sym, leg in sorted(p3["legs"].items()):
+        xp = float(prices.get(sym, 0.0))
+        if xp <= 0.0 or not math.isfinite(xp):
+            raise IndiaShadowDataError(f"Missing live/valid 09:20 exit price for Pod 3 {sym}")
+        validated_exits.append((sym, leg, xp))
+
     ledger = _reconstruct_tax_ledger(track)
     fills: list[dict[str, Any]] = []
     nights = max(1, int((pd.Timestamp(exit_date) - pd.Timestamp(p3["entry_date"])).days))
 
-    for sym, leg in sorted(p3["legs"].items()):
+    for sym, leg, xp in validated_exits:
         qty = int(leg["qty"])
         ep = float(leg["entry_price"])
-        xp = float(prices.get(sym, 0.0))
-        if xp <= 0.0 or not math.isfinite(xp):
-            raise IndiaShadowDataError(f"Missing live/valid 09:20 exit price for Pod 3 {sym}")
         funded = float(leg["funded_inr"])
         gross_exit = qty * xp
         gross_pnl = qty * (xp - ep)
@@ -758,9 +772,7 @@ def _execute_virtual_rebalance(
             track["total_charges_inr"] = round(track["total_charges_inr"] + txn_cost, 2)
 
             is_eq_stt = bool(targets[sym].get("is_equity_stt", sym not in ("GOLDBEES", "LIQUIDCASE", "LIQUIDBEES")))
-            tax_ac = targets[sym].get("tax_asset_class") or (
-                "EQUITY_STT" if is_eq_stt else ("SPECIFIED_DEBT_MF_50AA" if sym in ("LIQUIDCASE", "LIQUIDBEES") else "GOLD_ETF")
-            )
+            tax_ac = targets[sym].get("tax_asset_class") or infer_tax_asset_class(sym, is_equity_stt=is_eq_stt)
             ledger.record_buy(sym, pd.Timestamp(trade_date), buy_q, px, is_equity_stt=is_eq_stt, tax_asset_class=tax_ac)
 
             if sym in pos:
@@ -770,6 +782,7 @@ def _execute_virtual_rebalance(
                 pos[sym]["qty"] = new_q
                 pos[sym]["avg_price"] = round((old_q * old_avg + buy_q * px) / new_q, 2)
                 pos[sym]["last_price"] = round(px, 2)
+                pos[sym]["tax_asset_class"] = tax_ac
             else:
                 pos[sym] = {
                     "qty": buy_q,
@@ -778,6 +791,7 @@ def _execute_virtual_rebalance(
                     "pod": targets[sym]["pod"],
                     "entry_date": trade_date,
                     "is_equity_stt": is_eq_stt,
+                    "tax_asset_class": tax_ac,
                 }
 
             fills.append(
@@ -898,12 +912,14 @@ def run_shadow_cycle(
     nav_path: Path = VP_NAV_PATH,
     secrets_path: Path = DEFAULT_EXTERNAL_SECRETS,
     override_intraday_rets: tuple[float, float] | None = None,
+    execution_date: str | None = None,
 ) -> dict[str, Any]:
     """
     Execute one complete, strictly causal, stateful virtual paper-trading cycle for BOTH tracks
     (V4_4POD and V3_FROZEN) with:
       - Separate SHA-256 blotters & separate unified FIFO tax ledgers
-      - Explicit exit of any stale overnight Pod 3 legs BEFORE rebalancing
+      - Explicit exit of any prior-session overnight Pod 3 legs BEFORE rebalancing (strictly > entry_date,
+        so a same-day 19:00 IST Bhavcopy refresh NEVER prematurely closes a 15:20 IST Pod 3 entry!)
       - Dedicated V4 Pod 2 (`T-2 15:20`) target generator
       - Fail-closed Pod 4 Gold freshness guard
       - 0.0% fictional yield on idle MTF cash
@@ -916,13 +932,20 @@ def run_shadow_cycle(
     nifty = load_nifty50_official(panel["cal"])
     cal = panel["cal"]
     cutoff_dt = pd.Timestamp(cal[-1]).normalize()
-    trade_date = str(cutoff_dt.date())
+    if execution_date is not None:
+        exec_dt = pd.Timestamp(execution_date).normalize()
+    elif evaluate_pod3 and override_intraday_rets is None:
+        # Live 15:20 IST session executes on today's IST date even before today's 19:00 Bhavcopy arrives
+        exec_dt = pd.Timestamp(dt.datetime.now(IST).date())
+    else:
+        exec_dt = cutoff_dt
+    trade_date = str(exec_dt.date())
 
     state = load_broker_state(state_path)
     n50_last = float(nifty.reindex(cal).ffill().iloc[-1])
     if state.get("nifty50_start_close") is None:
         state["nifty50_start_close"] = round(n50_last, 2)
-    state["last_bhavcopy_date"] = trade_date
+    state["last_bhavcopy_date"] = str(cutoff_dt.date())
 
     # Strict fail-closed Pod 4 Gold signal from official NSE Bhavcopy (auto-advances with cutoff_dt!)
     gold_series = _sanitized_official_gold_series(panel)
@@ -957,8 +980,10 @@ def run_shadow_cycle(
     for track_id, tr in state["tracks"].items():
         b_path = blotter_path_for_track(track_id, blotter_dir)
 
-        # 0. Safety: exit any prior-day overnight Pod 3 position BEFORE rebalancing
-        if tr.get("pod3_overnight") and tr["pod3_overnight"].get("entry_date") != trade_date:
+        # 0. Safety: exit any strictly prior-day overnight Pod 3 position BEFORE rebalancing.
+        # Strict `>` guarantees a same-day 19:00 IST cycle (even with refreshed or delayed Bhavcopy)
+        # NEVER prematurely exits today's 15:20 IST Pod 3 position or unblocks its MTF margin!
+        if tr.get("pod3_overnight") and exec_dt > pd.Timestamp(tr["pod3_overnight"]["entry_date"]).normalize():
             all_fills.extend(exit_pod3_overnight(tr, prices, trade_date, b_path))
 
         # 0.0% fictional yield on idle free MTF cash (no automatic RF credit!)
@@ -970,10 +995,10 @@ def run_shadow_cycle(
             nifty=nifty,
             state=tr.get("shadow_state"),
             capital_inr=nav,
-            target_trade_date=cutoff_dt,
+            target_trade_date=exec_dt,
             intraday_index_rets=id_rets,
             mtf_snapshot=mtf_snap,
-            as_of_utc=dt.datetime(cutoff_dt.year, cutoff_dt.month, cutoff_dt.day, 18, 0, tzinfo=dt.timezone.utc),
+            as_of_utc=dt.datetime(exec_dt.year, exec_dt.month, exec_dt.day, 18, 0, tzinfo=dt.timezone.utc),
             max_staleness_days=10,
         )
         tr["shadow_state"] = new_sh_state
@@ -982,25 +1007,45 @@ def run_shadow_cycle(
         if track_id == "V3_FROZEN":
             for sym, info in rec["pod1_ex_top30_orders"].items():
                 px = float(prices.get(sym, info["ref_price_inr"]))
-                targets[sym] = {"qty": int(info["qty"]), "price": px, "pod": "POD1", "is_equity_stt": sym != "GOLDBEES"}
+                is_eq = sym != "GOLDBEES"
+                targets[sym] = {
+                    "qty": int(info["qty"]),
+                    "price": px,
+                    "pod": "POD1",
+                    "is_equity_stt": is_eq,
+                    "tax_asset_class": infer_tax_asset_class(sym, is_equity_stt=is_eq),
+                }
             for sym, info in rec["pod2_sip_orders"].items():
                 px = float(prices.get(sym, info["ref_price_inr"]))
-                targets[sym] = {"qty": int(info["qty"]), "price": px, "pod": "POD2", "is_equity_stt": True}
+                targets[sym] = {
+                    "qty": int(info["qty"]),
+                    "price": px,
+                    "pod": "POD2",
+                    "is_equity_stt": True,
+                    "tax_asset_class": "EQUITY_STT",
+                }
         else:
             # V4_4POD: 56% Pod 1 + 24% dedicated V4 Pod 2 (T-2 15:20) + 20% Pod 4 (DIAG_5A Gold)
             for sym, info in rec["pod1_ex_top30_orders"].items():
                 px = float(prices.get(sym, info["ref_price_inr"]))
                 scaled_q = int(math.floor(info["qty"] * 0.80))
                 if scaled_q > 0:
-                    targets[sym] = {"qty": scaled_q, "price": px, "pod": "POD1", "is_equity_stt": sym != "GOLDBEES"}
+                    is_eq = sym != "GOLDBEES"
+                    targets[sym] = {
+                        "qty": scaled_q,
+                        "price": px,
+                        "pod": "POD1",
+                        "is_equity_stt": is_eq,
+                        "tax_asset_class": infer_tax_asset_class(sym, is_equity_stt=is_eq),
+                    }
 
             # Dedicated V4 Pod 2 target generator (T-2 15:20 -> T+5 15:20)
-            p2_v4 = compute_v4_pod2_target(cutoff_dt, cal, nav, float(prices["JUNIORBEES"]), weight=0.24)
+            p2_v4 = compute_v4_pod2_target(exec_dt, cal, nav, float(prices["JUNIORBEES"]), weight=0.24)
             targets.update(p2_v4)
 
             # Pod 4 monthly refresh
             prev_p4_dt = pd.Timestamp(tr["pod4_rebalance_date"]) if tr.get("pod4_rebalance_date") else None
-            if prev_p4_dt is None or (cutoff_dt.year, cutoff_dt.month) != (prev_p4_dt.year, prev_p4_dt.month):
+            if prev_p4_dt is None or (exec_dt.year, exec_dt.month) != (prev_p4_dt.year, prev_p4_dt.month):
                 tr["pod4_gold_active"] = bool(gold_diag_up)
                 tr["pod4_rebalance_date"] = trade_date
 
@@ -1011,7 +1056,13 @@ def run_shadow_cycle(
                     if "GOLDBEES" in targets:
                         targets["GOLDBEES"]["qty"] += g_q
                     else:
-                        targets["GOLDBEES"] = {"qty": g_q, "price": g_px, "pod": "POD4_GOLD", "is_equity_stt": False}
+                        targets["GOLDBEES"] = {
+                            "qty": g_q,
+                            "price": g_px,
+                            "pod": "POD4_GOLD",
+                            "is_equity_stt": False,
+                            "tax_asset_class": "GOLD_ETF",
+                        }
 
             # Tier-2 Treasury Tranching: park structural multi-week idle cash (Pod 1 Bear Shield +
             # Pod 4 off-trend Gold) in real unpledged NSE:LIQUIDCASE; keep Pod 2 24% as 0% MTF cash!
