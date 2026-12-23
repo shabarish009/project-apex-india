@@ -1,0 +1,461 @@
+{
+  "created_utc": "2026-12-23T00:54:17Z",
+  "last_bhavcopy_date": "2026-12-22",
+  "last_updated_utc": "2026-12-23T00:54:20Z",
+  "mode": "PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS",
+  "nifty50_start_close": 25465.2,
+  "parameter_hash": "0df412ee4b2da82958e2cb76d5de13e873c66464c2c030a816121048dbd150e3",
+  "schema_version": "apex_india_virtual_broker_v4",
+  "tracks": {
+    "V3_FROZEN": {
+      "cash_inr": 100173.99,
+      "last_rebalance_date": "2026-12-22",
+      "pod3_overnight": null,
+      "pod4_gold_active": false,
+      "pod4_rebalance_date": null,
+      "positions": {
+        "DRREDDY": {
+          "avg_price": 1321.2,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 1321.2,
+          "pod": "POD1",
+          "qty": 22
+        },
+        "GLENMARK": {
+          "avg_price": 3330.8,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 3330.8,
+          "pod": "POD1",
+          "qty": 7
+        },
+        "HAL": {
+          "avg_price": 5750.0,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 5750.0,
+          "pod": "POD1",
+          "qty": 5
+        },
+        "INDIGO": {
+          "avg_price": 5473.0,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 5473.0,
+          "pod": "POD1",
+          "qty": 5
+        },
+        "PNB": {
+          "avg_price": 141.73,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 141.73,
+          "pod": "POD1",
+          "qty": 156
+        },
+        "SONACOMS": {
+          "avg_price": 965.95,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 965.95,
+          "pod": "POD1",
+          "qty": 29
+        },
+        "TFCILTD": {
+          "avg_price": 156.66,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 156.66,
+          "pod": "POD1",
+          "qty": 125
+        },
+        "TVSMOTOR": {
+          "avg_price": 4255.0,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 4255.0,
+          "pod": "POD1",
+          "qty": 5
+        }
+      },
+      "realised_events": [],
+      "shadow_state": {
+        "current_picks": [
+          "TFCILTD",
+          "SONACOMS",
+          "HAL",
+          "PNB",
+          "GLENMARK",
+          "INDIGO",
+          "TVSMOTOR",
+          "DRREDDY"
+        ],
+        "current_weekly_regime": {
+          "eq_frac": 1.0,
+          "ex_top30_breadth_pct": 52.6,
+          "gold_frac": 0.0,
+          "gold_uptrend": false,
+          "label": "RISK_ON_FULL",
+          "nifty_above_200dma": true
+        },
+        "data_snapshot_hashes": {},
+        "free_cash_inr": 100523.07,
+        "last_cutoff_date": "2026-12-22",
+        "last_trade_date": "2026-12-22",
+        "parameter_hash": "0df412ee4b2da82958e2cb76d5de13e873c66464c2c030a816121048dbd150e3",
+        "pending_pod3_overnight": null,
+        "pick_rebalance_date": "2026-12-22",
+        "positions": {
+          "DRREDDY": {
+            "pod": "POD1",
+            "qty": 22,
+            "ref_price_inr": 1321.2,
+            "value_inr": 29066.4
+          },
+          "GLENMARK": {
+            "pod": "POD1",
+            "qty": 7,
+            "ref_price_inr": 3330.8,
+            "value_inr": 23315.6
+          },
+          "HAL": {
+            "pod": "POD1",
+            "qty": 5,
+            "ref_price_inr": 5750.0,
+            "value_inr": 28750.0
+          },
+          "INDIGO": {
+            "pod": "POD1",
+            "qty": 5,
+            "ref_price_inr": 5473.0,
+            "value_inr": 27365.0
+          },
+          "PNB": {
+            "pod": "POD1",
+            "qty": 156,
+            "ref_price_inr": 141.73,
+            "value_inr": 22109.88
+          },
+          "SONACOMS": {
+            "pod": "POD1",
+            "qty": 29,
+            "ref_price_inr": 965.95,
+            "value_inr": 28012.55
+          },
+          "TFCILTD": {
+            "pod": "POD1",
+            "qty": 125,
+            "ref_price_inr": 156.66,
+            "value_inr": 19582.5
+          },
+          "TVSMOTOR": {
+            "pod": "POD1",
+            "qty": 5,
+            "ref_price_inr": 4255.0,
+            "value_inr": 21275.0
+          }
+        },
+        "regime_rebalance_date": "2026-12-22",
+        "schema_version": "apex_india_3l_shadow_state_v3"
+      },
+      "starting_capital_inr": 300000.0,
+      "tax_lots": {
+        "DRREDDY": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 1321.2,
+            "is_equity_stt": true,
+            "qty": 22.0
+          }
+        ],
+        "GLENMARK": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 3330.8,
+            "is_equity_stt": true,
+            "qty": 7.0
+          }
+        ],
+        "HAL": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 5750.0,
+            "is_equity_stt": true,
+            "qty": 5.0
+          }
+        ],
+        "INDIGO": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 5473.0,
+            "is_equity_stt": true,
+            "qty": 5.0
+          }
+        ],
+        "PNB": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 141.73,
+            "is_equity_stt": true,
+            "qty": 156.0
+          }
+        ],
+        "SONACOMS": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 965.95,
+            "is_equity_stt": true,
+            "qty": 29.0
+          }
+        ],
+        "TFCILTD": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 156.66,
+            "is_equity_stt": true,
+            "qty": 125.0
+          }
+        ],
+        "TVSMOTOR": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 4255.0,
+            "is_equity_stt": true,
+            "qty": 5.0
+          }
+        ]
+      },
+      "total_charges_inr": 349.08,
+      "total_dp_inr": 0.0,
+      "total_mtf_interest_inr": 0.0,
+      "total_rf_earned_inr": 0.0,
+      "track_id": "V3_FROZEN"
+    },
+    "V4_4POD": {
+      "cash_inr": 143242.38,
+      "last_rebalance_date": "2026-12-22",
+      "pod3_overnight": null,
+      "pod4_gold_active": false,
+      "pod4_rebalance_date": "2026-12-22",
+      "positions": {
+        "DRREDDY": {
+          "avg_price": 1321.2,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 1321.2,
+          "pod": "POD1",
+          "qty": 17
+        },
+        "GLENMARK": {
+          "avg_price": 3330.8,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 3330.8,
+          "pod": "POD1",
+          "qty": 5
+        },
+        "HAL": {
+          "avg_price": 5750.0,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 5750.0,
+          "pod": "POD1",
+          "qty": 4
+        },
+        "INDIGO": {
+          "avg_price": 5473.0,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 5473.0,
+          "pod": "POD1",
+          "qty": 4
+        },
+        "PNB": {
+          "avg_price": 141.73,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 141.73,
+          "pod": "POD1",
+          "qty": 124
+        },
+        "SONACOMS": {
+          "avg_price": 965.95,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 965.95,
+          "pod": "POD1",
+          "qty": 23
+        },
+        "TFCILTD": {
+          "avg_price": 156.66,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 156.66,
+          "pod": "POD1",
+          "qty": 100
+        },
+        "TVSMOTOR": {
+          "avg_price": 4255.0,
+          "entry_date": "2026-12-22",
+          "is_equity_stt": true,
+          "last_price": 4255.0,
+          "pod": "POD1",
+          "qty": 4
+        }
+      },
+      "realised_events": [],
+      "shadow_state": {
+        "current_picks": [
+          "TFCILTD",
+          "SONACOMS",
+          "HAL",
+          "PNB",
+          "GLENMARK",
+          "INDIGO",
+          "TVSMOTOR",
+          "DRREDDY"
+        ],
+        "current_weekly_regime": {
+          "eq_frac": 1.0,
+          "ex_top30_breadth_pct": 52.6,
+          "gold_frac": 0.0,
+          "gold_uptrend": false,
+          "label": "RISK_ON_FULL",
+          "nifty_above_200dma": true
+        },
+        "data_snapshot_hashes": {},
+        "free_cash_inr": 100523.07,
+        "last_cutoff_date": "2026-12-22",
+        "last_trade_date": "2026-12-22",
+        "parameter_hash": "0df412ee4b2da82958e2cb76d5de13e873c66464c2c030a816121048dbd150e3",
+        "pending_pod3_overnight": null,
+        "pick_rebalance_date": "2026-12-22",
+        "positions": {
+          "DRREDDY": {
+            "pod": "POD1",
+            "qty": 22,
+            "ref_price_inr": 1321.2,
+            "value_inr": 29066.4
+          },
+          "GLENMARK": {
+            "pod": "POD1",
+            "qty": 7,
+            "ref_price_inr": 3330.8,
+            "value_inr": 23315.6
+          },
+          "HAL": {
+            "pod": "POD1",
+            "qty": 5,
+            "ref_price_inr": 5750.0,
+            "value_inr": 28750.0
+          },
+          "INDIGO": {
+            "pod": "POD1",
+            "qty": 5,
+            "ref_price_inr": 5473.0,
+            "value_inr": 27365.0
+          },
+          "PNB": {
+            "pod": "POD1",
+            "qty": 156,
+            "ref_price_inr": 141.73,
+            "value_inr": 22109.88
+          },
+          "SONACOMS": {
+            "pod": "POD1",
+            "qty": 29,
+            "ref_price_inr": 965.95,
+            "value_inr": 28012.55
+          },
+          "TFCILTD": {
+            "pod": "POD1",
+            "qty": 125,
+            "ref_price_inr": 156.66,
+            "value_inr": 19582.5
+          },
+          "TVSMOTOR": {
+            "pod": "POD1",
+            "qty": 5,
+            "ref_price_inr": 4255.0,
+            "value_inr": 21275.0
+          }
+        },
+        "regime_rebalance_date": "2026-12-22",
+        "schema_version": "apex_india_3l_shadow_state_v3"
+      },
+      "starting_capital_inr": 300000.0,
+      "tax_lots": {
+        "DRREDDY": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 1321.2,
+            "is_equity_stt": true,
+            "qty": 17.0
+          }
+        ],
+        "GLENMARK": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 3330.8,
+            "is_equity_stt": true,
+            "qty": 5.0
+          }
+        ],
+        "HAL": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 5750.0,
+            "is_equity_stt": true,
+            "qty": 4.0
+          }
+        ],
+        "INDIGO": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 5473.0,
+            "is_equity_stt": true,
+            "qty": 4.0
+          }
+        ],
+        "PNB": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 141.73,
+            "is_equity_stt": true,
+            "qty": 124.0
+          }
+        ],
+        "SONACOMS": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 965.95,
+            "is_equity_stt": true,
+            "qty": 23.0
+          }
+        ],
+        "TFCILTD": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 156.66,
+            "is_equity_stt": true,
+            "qty": 100.0
+          }
+        ],
+        "TVSMOTOR": [
+          {
+            "buy_date": "2026-12-22",
+            "buy_price": 4255.0,
+            "is_equity_stt": true,
+            "qty": 4.0
+          }
+        ]
+      },
+      "total_charges_inr": 273.86,
+      "total_dp_inr": 0.0,
+      "total_mtf_interest_inr": 0.0,
+      "total_rf_earned_inr": 0.0,
+      "track_id": "V4_4POD"
+    }
+  }
+}
