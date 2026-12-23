@@ -1537,3 +1537,56 @@ def test_48_bhavcopy_fetcher_warns_on_http_403_not_404(monkeypatch):
     monkeypatch.setattr(nbl.urllib.request, "urlopen", _raise_403)
     with pytest.warns(RuntimeWarning, match="HTTP 403"):
         assert nbl.fetch_one_eq_bhav(pd.Timestamp("2026-12-22")) is None
+
+
+def test_49_daemon_0605_reset_and_0845_conditional_auth(tmp_path, monkeypatch):
+    """Proves 06:05 IST Zerodha reset alert fires in window, skips holidays, and 08:45 only alerts if disconnected."""
+    import src.apex_india_daemon as daemon
+    from src.apex_india_virtual_broker import IST
+
+    # 1. 06:05 IST & 06:18 IST catch-up window on trading day -> fires once; holiday skipped
+    due_0605, is_hol = daemon.evaluate_due_slots(dt.datetime(2026, 12, 24, 6, 5, tzinfo=IST), {})
+    assert due_0605 == ["06:05"] and is_hol is False
+    due_0618, _ = daemon.evaluate_due_slots(dt.datetime(2026, 12, 24, 6, 18, tzinfo=IST), {})
+    assert due_0618 == ["06:05"]
+    due_already, _ = daemon.evaluate_due_slots(
+        dt.datetime(2026, 12, 24, 6, 18, tzinfo=IST), {"2026-12-24": ["06:05"]}
+    )
+    assert due_already == []
+    due_hol, is_hol2 = daemon.evaluate_due_slots(dt.datetime(2026, 12, 25, 6, 5, tzinfo=IST), {})
+    assert due_hol == [] and is_hol2 is True
+
+    # 2. _execute_slot("06:05") sends Telegram with Kite URL and logs DAEMON_TOKEN_RESET_AUTH_REMINDER
+    sent: list[str] = []
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(daemon, "get_kite_login_url", lambda: "https://kite.zerodha.com/connect/login?api_key=TEST")
+    monkeypatch.setattr(daemon, "send_telegram_alert", lambda msg: sent.append(msg))
+    monkeypatch.setattr(
+        daemon,
+        "log_operational_event",
+        lambda event_type, details, **kw: events.append((event_type, details)),
+    )
+
+    daemon._execute_slot("06:05", "2026-12-24")
+    assert len(sent) == 1
+    assert "Zerodha API Reset" in sent[0]
+    assert "https://kite.zerodha.com/connect/login?api_key=TEST" in sent[0]
+    assert events[-1] == ("DAEMON_TOKEN_RESET_AUTH_REMINDER", {"date": "2026-12-24"})
+
+    # 3. _execute_slot("08:45") when already connected -> zero Telegram alert, logs DAEMON_0845_AUTH_OK
+    sent.clear()
+    events.clear()
+    monkeypatch.setattr(daemon, "check_kite_status", lambda: {"connected": True})
+    daemon._execute_slot("08:45", "2026-12-24")
+    assert sent == []
+    assert events == [("DAEMON_0845_AUTH_OK", {"date": "2026-12-24"})]
+
+    # 4. _execute_slot("08:45") when disconnected -> sends Pre-Open backup reminder & logs event
+    sent.clear()
+    events.clear()
+    monkeypatch.setattr(daemon, "check_kite_status", lambda: {"connected": False})
+    daemon._execute_slot("08:45", "2026-12-24")
+    assert len(sent) == 1
+    assert "Pre-Open Auth Reminder" in sent[0]
+    assert "https://kite.zerodha.com/connect/login?api_key=TEST" in sent[0]
+    assert events == [("DAEMON_MORNING_AUTH_REMINDER", {"date": "2026-12-24"})]
