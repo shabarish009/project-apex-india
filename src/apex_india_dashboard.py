@@ -346,6 +346,7 @@ LOGIN_HTML = r"""<!DOCTYPE html>
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>Sign in · MaaghaWon</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111317' stroke='%23333842'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Inter,sans-serif' font-size='17' font-weight='700' fill='%23F4F5F7'%3EM%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -482,41 +483,43 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-<meta name="theme-color" content="#0A0B0E" />
+<meta name="theme-color" content="#090A0D" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>MaaghaWon · APEX-INDIA VIRTUAL TERMINAL</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111317' stroke='%23333842'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Inter,sans-serif' font-size='17' font-weight='700' fill='%23F4F5F7'%3EM%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <style>
   :root {
-    --bg: #0A0B0E;
-    --surface: #111318;
-    --surface-2: #171A21;
-    --surface-3: #1E222B;
-    --border: rgba(255, 255, 255, 0.08);
-    --border-hi: rgba(255, 255, 255, 0.15);
-    --text: #F3F4F6;
-    --text-2: #9CA3AF;
-    --muted: #6B7280;
+    --bg: #090A0D;
+    --surface: #111317;
+    --surface-2: #171A20;
+    --surface-3: #1F232B;
+    --border: rgba(255, 255, 255, 0.075);
+    --border-hi: rgba(255, 255, 255, 0.14);
+    --text: #F4F5F7;
+    --text-2: #A1A7B3;
+    --muted: #68707E;
     --accent: #38BDF8;
+    --accent-bg: rgba(56, 189, 248, 0.10);
     --green: #10B981;
     --green-bg: rgba(16, 185, 129, 0.10);
     --red: #F43F5E;
     --red-bg: rgba(244, 63, 94, 0.10);
     --amber: #F59E0B;
     --amber-bg: rgba(245, 158, 11, 0.10);
-    --sky-bg: rgba(56, 189, 248, 0.10);
+    --radius: 12px;
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
     margin: 0; background: var(--bg); color: var(--text);
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    -webkit-font-smoothing: antialiased;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
   }
-  body { min-height: 100vh; padding-bottom: 48px; }
+  body { min-height: 100vh; padding-bottom: 64px; }
   .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
   .num { text-align: right; font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
   .pos { color: var(--green); }
@@ -525,24 +528,34 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .sky { color: var(--accent); }
   .muted { color: var(--muted); }
 
+  /* Skeleton Shimmer */
+  .skel {
+    position: relative; overflow: hidden; color: transparent !important;
+    background: var(--surface-2) !important; border-radius: 6px; user-select: none;
+  }
+  .skel::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.045), transparent);
+    animation: shimmer 1.4s infinite;
+  }
+  @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+
   /* Top Utility Header */
   .topbar {
     position: sticky; top: 0; z-index: 50;
-    background: rgba(10, 11, 14, 0.88); backdrop-filter: blur(14px);
+    background: rgba(9, 10, 13, 0.86); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--border);
   }
   .topbar-inner {
-    max-width: 1360px; margin: 0 auto; padding: 0 20px; height: 56px;
+    max-width: 1320px; margin: 0 auto; padding: 0 24px; height: 56px;
     display: flex; align-items: center; justify-content: space-between; gap: 16px;
   }
-  .sync-bar {
-    height: 2px; width: 100%; background: transparent; overflow: hidden;
-  }
+  .sync-bar { height: 2px; width: 100%; background: transparent; overflow: hidden; }
   .sync-bar.active::after {
-    content: ""; display: block; height: 100%; width: 35%; background: var(--accent);
-    animation: syncSlide 0.8s ease-in-out infinite;
+    content: ""; display: block; height: 100%; width: 32%; background: var(--accent);
+    animation: syncSlide 0.85s ease-in-out infinite;
   }
-  @keyframes syncSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(380%); } }
+  @keyframes syncSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(400%); } }
 
   .brand-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .brand-mark {
@@ -550,26 +563,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     border: 1px solid var(--border-hi); display: flex; align-items: center; justify-content: center;
     font-weight: 700; font-size: 13px; color: var(--text); flex-shrink: 0;
   }
-  .brand-name { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); white-space: nowrap; }
-  .brand-sep { color: var(--border-hi); margin: 0 2px; }
-  .brand-sub { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
-  .badge {
-    display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px;
-    font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 500; white-space: nowrap;
-  }
-  .badge-paper { background: var(--green-bg); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.22); }
-  .badge-live { background: var(--green-bg); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.25); cursor: pointer; }
-  .badge-warn { background: var(--amber-bg); color: #FBBF24; border: 1px solid rgba(245, 158, 11, 0.25); cursor: pointer; }
-  .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .brand-stack { display: flex; flex-direction: column; min-width: 0; }
+  .brand-row { display: flex; align-items: center; gap: 8px; }
+  .brand-name { font-size: 14.5px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
+  .brand-sub { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); letter-spacing: 0.02em; }
 
   .top-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
-  .clock-pill {
-    display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 7px;
-    background: var(--surface); border: 1px solid var(--border); font-size: 11.5px; color: var(--text-2);
-  }
-  .clock-pill strong { color: var(--text); font-weight: 500; }
 
-  /* Segmented Track Switcher */
+  /* Segmented Control */
   .seg-ctrl {
     display: inline-flex; background: var(--surface); border: 1px solid var(--border);
     border-radius: 8px; padding: 2px; gap: 2px;
@@ -580,29 +581,40 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     transition: background 0.15s, color 0.15s; white-space: nowrap;
   }
   .seg-btn:hover { color: var(--text); }
-  .seg-btn.active { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.3); }
+  .seg-btn.active { background: var(--surface-3); color: var(--text); }
 
-  .icon-btn {
-    display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 7px;
-    background: var(--surface); border: 1px solid var(--border); color: var(--text-2);
-    font-family: 'Inter', sans-serif; font-size: 12px; font-weight: 500; cursor: pointer;
-    transition: border-color 0.15s, color 0.15s, background 0.15s; text-decoration: none;
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 500; white-space: nowrap;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2); cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
   }
-  .icon-btn:hover { border-color: var(--border-hi); color: var(--text); background: var(--surface-2); }
-  .icon-btn.primary { background: #F3F4F6; color: #0A0B0E; border-color: #F3F4F6; font-weight: 600; }
-  .icon-btn.primary:hover { opacity: 0.9; background: #F3F4F6; color: #0A0B0E; }
+  .status-pill:hover { border-color: var(--border-hi); background: var(--surface-2); }
+  .status-pill.live { color: #34D399; border-color: rgba(16, 185, 129, 0.24); background: var(--green-bg); }
+  .status-pill.warn { color: #FBBF24; border-color: rgba(245, 158, 11, 0.24); background: var(--amber-bg); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
 
-  /* Primary Tab Navigation */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--text-2); font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500;
+    cursor: pointer; transition: border-color 0.15s, color 0.15s, background 0.15s; text-decoration: none;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--border-hi); color: var(--text); background: var(--surface-3); }
+  .btn.primary { background: #F4F5F7; color: #090A0D; border-color: #F4F5F7; font-weight: 600; }
+  .btn.primary:hover { opacity: 0.9; background: #F4F5F7; color: #090A0D; }
+  .btn-icon-only { padding: 7px; }
+
+  /* Desktop Secondary Tab Bar */
   .nav-strip {
     background: var(--bg); border-bottom: 1px solid var(--border);
     position: sticky; top: 58px; z-index: 40;
   }
   .nav-inner {
-    max-width: 1360px; margin: 0 auto; padding: 0 20px;
+    max-width: 1320px; margin: 0 auto; padding: 0 24px;
     display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    overflow-x: auto; scrollbar-width: none;
   }
-  .nav-inner::-webkit-scrollbar { display: none; }
   .nav-tabs { display: flex; align-items: center; gap: 4px; }
   .nav-tab {
     position: relative; display: inline-flex; align-items: center; gap: 7px;
@@ -618,67 +630,138 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   .tab-count {
     font-family: 'JetBrains Mono', monospace; font-size: 10.5px; padding: 1px 6px;
-    border-radius: 999px; background: var(--surface-2); color: var(--text-2);
+    border-radius: 999px; background: var(--surface-2); color: var(--muted);
   }
-  .nav-tab.active .tab-count { background: var(--surface-3); color: var(--text); }
+  .nav-tab.active .tab-count { background: var(--surface-3); color: var(--text-2); }
   .nav-meta {
     display: flex; align-items: center; gap: 14px; font-size: 11.5px; color: var(--muted); white-space: nowrap;
   }
+  .nav-meta strong { color: var(--text-2); font-weight: 500; }
 
-  /* Main Workspace */
-  .main { max-width: 1360px; margin: 0 auto; padding: 20px; }
+  /* Mobile Bottom Tab Bar (Thumb-Zone Native) */
+  .mobile-nav {
+    display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+    background: rgba(12, 14, 18, 0.94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border-top: 1px solid var(--border);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  }
+  .mobile-nav-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
+  .m-tab {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    padding: 5px 2px; border: none; background: transparent; color: var(--muted);
+    font-family: 'Inter', sans-serif; font-size: 10.5px; font-weight: 500; cursor: pointer;
+    border-radius: 8px; transition: color 0.15s;
+  }
+  .m-tab.active { color: var(--text); }
+  .m-tab svg { width: 19px; height: 19px; }
+
+  /* Main Canvas */
+  .main { max-width: 1320px; margin: 0 auto; padding: 24px; }
   .view { display: none; animation: fadeUp 0.16s ease-out; }
   .view.active { display: block; }
   @keyframes fadeUp { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
+  /* Hero Section (Overview) */
+  .hero-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 22px 24px; margin-bottom: 16px;
+  }
+  .hero-top {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; flex-wrap: wrap;
+    padding-bottom: 18px; border-bottom: 1px solid var(--border);
+  }
+  .hero-kicker {
+    font-size: 12px; font-weight: 500; color: var(--text-2); display: flex; align-items: center; gap: 8px;
+  }
+  .hero-nav-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+  .hero-nav {
+    font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums;
+    font-size: 34px; font-weight: 600; letter-spacing: -0.03em; color: var(--text); line-height: 1.1;
+  }
+  .delta-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600;
+    padding: 3px 8px; border-radius: 6px;
+  }
+  .delta-pos { background: var(--green-bg); color: var(--green); }
+  .delta-neg { background: var(--red-bg); color: var(--red); }
+
+  .hero-spread {
+    text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+  }
+  .hero-spread-lbl { font-size: 11.5px; color: var(--muted); }
+  .hero-spread-val { font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 600; }
+
+  /* Quiet Secondary Metric Strip inside Hero */
+  .metric-strip {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;
+    padding-top: 16px;
+  }
+  .m-item { display: flex; flex-direction: column; gap: 4px; }
+  .m-lbl { font-size: 11.5px; color: var(--muted); }
+  .m-val { font-family: 'JetBrains Mono', monospace; font-size: 15px; font-weight: 600; color: var(--text); }
+  .m-sub { font-size: 11.5px; color: var(--text-2); }
+
+  /* Market Regime Signal Strip */
+  .regime-strip {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 16px; margin-bottom: 16px; font-size: 12px;
+  }
+  .regime-signals { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .sig-item { display: inline-flex; align-items: center; gap: 7px; color: var(--text-2); }
+  .sig-badge {
+    font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 600;
+    padding: 2px 7px; border-radius: 5px; background: var(--surface-2); color: var(--text);
+  }
+  .sig-badge.on { background: var(--green-bg); color: var(--green); }
+  .sig-badge.off { background: var(--amber-bg); color: var(--amber); }
+
   /* Cards & Grids */
   .card {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-    padding: 18px 20px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px 20px; min-width: 0;
   }
   .card-hd {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
     margin-bottom: 14px; flex-wrap: wrap;
   }
-  .card-title { font-size: 13px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; margin: 0; }
-  .card-sub { font-size: 12px; color: var(--muted); }
+  .card-title { font-size: 13.5px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; margin: 0; }
+  .card-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
-  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
-  .grid-main { display: grid; grid-template-columns: 1.85fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .grid-main { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
   .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
-  .grid-pods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .grid-pods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
 
-  .kpi-label { font-size: 12px; font-weight: 500; color: var(--text-2); display: flex; justify-content: space-between; align-items: center; }
-  .kpi-val {
-    font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums;
-    font-size: 24px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); margin: 8px 0 6px 0;
+  /* Holdings Attribution Bars (Overview) */
+  .attr-list { display: flex; flex-direction: column; gap: 6px; }
+  .attr-row {
+    display: grid; grid-template-columns: 92px 1fr 72px 78px; align-items: center; gap: 10px;
+    padding: 7px 8px; border-radius: 7px; cursor: pointer; transition: background 0.14s;
   }
-  .kpi-foot { font-size: 12px; color: var(--muted); line-height: 1.45; }
-  .delta-pill {
-    font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600;
-    padding: 2px 7px; border-radius: 5px;
-  }
-  .delta-pos { background: var(--green-bg); color: var(--green); }
-  .delta-neg { background: var(--red-bg); color: var(--red); }
+  .attr-row:hover { background: var(--surface-2); }
+  .attr-sym { font-size: 12.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+  .attr-bar-wrap { height: 6px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+  .attr-bar-fill { height: 100%; border-radius: 99px; transition: width 0.35s ease; }
 
   /* Pod Cards */
   .pod-card {
     background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
-    padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+    padding: 15px 16px; display: flex; flex-direction: column; gap: 7px; min-width: 0;
   }
   .pod-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .pod-name { font-size: 12.5px; font-weight: 600; color: var(--text); }
   .pod-status {
-    font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 500;
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600;
     padding: 2px 7px; border-radius: 5px; background: var(--surface-2); color: var(--text-2);
   }
   .pod-status.on { background: var(--green-bg); color: var(--green); }
-  .pod-status.hot { background: var(--sky-bg); color: var(--accent); }
+  .pod-status.hot { background: var(--accent-bg); color: var(--accent); }
   .pod-status.warn { background: var(--amber-bg); color: var(--amber); }
+  .pod-metric { font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 600; color: var(--text); }
   .pod-desc { font-size: 12px; color: var(--muted); line-height: 1.4; }
-  .pod-metric { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 600; color: var(--text); }
 
-  /* Segmented Allocation & Leverage Bars */
+  /* Bars & Meters */
   .alloc-bar {
     display: flex; height: 10px; width: 100%; border-radius: 999px; overflow: hidden;
     background: var(--surface-2); gap: 2px; margin: 10px 0 12px 0;
@@ -692,32 +775,27 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     position: relative; height: 10px; width: 100%; border-radius: 999px;
     background: var(--surface-2); overflow: hidden; margin: 12px 0 8px 0;
   }
-  .meter-fill {
-    height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.4s ease, background 0.3s ease;
-  }
-  .meter-ticks {
-    display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace;
-    font-size: 10.5px; color: var(--muted);
-  }
+  .meter-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.4s ease, background 0.3s ease; }
+  .meter-ticks { display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--muted); }
 
-  /* Tables */
+  /* Filters & Search */
   .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-  .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filter-pills { display: flex; gap: 5px; flex-wrap: wrap; }
   .pill-btn {
     padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2);
-    color: var(--text-2); font-size: 12px; font-weight: 500; cursor: pointer; transition: all 0.15s;
+    color: var(--text-2); font-size: 12px; font-weight: 500; cursor: pointer; transition: all 0.14s;
   }
   .pill-btn:hover { color: var(--text); border-color: var(--border-hi); }
   .pill-btn.active { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
 
   .search-input {
     background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
-    padding: 7px 11px; border-radius: 7px; font-size: 12.5px; width: 220px;
-    font-family: 'Inter', sans-serif;
+    padding: 7px 11px; border-radius: 8px; font-size: 12.5px; width: 210px; font-family: 'Inter', sans-serif;
   }
   .search-input:focus { outline: none; border-color: var(--accent); }
 
-  .table-wrap { overflow-x: auto; }
+  /* Desktop Tables */
+  .table-wrap { overflow-x: auto; max-width: 100%; }
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   th {
     text-align: left; padding: 10px 12px; font-size: 11px; font-weight: 600; color: var(--muted);
@@ -726,19 +804,19 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   th.sortable { cursor: pointer; }
   th.sortable:hover { color: var(--text); }
-  td {
-    padding: 11px 12px; border-bottom: 1px solid var(--border); color: var(--text); white-space: nowrap;
-  }
+  th.sort-active { color: var(--text); }
+  td { padding: 11px 12px; border-bottom: 1px solid var(--border); color: var(--text); white-space: nowrap; }
   tbody tr:last-child td { border-bottom: none; }
-  tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+  tbody tr:hover { background: rgba(255, 255, 255, 0.024); }
+  tfoot td { border-top: 1px solid var(--border-hi); border-bottom: none; font-weight: 600; padding-top: 12px; color: var(--text); }
   .flash-up { animation: flashGreen 0.7s ease; }
   .flash-dn { animation: flashRed 0.7s ease; }
-  @keyframes flashGreen { 0% { background: rgba(16, 185, 129, 0.22); } 100% { background: transparent; } }
-  @keyframes flashRed { 0% { background: rgba(244, 63, 94, 0.22); } 100% { background: transparent; } }
+  @keyframes flashGreen { 0% { background: rgba(16, 185, 129, 0.20); } 100% { background: transparent; } }
+  @keyframes flashRed { 0% { background: rgba(244, 63, 94, 0.20); } 100% { background: transparent; } }
 
   .pod-tag {
-    font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 500;
-    padding: 2px 7px; border-radius: 5px; display: inline-block;
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600;
+    padding: 2px 6px; border-radius: 5px; display: inline-block; white-space: nowrap;
   }
   .POD1 { background: rgba(56, 189, 248, 0.12); color: #38BDF8; }
   .POD2 { background: rgba(167, 139, 250, 0.12); color: #C4B5FD; }
@@ -747,11 +825,25 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   .hash-btn {
     background: transparent; border: none; color: var(--muted); font-family: 'JetBrains Mono', monospace;
-    font-size: 11.5px; cursor: pointer; padding: 2px 4px; border-radius: 4px;
+    font-size: 11.5px; cursor: pointer; padding: 2px 5px; border-radius: 4px;
   }
   .hash-btn:hover { color: var(--text); background: var(--surface-2); }
 
-  /* Key-Value List */
+  /* Mobile Stacked Card Lists (Hidden on Desktop) */
+  .mobile-cards { display: none; flex-direction: column; gap: 8px; }
+  .m-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; cursor: pointer; min-width: 0; overflow: hidden;
+  }
+  .m-card-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .m-card-sub { font-size: 11.5px; color: var(--muted); margin-top: 5px; }
+  .m-card-extra {
+    display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+    grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: 11.5px;
+  }
+  .m-card.open .m-card-extra { display: grid; }
+
+  /* Key-Value List & Timeline */
   .kv-list { display: flex; flex-direction: column; }
   .kv-row {
     display: flex; justify-content: space-between; align-items: center; gap: 12px;
@@ -761,49 +853,66 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .kv-k { color: var(--text-2); }
   .kv-v { font-family: 'JetBrains Mono', monospace; font-weight: 500; color: var(--text); text-align: right; }
 
-  /* Schedule Timeline */
-  .timeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
-  .slot {
-    padding: 12px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border);
-  }
+  .timeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .slot { padding: 12px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); }
   .slot.next { border-color: var(--accent); background: rgba(56, 189, 248, 0.06); }
   .slot-time { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 600; color: var(--text); }
   .slot-name { font-size: 12px; font-weight: 500; color: var(--text-2); margin-top: 4px; }
   .slot-desc { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
 
-  /* Form Row */
   .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
   .form-row input {
-    flex: 1; min-width: 220px; background: var(--surface-2); border: 1px solid var(--border);
+    flex: 1; min-width: 200px; background: var(--surface-2); border: 1px solid var(--border);
     color: var(--text); padding: 9px 12px; border-radius: 8px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px;
   }
   .form-row input:focus { outline: none; border-color: var(--accent); }
 
-  /* Toast Notification */
+  .empty-state {
+    text-align: center; padding: 28px 16px; color: var(--muted); font-size: 12.5px; line-height: 1.5; white-space: normal;
+  }
+
+  /* Quiet Footer */
+  .page-foot {
+    max-width: 1320px; margin: 16px auto 0 auto; padding: 0 24px;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted);
+  }
+
+  /* Toast */
   .toast {
-    position: fixed; bottom: 20px; right: 20px; z-index: 100;
+    position: fixed; bottom: 24px; right: 24px; z-index: 100;
     background: var(--surface-3); border: 1px solid var(--border-hi); color: var(--text);
     padding: 10px 14px; border-radius: 9px; font-size: 12.5px;
-    box-shadow: 0 12px 32px rgba(0,0,0,0.45); opacity: 0; pointer-events: none;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.5); opacity: 0; pointer-events: none;
     transform: translateY(8px); transition: opacity 0.2s, transform 0.2s;
   }
   .toast.show { opacity: 1; transform: translateY(0); }
 
-  /* Responsive */
+  /* Responsive Breakpoints */
   @media (max-width: 1080px) {
-    .grid-4, .grid-pods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .grid-main, .grid-2 { grid-template-columns: 1fr; }
+    .grid-main, .grid-2 { grid-template-columns: minmax(0, 1fr); }
+    .grid-pods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .timeline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
-  @media (max-width: 720px) {
-    .topbar-inner { padding: 0 14px; height: auto; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; }
-    .brand-sub, .clock-next-wrap, .nav-meta { display: none; }
-    .nav-strip { top: 0; position: sticky; }
-    .nav-inner { padding: 0 10px; }
+  @media (max-width: 768px) {
+    body { padding-bottom: 84px; }
+    .topbar-inner { padding: 0 14px; height: 52px; }
+    .brand-sub, .nav-strip { display: none; }
+    .mobile-nav { display: block; }
     .main { padding: 14px; }
-    .grid-4, .grid-pods, .timeline { grid-template-columns: 1fr; }
-    .kpi-val { font-size: 21px; }
+    .hero-card { padding: 16px; }
+    .hero-nav { font-size: 27px; }
+    .hero-spread { align-items: flex-start; text-align: left; }
+    .grid-pods, .timeline { grid-template-columns: minmax(0, 1fr); }
+    .desktop-table { display: none; }
+    .mobile-cards { display: flex; }
     .search-input { width: 100%; }
+    .attr-row { grid-template-columns: 80px 1fr 64px; }
+    .attr-pnl-rs, .h2h-delta { display: none; }
+    .h2h-table th, .h2h-table td { padding: 9px 6px; font-size: 11.5px; }
+    .toast { bottom: 78px; left: 14px; right: 14px; text-align: center; }
+    .page-foot { padding: 0 14px; }
   }
 </style>
 </head>
@@ -813,35 +922,31 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <div class="topbar-inner">
     <div class="brand-group">
       <div class="brand-mark">M</div>
-      <div style="min-width:0;">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <div class="brand-stack">
+        <div class="brand-row">
           <span class="brand-name">MaaghaWon</span>
-          <span class="brand-sep">/</span>
-          <span class="brand-sub">APEX-INDIA VIRTUAL TERMINAL</span>
         </div>
+        <span class="brand-sub">APEX-INDIA VIRTUAL TERMINAL · PAPER SHADOW</span>
       </div>
-      <span class="badge badge-paper"><span class="badge-dot"></span>PAPER SHADOW</span>
-      <button id="kiteBadge" class="badge badge-warn" onclick="switchTab('ops')" title="Open Kite Connect settings"><span class="badge-dot"></span>Kite: Connecting</button>
     </div>
 
     <div class="top-right">
-      <div class="clock-pill mono">
-        <span id="istClock">--:--:-- IST</span>
-        <span class="clock-next-wrap muted">· <strong id="nextEvent">--</strong></span>
-      </div>
       <div class="seg-ctrl" role="tablist" aria-label="Portfolio Track">
-        <button id="btnTrackV4" class="seg-btn active" onclick="selectTrack('V4_4POD')">V4 Challenger</button>
-        <button id="btnTrackV3" class="seg-btn" onclick="selectTrack('V3_FROZEN')">V3 Control</button>
+        <button id="btnTrackV4" class="seg-btn active" onclick="selectTrack('V4_4POD')">V4</button>
+        <button id="btnTrackV3" class="seg-btn" onclick="selectTrack('V3_FROZEN')">V3</button>
       </div>
-      <button id="btnLogout" class="icon-btn" style="display:none;" onclick="doLogout()" title="Sign out">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        <span>Sign out</span>
+      <button id="kiteBadge" class="status-pill warn" onclick="switchTab('ops')" title="Open Kite Connect settings">
+        <span class="dot"></span><span id="kiteBadgeTxt">Kite</span>
+      </button>
+      <button id="btnLogout" class="btn btn-icon-only" style="display:none;" onclick="doLogout()" title="Sign out" aria-label="Sign out">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
       </button>
     </div>
   </div>
   <div id="syncBar" class="sync-bar"></div>
 </div>
 
+<!-- Desktop Navigation Strip -->
 <nav class="nav-strip" aria-label="Terminal sections">
   <div class="nav-inner">
     <div class="nav-tabs">
@@ -852,9 +957,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <button class="nav-tab" data-tab="ops" onclick="switchTab('ops')">Operations <span id="tabOpsCount" class="tab-count">0</span></button>
     </div>
     <div class="nav-meta mono">
-      <span>Bhavcopy <strong id="bhavDate" style="color:var(--text-2);">—</strong></span>
+      <span id="istClock">--:--:-- IST</span>
+      <span>Next <strong id="nextEvent">--</strong></span>
       <span id="syncAge">Syncing...</span>
-      <span id="pollRate">30s</span>
     </div>
   </div>
 </nav>
@@ -862,58 +967,86 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <main class="main">
   <!-- TAB 1: OVERVIEW -->
   <section id="view-overview" class="view active">
-    <div class="grid-4">
-      <div class="card">
-        <div class="kpi-label">
-          <span>Account NAV</span>
-          <span id="kpiRetBadge" class="delta-pill delta-pos">+0.00%</span>
+    <div class="hero-card">
+      <div class="hero-top">
+        <div>
+          <div class="hero-kicker">
+            <span id="heroTrackName">V4 Challenger · 4-Pod Portfolio</span>
+            <span class="mono muted" style="font-size:11px;">Start ₹3,00,000</span>
+          </div>
+          <div class="hero-nav-row">
+            <div id="kpiNav" class="hero-nav skel">₹3,00,000.00</div>
+            <span id="kpiRetBadge" class="delta-pill delta-pos skel">+0.00%</span>
+            <span id="kpiPnlInline" class="mono muted" style="font-size:13px;">—</span>
+          </div>
         </div>
-        <div id="kpiNav" class="kpi-val">₹3,00,000.00</div>
-        <div id="kpiPnl" class="kpi-foot">P&amp;L ₹0.00 · Capital ₹3,00,000</div>
+        <div class="hero-spread">
+          <span class="hero-spread-lbl">V4 Challenger vs. V3 Control Spread</span>
+          <span id="h2hSpreadHero" class="hero-spread-val skel">+₹0.00 (0.00%)</span>
+          <span id="heroBhavSub" class="mono muted" style="font-size:11px;">Bhavcopy —</span>
+        </div>
       </div>
 
-      <div class="card">
-        <div class="kpi-label">
-          <span>Settled Free Cash</span>
-          <span class="mono muted" style="font-size:11px;">MTF READY</span>
+      <div class="metric-strip">
+        <div class="m-item">
+          <span class="m-lbl">Settled Free Cash</span>
+          <span id="kpiCash" class="m-val skel">₹0.00</span>
+          <span id="kpiUnsettled" class="m-sub">T+1 Unsettled ₹0.00</span>
         </div>
-        <div id="kpiCash" class="kpi-val">₹0.00</div>
-        <div id="kpiInv" class="kpi-foot">Invested ₹0 · T+1 Unsettled ₹0</div>
-      </div>
-
-      <div class="card">
-        <div class="kpi-label">
-          <span>Combined Leverage</span>
-          <span id="kpiRegime" class="mono sky" style="font-size:11px;">—</span>
+        <div class="m-item">
+          <span class="m-lbl">Invested Market Value</span>
+          <span id="kpiInv" class="m-val skel">₹0.00</span>
+          <span id="kpiPosCntSub" class="m-sub">0 active positions</span>
         </div>
-        <div id="kpiLev" class="kpi-val">0.00×</div>
-        <div class="meter-track" style="height:5px;margin:6px 0;"><div id="kpiLevBar" class="meter-fill" style="width:0%"></div></div>
-        <div id="kpiLevSub" class="kpi-foot">Cap 2.50× · Blocked MTF ₹0</div>
-      </div>
-
-      <div class="card">
-        <div class="kpi-label">
-          <span>Accrued Tax &amp; Friction</span>
-          <span class="mono muted" style="font-size:11px;">FIFO</span>
+        <div class="m-item">
+          <span class="m-lbl">Combined Leverage</span>
+          <span id="kpiLev" class="m-val skel">0.00×</span>
+          <span id="kpiLevSub" class="m-sub">Cap 2.50× · Blocked MTF ₹0</span>
         </div>
-        <div id="kpiTax" class="kpi-val">₹0.00</div>
-        <div id="kpiCosts" class="kpi-foot">Charges+DP ₹0 · MTF Int ₹0</div>
+        <div class="m-item">
+          <span class="m-lbl">Accrued Tax &amp; Costs</span>
+          <span id="kpiTax" class="m-val skel">₹0.00</span>
+          <span id="kpiCosts" class="m-sub">Charges+DP ₹0 · MTF Int ₹0</span>
+        </div>
       </div>
     </div>
 
+    <!-- Market Regime & Quantitative Signal Transparency Strip -->
+    <div class="regime-strip">
+      <div class="regime-signals">
+        <span class="sig-item">Regime <span id="sigRegime" class="sig-badge on">—</span></span>
+        <span class="sig-item">Nifty &gt; 200 DMA <span id="sigNifty" class="sig-badge">—</span></span>
+        <span class="sig-item">Ex-Top30 Breadth <span id="sigBreadth" class="sig-badge">—</span></span>
+        <span class="sig-item">Gold &gt; SMA126 <span id="sigGold" class="sig-badge">—</span></span>
+      </div>
+      <button class="btn" style="padding:4px 10px;font-size:11.5px;" onclick="fetchState(true)" title="Refresh live data (R)">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <span>Refresh</span>
+      </button>
+    </div>
+
+    <!-- Equity Curve + Stock Attribution -->
     <div class="grid-main">
       <div class="card">
         <div class="card-hd">
           <div>
             <h2 class="card-title">Equity Curve vs. Nifty 50</h2>
-            <div class="card-sub">Cumulative percentage return since inception</div>
+            <div class="card-sub" id="chartSub">Cumulative % return since inception</div>
           </div>
-          <button class="icon-btn" onclick="fetchState(true)" title="Refresh live telemetry (R)">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-            <span>Refresh</span>
-          </button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <div class="seg-ctrl" aria-label="Chart Mode">
+              <button id="btnModePct" class="seg-btn active" onclick="setChartMode('pct')">%</button>
+              <button id="btnModeInr" class="seg-btn" onclick="setChartMode('inr')">₹ NAV</button>
+            </div>
+            <div class="seg-ctrl" aria-label="Timeframe">
+              <button class="seg-btn" data-tf="5" onclick="setTimeframe(5, this)">1W</button>
+              <button class="seg-btn" data-tf="22" onclick="setTimeframe(22, this)">1M</button>
+              <button class="seg-btn" data-tf="66" onclick="setTimeframe(66, this)">3M</button>
+              <button class="seg-btn active" data-tf="0" onclick="setTimeframe(0, this)">ALL</button>
+            </div>
+          </div>
         </div>
-        <div style="position:relative;height:300px;width:100%;">
+        <div style="position:relative;height:290px;width:100%;">
           <canvas id="navChart"></canvas>
         </div>
       </div>
@@ -921,42 +1054,53 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="card">
         <div class="card-hd">
           <div>
-            <h2 class="card-title">V4 Challenger vs. V3 Control</h2>
-            <div class="card-sub">Live prospective head-to-head</div>
+            <h2 class="card-title">Holdings Attribution</h2>
+            <div class="card-sub">Tap any holding to inspect in Positions</div>
           </div>
-          <span id="h2hSpreadBadge" class="delta-pill delta-pos">₹0.00</span>
+          <span id="attrTrackPill" class="sig-badge">V4</span>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Metric</th><th class="num">V4 (4-Pod)</th><th class="num">V3 (Frozen)</th></tr>
-            </thead>
-            <tbody id="h2hBody"></tbody>
-          </table>
-        </div>
+        <div id="attrList" class="attr-list"></div>
       </div>
     </div>
 
+    <!-- 4-Pod Summary + Compact Head-to-Head -->
     <div class="grid-pods">
       <div class="pod-card">
         <div class="pod-top"><span class="pod-name">Pod 1 · Core Equity</span><span id="pod1Status" class="pod-status">—</span></div>
-        <div id="pod1Val" class="pod-metric">₹0.00</div>
+        <div id="pod1Val" class="pod-metric">—</div>
         <div id="pod1Desc" class="pod-desc">Ex-Top30 monthly Top-8 momentum with weekly crash shield.</div>
       </div>
       <div class="pod-card">
-        <div class="pod-top"><span class="pod-name">Pod 2 · SIP / MTF Sleeve</span><span id="pod2Status" class="pod-status">—</span></div>
-        <div id="pod2Val" class="pod-metric">₹0.00</div>
+        <div class="pod-top"><span class="pod-name">Pod 2 · SIP / MTF Cash</span><span id="pod2Status" class="pod-status">—</span></div>
+        <div id="pod2Val" class="pod-metric">—</div>
         <div id="pod2Desc" class="pod-desc">JUNIORBEES T-2 to T+5 window; settled free cash for MTF when flat.</div>
       </div>
       <div class="pod-card">
         <div class="pod-top"><span class="pod-name">Pod 3 · Conditional MTF</span><span id="pod3Status" class="pod-status">—</span></div>
-        <div id="pod3Val" class="pod-metric">₹0.00</div>
+        <div id="pod3Val" class="pod-metric">—</div>
         <div id="pod3Desc" class="pod-desc">1.5× overnight NIFTYBEES / BANKBEES overlay (15:20 to 09:20 IST).</div>
       </div>
       <div class="pod-card">
         <div class="pod-top"><span class="pod-name">Pod 4 · Gold &amp; Treasury</span><span id="pod4Status" class="pod-status">—</span></div>
-        <div id="pod4Val" class="pod-metric">₹0.00</div>
+        <div id="pod4Val" class="pod-metric">—</div>
         <div id="pod4Desc" class="pod-desc">GOLDBEES above SMA126; structural idle cash parked in LIQUIDCASE.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd">
+        <div>
+          <h2 class="card-title">V4 Challenger vs. V3 Control</h2>
+          <div class="card-sub">Direct prospective track comparison</div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="h2h-table">
+          <thead>
+            <tr><th>Metric</th><th class="num">V4 (4-Pod)</th><th class="num">V3 (Frozen)</th><th class="num h2h-delta">Delta (V4 − V3)</th></tr>
+          </thead>
+          <tbody id="h2hBody"></tbody>
+        </table>
       </div>
     </div>
   </section>
@@ -967,7 +1111,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="card-hd" style="margin-bottom:6px;">
         <div>
           <h2 class="card-title">Capital Deployment</h2>
-          <div id="allocSummary" class="card-sub">Breakdown of total virtual NAV across pods and cash</div>
+          <div class="card-sub">Percentage of total virtual NAV across sleeves and cash</div>
         </div>
       </div>
       <div id="allocBar" class="alloc-bar"></div>
@@ -985,25 +1129,31 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
         <input id="posSearch" class="search-input" type="search" placeholder="Filter symbol..." oninput="renderPositions()" />
       </div>
-      <div class="table-wrap">
+
+      <!-- Desktop Sortable Table -->
+      <div class="table-wrap desktop-table">
         <table>
           <thead>
             <tr>
-              <th class="sortable" onclick="sortPositions('symbol')">Symbol</th>
-              <th class="sortable" onclick="sortPositions('pod')">Pod</th>
-              <th class="num sortable" onclick="sortPositions('qty')">Qty</th>
-              <th class="num sortable" onclick="sortPositions('avg_price')">Avg ₹</th>
-              <th class="num sortable" onclick="sortPositions('ltp')">LTP ₹</th>
-              <th class="num sortable" onclick="sortPositions('value_inr')">Value ₹</th>
-              <th class="num sortable" onclick="sortPositions('weight')">Weight</th>
-              <th class="num sortable" onclick="sortPositions('pnl_inr')">P&amp;L ₹</th>
-              <th class="num sortable" onclick="sortPositions('pnl_pct')">P&amp;L %</th>
-              <th class="num sortable" onclick="sortPositions('holding_days')">Days</th>
+              <th class="sortable" data-col="symbol" onclick="sortPositions('symbol')">Symbol</th>
+              <th class="sortable" data-col="pod" onclick="sortPositions('pod')">Pod</th>
+              <th class="num sortable" data-col="qty" onclick="sortPositions('qty')">Qty</th>
+              <th class="num sortable" data-col="avg_price" onclick="sortPositions('avg_price')">Avg ₹</th>
+              <th class="num sortable" data-col="ltp" onclick="sortPositions('ltp')">LTP ₹</th>
+              <th class="num sortable sort-active" data-col="value_inr" onclick="sortPositions('value_inr')">Value ₹</th>
+              <th class="num sortable" data-col="weight" onclick="sortPositions('weight')">Weight</th>
+              <th class="num sortable" data-col="pnl_inr" onclick="sortPositions('pnl_inr')">P&amp;L ₹</th>
+              <th class="num sortable" data-col="pnl_pct" onclick="sortPositions('pnl_pct')">P&amp;L %</th>
+              <th class="num sortable" data-col="holding_days" onclick="sortPositions('holding_days')">Days</th>
             </tr>
           </thead>
           <tbody id="holdingsBody"></tbody>
+          <tfoot id="holdingsFoot"></tfoot>
         </table>
       </div>
+
+      <!-- Mobile Stacked Position Cards -->
+      <div id="holdingsMobile" class="mobile-cards"></div>
     </div>
   </section>
 
@@ -1018,7 +1168,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div id="mtfLevBig" class="mono" style="font-size:22px;font-weight:600;">0.00×</div>
       </div>
       <div class="meter-track"><div id="mtfLevBar" class="meter-fill" style="width:0%"></div></div>
-      <div class="meter-ticks"><span>0.00×</span><span>0.75×</span><span>1.50×</span><span>2.00×</span><span>2.50× Hard Cap</span></div>
+      <div class="meter-ticks"><span>0.00×</span><span>0.50×</span><span>1.00×</span><span>1.50×</span><span>2.00×</span><span>2.50× Cap</span></div>
     </div>
 
     <div class="grid-2">
@@ -1051,7 +1201,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="card-hd">
         <div>
           <h2 class="card-title">Tamper-Evident SHA-256 Trade Blotter</h2>
-          <div class="card-sub">Append-only hash-chained virtual fills (click hash to copy)</div>
+          <div class="card-sub">Append-only hash-chained virtual fills (tap hash to copy)</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <div class="filter-pills">
@@ -1062,7 +1212,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <input id="blotterSearch" class="search-input" type="search" placeholder="Search symbol..." oninput="renderBlotter()" />
         </div>
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap desktop-table">
         <table>
           <thead>
             <tr><th>Date</th><th>Track</th><th>Side</th><th>Symbol</th><th class="num">Qty</th><th class="num">Fill ₹</th><th class="num">Cost+DP</th><th>SHA-256</th></tr>
@@ -1070,19 +1220,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <tbody id="blotterBody"></tbody>
         </table>
       </div>
+      <div id="blotterMobile" class="mobile-cards"></div>
     </div>
 
     <div class="card">
       <div class="card-hd">
         <div>
           <h2 class="card-title">Indian FIFO Tax Ledger (<span id="taxTrackLabel">V4_4POD</span>)</h2>
-          <div class="card-sub">Sec 111A STCG · Sec 112A LTCG (pre/post Jul 23, 2024) · Sec 50AA Debt/LIQUIDCASE at slab</div>
+          <div class="card-sub">Sec 111A STCG · Sec 112A LTCG (pre/post Jul 23, 2024) · Sec 50AA LIQUIDCASE at slab</div>
         </div>
       </div>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Financial Year</th><th class="num">Taxable STCG (111A)</th><th class="num">Taxable LTCG (112A)</th><th class="num">Slab / 50AA</th><th class="num">Total Tax Due</th></tr>
+            <tr><th>Financial Year</th><th class="num">STCG (111A)</th><th class="num">LTCG (112A)</th><th class="num">Slab / 50AA</th><th class="num">Tax Due</th></tr>
           </thead>
           <tbody id="taxBody"></tbody>
         </table>
@@ -1098,14 +1249,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <h2 class="card-title">Zerodha Kite Connect (Read-Only Market Data)</h2>
           <div id="kiteDetailSub" class="card-sub">Checking session status...</div>
         </div>
-        <a id="kiteLoginLink" href="#" target="_blank" rel="noopener" class="icon-btn primary">
+        <a id="kiteLoginLink" href="#" target="_blank" rel="noopener" class="btn primary">
           <span>1. Open Kite Login</span>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
         </a>
       </div>
       <div class="form-row">
-        <input id="reqTokenInput" type="text" placeholder="Paste Zerodha redirect URL (or 32-character request_token)..." />
-        <button class="icon-btn primary" onclick="submitToken()">2. Connect Kite</button>
+        <input id="reqTokenInput" type="text" placeholder="Paste Zerodha redirect URL (or 32-char request_token)..." />
+        <button class="btn primary" onclick="submitToken()">2. Connect Kite</button>
       </div>
     </div>
 
@@ -1113,11 +1264,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="card-hd">
         <div>
           <h2 class="card-title">Daily Automated Daemon Schedule (IST)</h2>
-          <div class="card-sub">Manual controls below run read-only mark-to-market only — zero trades</div>
+          <div class="card-sub">Manual controls run read-only mark-to-market only — zero trades</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="icon-btn" onclick="runEodSync(false)">Run EOD Mark</button>
-          <button class="icon-btn" onclick="runEodSync(true)">Send Telegram Summary</button>
+          <button class="btn" onclick="runEodSync(false)">Run EOD Mark</button>
+          <button class="btn" onclick="runEodSync(true)">Send Telegram Summary</button>
         </div>
       </div>
       <div class="timeline" id="scheduleTimeline">
@@ -1142,7 +1293,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <button class="pill-btn" onclick="setEventFilter('INFO', this)">Info</button>
         </div>
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap desktop-table">
         <table>
           <thead>
             <tr><th>UTC Timestamp</th><th>Severity</th><th>Event</th><th>Details</th></tr>
@@ -1150,9 +1301,41 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <tbody id="eventsBody"></tbody>
         </table>
       </div>
+      <div id="eventsMobile" class="mobile-cards"></div>
     </div>
   </section>
 </main>
+
+<footer class="page-foot">
+  <span>PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS · Research Frozen</span>
+  <span id="footPoll">Poll: 30s · Shortcuts: 1-5 tabs, V track, R refresh</span>
+</footer>
+
+<!-- Mobile Native Bottom Navigation -->
+<nav class="mobile-nav" aria-label="Mobile navigation">
+  <div class="mobile-nav-grid">
+    <button class="m-tab active" data-tab="overview" onclick="switchTab('overview')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      <span>Overview</span>
+    </button>
+    <button class="m-tab" data-tab="positions" onclick="switchTab('positions')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+      <span>Positions</span>
+    </button>
+    <button class="m-tab" data-tab="mtf" onclick="switchTab('mtf')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      <span>MTF</span>
+    </button>
+    <button class="m-tab" data-tab="blotter" onclick="switchTab('blotter')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      <span>Blotter</span>
+    </button>
+    <button class="m-tab" data-tab="ops" onclick="switchTab('ops')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Ops</span>
+    </button>
+  </div>
+</nav>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
@@ -1162,6 +1345,8 @@ let currentTab = 'overview';
 let currentTrack = 'V4_4POD';
 let latestData = null;
 let chart = null;
+let chartMode = 'pct';
+let chartDays = 0;
 let lastSyncTs = null;
 let pollTimer = null;
 let podFilter = 'ALL';
@@ -1177,11 +1362,16 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.add('show');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
 }
 
 function fmtINR(x) {
   return '₹' + Number(x || 0).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+function fmtSignedINR(x) {
+  const n = Number(x || 0);
+  return (n >= 0 ? '+' : '-') + fmtINR(Math.abs(n));
 }
 
 function fmtPct(x) {
@@ -1189,17 +1379,29 @@ function fmtPct(x) {
   return (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
 }
 
+function clearSkeletons() {
+  document.querySelectorAll('.skel').forEach(el => el.classList.remove('skel'));
+}
+
 function switchTab(tab, pushHash = true) {
   if (!VALID_TABS.includes(tab)) tab = 'overview';
   currentTab = tab;
-  document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.nav-tab, .m-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + tab));
   if (pushHash && window.location.hash !== '#' + tab) {
     history.replaceState(null, '', '#' + tab);
   }
-  if (tab === 'overview' && chart) {
-    setTimeout(() => chart.resize(), 30);
-  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (tab === 'overview' && chart) setTimeout(() => chart.resize(), 30);
+}
+
+function jumpToSymbol(sym) {
+  podFilter = 'ALL';
+  document.querySelectorAll('#podFilterPills .pill-btn').forEach((b, i) => b.classList.toggle('active', i === 0));
+  const inp = document.getElementById('posSearch');
+  if (inp) inp.value = sym;
+  switchTab('positions');
+  renderPositions();
 }
 
 function selectTrack(t) {
@@ -1207,6 +1409,23 @@ function selectTrack(t) {
   document.getElementById('btnTrackV4').classList.toggle('active', t === 'V4_4POD');
   document.getElementById('btnTrackV3').classList.toggle('active', t === 'V3_FROZEN');
   if (latestData) render(latestData);
+}
+
+function setChartMode(mode) {
+  chartMode = mode;
+  document.getElementById('btnModePct').classList.toggle('active', mode === 'pct');
+  document.getElementById('btnModeInr').classList.toggle('active', mode === 'inr');
+  document.getElementById('chartSub').textContent = mode === 'pct'
+    ? 'Cumulative % return since inception'
+    : 'Virtual portfolio NAV (₹) vs. ₹3,00,000 start';
+  if (latestData) renderChart(latestData.nav_history || []);
+}
+
+function setTimeframe(days, btn) {
+  chartDays = days;
+  btn.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (latestData) renderChart(latestData.nav_history || []);
 }
 
 function updateIstClock() {
@@ -1241,7 +1460,7 @@ function updateIstClock() {
   const dh = String(Math.floor(nxt.diff / 3600)).padStart(2, '0');
   const dm = String(Math.floor((nxt.diff % 3600) / 60)).padStart(2, '0');
   const ds = String(nxt.diff % 60).padStart(2, '0');
-  document.getElementById('nextEvent').textContent = `${nxt.label} in ${dh}:${dm}:${ds}`;
+  document.getElementById('nextEvent').textContent = `${nxt.label} (${dh}:${dm}:${ds})`;
 
   document.querySelectorAll('#scheduleTimeline .slot').forEach(el => {
     el.classList.toggle('next', Number(el.dataset.min) === nxt.m);
@@ -1262,6 +1481,7 @@ async function fetchState(manual = false) {
     if (res.status === 401) { window.location.replace('/login'); return; }
     latestData = await res.json();
     lastSyncTs = Date.now();
+    clearSkeletons();
     render(latestData);
     if (manual) showToast('Telemetry refreshed.');
     scheduleNextPoll();
@@ -1277,7 +1497,7 @@ function scheduleNextPoll() {
   const liveMarket = updateIstClock();
   const kiteLive = Boolean(latestData?.kite?.connected);
   const ms = (liveMarket && kiteLive) ? 5000 : 30000;
-  document.getElementById('pollRate').textContent = (ms / 1000) + 's poll';
+  document.getElementById('footPoll').textContent = `Poll: ${ms / 1000}s · Shortcuts: 1-5 tabs, V track, R refresh`;
   pollTimer = setTimeout(() => fetchState(false), ms);
 }
 
@@ -1287,67 +1507,105 @@ function render(data) {
 
   const k = data.kite || {};
   const kb = document.getElementById('kiteBadge');
+  const kbt = document.getElementById('kiteBadgeTxt');
   if (k.connected) {
-    kb.innerHTML = `<span class="badge-dot"></span>Kite Live · ${k.nifty50_ltp || 'OK'}`;
-    kb.className = 'badge badge-live';
+    kb.className = 'status-pill live';
+    kbt.textContent = k.nifty50_ltp ? `Kite ${k.nifty50_ltp}` : 'Kite Live';
     document.getElementById('kiteDetailSub').textContent = `Connected (read-only) · Nifty 50 LTP: ${k.nifty50_ltp || '—'}`;
   } else {
-    kb.innerHTML = '<span class="badge-dot"></span>Kite Offline';
-    kb.className = 'badge badge-warn';
+    kb.className = 'status-pill warn';
+    kbt.textContent = 'Kite Off';
     document.getElementById('kiteDetailSub').textContent = 'Session expired or not authenticated today. Using latest NSE Bhavcopy prices.';
   }
   if (data.login_url) document.getElementById('kiteLoginLink').href = data.login_url;
-  document.getElementById('bhavDate').textContent = data.last_bhavcopy_date || '—';
+  document.getElementById('heroBhavSub').textContent = `Bhavcopy ${data.last_bhavcopy_date || '—'}`;
 
   const tr = data.tracks?.[currentTrack];
   const v4 = data.tracks?.V4_4POD;
   const v3 = data.tracks?.V3_FROZEN;
   if (!tr) return;
 
-  // Tab Badges
+  // Badges
   document.getElementById('tabPosCount').textContent = tr.holdings.length;
   document.getElementById('tabLevCount').textContent = Number(tr.combined_leverage || 0).toFixed(2) + '×';
   document.getElementById('tabOpsCount').textContent = (data.events || []).length;
 
-  // Overview KPIs
+  // Hero Block
+  document.getElementById('heroTrackName').textContent = currentTrack === 'V4_4POD'
+    ? 'V4 Challenger · 4-Pod Portfolio'
+    : 'V3 Control · Frozen Portfolio';
   document.getElementById('kpiNav').textContent = fmtINR(tr.nav_inr);
   const pnlPos = tr.total_pnl_inr >= 0;
-  const retBadge = document.getElementById('kpiRetBadge');
-  retBadge.textContent = fmtPct(tr.total_return_pct);
-  retBadge.className = 'delta-pill ' + (pnlPos ? 'delta-pos' : 'delta-neg');
-  document.getElementById('kpiPnl').innerHTML = `P&amp;L <span class="mono ${pnlPos ? 'pos' : 'neg'}">${fmtINR(tr.total_pnl_inr)}</span> · Start ₹3,00,000`;
+  const rb = document.getElementById('kpiRetBadge');
+  rb.textContent = fmtPct(tr.total_return_pct);
+  rb.className = 'delta-pill ' + (pnlPos ? 'delta-pos' : 'delta-neg');
+  const pi = document.getElementById('kpiPnlInline');
+  pi.textContent = fmtSignedINR(tr.total_pnl_inr) + ' net';
+  pi.className = 'mono ' + (pnlPos ? 'pos' : 'neg');
 
   document.getElementById('kpiCash').textContent = fmtINR(tr.free_cash_inr);
-  document.getElementById('kpiInv').textContent = `Invested ${fmtINR(tr.core_invested_inr)} · T+1 Unsettled ${fmtINR(tr.unsettled_cash_inr || 0)}`;
-
-  const lev = Number(tr.combined_leverage || 0);
-  const levPct = Math.min(100, (lev / 2.5) * 100);
-  document.getElementById('kpiLev').textContent = lev.toFixed(2) + '×';
-  document.getElementById('kpiRegime').textContent = tr.regime ? tr.regime.label : 'INITIALIZING';
-  document.getElementById('kpiLevBar').style.width = levPct + '%';
-  document.getElementById('kpiLevBar').style.background = lev > 2.0 ? 'var(--amber)' : 'var(--accent)';
+  document.getElementById('kpiUnsettled').textContent = `T+1 Unsettled ${fmtINR(tr.unsettled_cash_inr || 0)}`;
+  document.getElementById('kpiInv').textContent = fmtINR(tr.core_invested_inr);
+  document.getElementById('kpiPosCntSub').textContent = `${tr.holdings.length} active positions`;
+  document.getElementById('kpiLev').textContent = Number(tr.combined_leverage || 0).toFixed(2) + '×';
   document.getElementById('kpiLevSub').textContent = `Cap 2.50× · Blocked MTF ${fmtINR(tr.blocked_mtf_margin_inr)}`;
-
   document.getElementById('kpiTax').textContent = fmtINR(tr.total_tax_accrued_inr);
-  document.getElementById('kpiCosts').textContent = `Charges+DP ${fmtINR(tr.total_charges_inr + tr.total_dp_inr)} · MTF Int ${fmtINR(tr.total_mtf_interest_inr)}`;
+  document.getElementById('kpiCosts').textContent = `Charges ${fmtINR(tr.total_charges_inr + tr.total_dp_inr)} · MTF Int ${fmtINR(tr.total_mtf_interest_inr)}`;
 
-  // Head-to-Head Table
+  // Regime Signal Strip
+  const reg = tr.regime || {};
+  const sr = document.getElementById('sigRegime');
+  sr.textContent = reg.label || 'INITIALIZING';
+  sr.className = 'sig-badge ' + ((reg.label || '').includes('RISK_ON') ? 'on' : 'off');
+
+  const sn = document.getElementById('sigNifty');
+  sn.textContent = reg.nifty_above_200dma === undefined ? '—' : (reg.nifty_above_200dma ? 'PASS' : 'BELOW');
+  sn.className = 'sig-badge ' + (reg.nifty_above_200dma ? 'on' : 'off');
+
+  const sb = document.getElementById('sigBreadth');
+  sb.textContent = reg.ex_top30_breadth_pct !== undefined ? `${Number(reg.ex_top30_breadth_pct).toFixed(1)}%` : '—';
+  sb.className = 'sig-badge ' + (Number(reg.ex_top30_breadth_pct || 0) >= 40 ? 'on' : 'off');
+
+  const sg = document.getElementById('sigGold');
+  sg.textContent = tr.pod4_gold_active ? 'ON · GOLDBEES' : 'OFF · LIQUIDCASE';
+  sg.className = 'sig-badge ' + (tr.pod4_gold_active ? 'on' : 'off');
+
+  // Head-to-Head Spread & Table
   if (v4 && v3) {
     const sp = v4.nav_inr - v3.nav_inr;
     const spPct = v4.total_return_pct - v3.total_return_pct;
-    const sb = document.getElementById('h2hSpreadBadge');
-    sb.textContent = `${sp >= 0 ? '+' : ''}${fmtINR(sp)} (${fmtPct(spPct)})`;
-    sb.className = 'delta-pill ' + (sp >= 0 ? 'delta-pos' : 'delta-neg');
-    document.getElementById('h2hBody').innerHTML = `
-      <tr><td class="muted">NAV</td><td class="num">${fmtINR(v4.nav_inr)}</td><td class="num">${fmtINR(v3.nav_inr)}</td></tr>
-      <tr><td class="muted">Return</td><td class="num ${v4.total_return_pct>=0?'pos':'neg'}">${fmtPct(v4.total_return_pct)}</td><td class="num ${v3.total_return_pct>=0?'pos':'neg'}">${fmtPct(v3.total_return_pct)}</td></tr>
-      <tr><td class="muted">Invested</td><td class="num">${fmtINR(v4.core_invested_inr)}</td><td class="num">${fmtINR(v3.core_invested_inr)}</td></tr>
-      <tr><td class="muted">Settled Cash</td><td class="num">${fmtINR(v4.free_cash_inr)}</td><td class="num">${fmtINR(v3.free_cash_inr)}</td></tr>
-      <tr><td class="muted">Positions</td><td class="num">${v4.holdings.length}</td><td class="num">${v3.holdings.length}</td></tr>
-      <tr><td class="muted">Leverage</td><td class="num">${Number(v4.combined_leverage||0).toFixed(2)}×</td><td class="num">${Number(v3.combined_leverage||0).toFixed(2)}×</td></tr>
-      <tr><td class="muted">Tax Accrued</td><td class="num">${fmtINR(v4.total_tax_accrued_inr)}</td><td class="num">${fmtINR(v3.total_tax_accrued_inr)}</td></tr>
-    `;
+    const sh = document.getElementById('h2hSpreadHero');
+    sh.textContent = `${fmtSignedINR(sp)} (${fmtPct(spPct)})`;
+    sh.className = 'hero-spread-val ' + (sp >= 0 ? 'pos' : 'neg');
+
+    const row = (lbl, a, b, da, clsA='', clsB='', clsD='') =>
+      `<tr><td class="muted">${lbl}</td><td class="num ${clsA}">${a}</td><td class="num ${clsB}">${b}</td><td class="num h2h-delta ${clsD}">${da}</td></tr>`;
+    document.getElementById('h2hBody').innerHTML = [
+      row('Account NAV', fmtINR(v4.nav_inr), fmtINR(v3.nav_inr), fmtSignedINR(sp), '', '', sp>=0?'pos':'neg'),
+      row('Net Return', fmtPct(v4.total_return_pct), fmtPct(v3.total_return_pct), fmtPct(spPct), v4.total_return_pct>=0?'pos':'neg', v3.total_return_pct>=0?'pos':'neg', spPct>=0?'pos':'neg'),
+      row('Invested Value', fmtINR(v4.core_invested_inr), fmtINR(v3.core_invested_inr), fmtSignedINR(v4.core_invested_inr - v3.core_invested_inr)),
+      row('Settled Free Cash', fmtINR(v4.free_cash_inr), fmtINR(v3.free_cash_inr), fmtSignedINR(v4.free_cash_inr - v3.free_cash_inr)),
+      row('Combined Leverage', Number(v4.combined_leverage||0).toFixed(2)+'×', Number(v3.combined_leverage||0).toFixed(2)+'×', (Number(v4.combined_leverage||0)-Number(v3.combined_leverage||0)).toFixed(2)+'×'),
+      row('Charges Paid', fmtINR(v4.total_charges_inr + v4.total_dp_inr), fmtINR(v3.total_charges_inr + v3.total_dp_inr), fmtSignedINR((v4.total_charges_inr+v4.total_dp_inr)-(v3.total_charges_inr+v3.total_dp_inr)))
+    ].join('');
   }
+
+  // Holdings Attribution (Overview)
+  document.getElementById('attrTrackPill').textContent = currentTrack === 'V4_4POD' ? 'V4' : 'V3';
+  const sortedAttr = tr.holdings.slice().sort((a, b) => Number(b.pnl_pct || 0) - Number(a.pnl_pct || 0));
+  const maxAbs = Math.max(0.5, ...sortedAttr.map(h => Math.abs(Number(h.pnl_pct || 0))));
+  document.getElementById('attrList').innerHTML = sortedAttr.map(h => {
+    const pct = Number(h.pnl_pct || 0);
+    const w = Math.max(4, Math.min(100, (Math.abs(pct) / maxAbs) * 100));
+    const col = pct >= 0 ? 'var(--green)' : 'var(--red)';
+    const cls = pct >= 0 ? 'pos' : 'neg';
+    return `<div class="attr-row" onclick="jumpToSymbol('${h.symbol}')">
+      <span class="attr-sym">${h.symbol}</span>
+      <div class="attr-bar-wrap"><div class="attr-bar-fill" style="width:${w.toFixed(1)}%;background:${col};"></div></div>
+      <span class="num ${cls}" style="font-size:12px;">${fmtPct(pct)}</span>
+      <span class="num attr-pnl-rs ${cls}" style="font-size:11.5px;">${fmtSignedINR(h.pnl_inr)}</span>
+    </div>`;
+  }).join('') || '<div class="empty-state">No active holdings to attribute yet.</div>';
 
   // 4-Pod Summary Cards
   const sumPod = p => tr.holdings.filter(h => h.pod === p).reduce((a, b) => a + Number(b.value_inr || 0), 0);
@@ -1368,7 +1626,7 @@ function render(data) {
   setPod('pod2', p2Val > 0 ? 'IN WINDOW' : 'MTF CASH', p2Val > 0 ? 'hot' : '', p2Val > 0 ? fmtINR(p2Val) : fmtINR(tr.free_cash_inr),
     p2Val > 0 ? 'JUNIORBEES T-2 to T+5 SIP window active.' : 'Flat; settled cash held available for Pod 3 MTF margin.');
   setPod('pod3', p3Val > 0 ? 'OPEN' : 'FLAT', p3Val > 0 ? 'hot' : '', p3Val > 0 ? fmtINR(p3Val) : '₹0.00',
-    p3Val > 0 ? `Blocked margin ${fmtINR(tr.blocked_mtf_margin_inr)} · P&L ${fmtINR(tr.pod3_unrealised_pnl_inr)}` : 'Standby until 15:20 IST intraday trigger check.');
+    p3Val > 0 ? `Blocked margin ${fmtINR(tr.blocked_mtf_margin_inr)} · P&L ${fmtSignedINR(tr.pod3_unrealised_pnl_inr)}` : 'Standby until 15:20 IST intraday trigger check.');
   if (currentTrack === 'V4_4POD') {
     setPod('pod4', tr.pod4_gold_active ? 'GOLD ON' : (p4LcVal > 0 ? 'LIQUIDCASE' : 'CASH'),
       (tr.pod4_gold_active || p4LcVal > 0) ? 'on' : '', fmtINR(p4GoldVal + p4LcVal),
@@ -1377,7 +1635,6 @@ function render(data) {
     setPod('pod4', 'DISABLED', '', '—', 'Not part of Frozen V3 Control (70/30 + Pod 3 only).');
   }
 
-  // Render Other Tabs
   renderPositions();
   renderMtf(tr);
   renderBlotter();
@@ -1396,6 +1653,7 @@ function setPodFilter(f, btn) {
 function sortPositions(col) {
   if (sortCol === col) sortDir *= -1;
   else { sortCol = col; sortDir = (col === 'symbol' || col === 'pod') ? 1 : -1; }
+  document.querySelectorAll('th.sortable').forEach(th => th.classList.toggle('sort-active', th.dataset.col === col));
   renderPositions();
 }
 
@@ -1404,7 +1662,6 @@ function renderPositions() {
   if (!tr) return;
   const nav = Math.max(1, Number(tr.nav_inr || 1));
 
-  // Allocation Bar
   const segs = [
     { label: 'Pod 1 Equity', val: tr.holdings.filter(h => h.pod === 'POD1').reduce((a,b) => a + b.value_inr, 0), color: '#38BDF8' },
     { label: 'Pod 2 SIP', val: tr.holdings.filter(h => h.pod === 'POD2').reduce((a,b) => a + b.value_inr, 0), color: '#A78BFA' },
@@ -1431,6 +1688,13 @@ function renderPositions() {
     return (Number(va || 0) - Number(vb || 0)) * sortDir;
   });
 
+  const totVal = rows.reduce((a, h) => a + Number(h.value_inr || 0), 0);
+  const totPnl = rows.reduce((a, h) => a + Number(h.pnl_inr || 0), 0);
+  const totCost = totVal - totPnl;
+  const totPct = totCost > 0 ? (totPnl / totCost) * 100 : 0;
+
+  const podLabel = p => ({ POD1: 'Pod 1', POD2: 'Pod 2', POD4_GOLD: 'Pod 4', TREASURY_LIQUIDCASE: 'Treasury' }[p] || p);
+
   document.getElementById('holdingsBody').innerHTML = rows.map(h => {
     const c = h.pnl_inr >= 0 ? 'pos' : 'neg';
     const key = currentTrack + ':' + h.symbol;
@@ -1442,17 +1706,49 @@ function renderPositions() {
     const susp = h.suspended ? ' <span class="amber mono" style="font-size:10px;">SUSP</span>' : '';
     return `<tr class="${flash}">
       <td><strong>${h.symbol}</strong>${susp}</td>
-      <td><span class="pod-tag ${h.pod}">${h.pod}</span></td>
+      <td><span class="pod-tag ${h.pod}">${podLabel(h.pod)}</span></td>
       <td class="num">${h.qty}</td>
       <td class="num">${fmtINR(h.avg_price)}</td>
       <td class="num">${fmtINR(h.ltp)}</td>
       <td class="num">${fmtINR(h.value_inr)}</td>
       <td class="num muted">${h.weight.toFixed(1)}%</td>
-      <td class="num ${c}">${fmtINR(h.pnl_inr)}</td>
+      <td class="num ${c}">${fmtSignedINR(h.pnl_inr)}</td>
       <td class="num ${c}">${fmtPct(h.pnl_pct)}</td>
       <td class="num muted">${h.holding_days}d</td>
     </tr>`;
-  }).join('') || '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px;">No positions match the current filter.</td></tr>';
+  }).join('') || '<tr><td colspan="10" class="empty-state">No positions match the current filter.</td></tr>';
+
+  document.getElementById('holdingsFoot').innerHTML = rows.length ? `<tr>
+    <td colspan="5">Total (${rows.length} shown)</td>
+    <td class="num">${fmtINR(totVal)}</td>
+    <td class="num muted">${(totVal / nav * 100).toFixed(1)}%</td>
+    <td class="num ${totPnl >= 0 ? 'pos' : 'neg'}">${fmtSignedINR(totPnl)}</td>
+    <td class="num ${totPnl >= 0 ? 'pos' : 'neg'}">${fmtPct(totPct)}</td>
+    <td></td>
+  </tr>` : '';
+
+  // Mobile Stacked Position Cards
+  document.getElementById('holdingsMobile').innerHTML = rows.map(h => {
+    const c = h.pnl_inr >= 0 ? 'pos' : 'neg';
+    return `<div class="m-card" onclick="this.classList.toggle('open')">
+      <div class="m-card-row">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+          <strong style="font-size:14px;">${h.symbol}</strong>
+          <span class="pod-tag ${h.pod}">${podLabel(h.pod)}</span>
+        </div>
+        <span class="mono" style="font-size:13.5px;font-weight:600;">${fmtINR(h.value_inr)}</span>
+      </div>
+      <div class="m-card-row m-card-sub">
+        <span class="mono">${h.qty} qty · LTP ${fmtINR(h.ltp)}</span>
+        <span class="mono ${c}" style="font-weight:600;">${fmtSignedINR(h.pnl_inr)} (${fmtPct(h.pnl_pct)})</span>
+      </div>
+      <div class="m-card-extra mono">
+        <div><span class="muted">Avg</span><br/>${fmtINR(h.avg_price)}</div>
+        <div><span class="muted">Weight</span><br/>${h.weight.toFixed(1)}%</div>
+        <div><span class="muted">Held</span><br/>${h.holding_days} days</div>
+      </div>
+    </div>`;
+  }).join('') || '<div class="empty-state">No positions match the current filter.</div>';
 }
 
 function renderMtf(tr) {
@@ -1478,7 +1774,7 @@ function renderMtf(tr) {
   const p3c = tr.pod3_unrealised_pnl_inr >= 0 ? 'pos' : 'neg';
   document.getElementById('p3Details').innerHTML = `
     <div class="kv-row"><span class="kv-k">Overnight MTF Notional</span><span class="kv-v">${fmtINR(tr.pod3_overnight_notional_inr)}</span></div>
-    <div class="kv-row"><span class="kv-k">Unrealised Pod 3 P&amp;L</span><span class="kv-v ${p3c}">${fmtINR(tr.pod3_unrealised_pnl_inr)}</span></div>
+    <div class="kv-row"><span class="kv-k">Unrealised Pod 3 P&amp;L</span><span class="kv-v ${p3c}">${fmtSignedINR(tr.pod3_unrealised_pnl_inr)}</span></div>
     <div class="kv-row"><span class="kv-k">Cumulative MTF Interest Paid</span><span class="kv-v">${fmtINR(tr.total_mtf_interest_inr)}</span></div>
     <div class="kv-row"><span class="kv-k">Entry / Exit Schedule</span><span class="kv-v">15:20 IST → 09:20 IST</span></div>
     <div class="kv-row"><span class="kv-k">Hard Leverage Ceiling</span><span class="kv-v">2.50× Combined</span></div>
@@ -1503,19 +1799,37 @@ function renderBlotter() {
   let rows = (latestData?.blotter || []).slice();
   if (blotterFilter !== 'ALL') rows = rows.filter(b => b.track === blotterFilter);
   if (q) rows = rows.filter(b => (b.symbol || '').toLowerCase().includes(q));
-  document.getElementById('blotterBody').innerHTML = rows.slice(0, 40).map(b => {
-    const fullHash = b.entry_hash || '';
+  const slice = rows.slice(0, 40);
+
+  document.getElementById('blotterBody').innerHTML = slice.map(b => {
+    const fh = b.entry_hash || '';
+    const isBuy = (b.side || '').startsWith('BUY');
     return `<tr>
       <td class="mono muted">${b.trade_date}</td>
       <td class="mono">${b.track}</td>
-      <td class="mono ${(b.side || '').startsWith('BUY') ? 'pos' : 'neg'}"><strong>${b.side}</strong></td>
+      <td class="mono ${isBuy ? 'pos' : 'neg'}"><strong>${b.side}</strong></td>
       <td><strong>${b.symbol}</strong></td>
       <td class="num">${b.qty}</td>
       <td class="num">${fmtINR(b.fill_price_inr)}</td>
       <td class="num">${fmtINR((b.charges_inr || 0) + (b.dp_inr || 0))}</td>
-      <td><button class="hash-btn" onclick="copyHash('${fullHash}')" title="${fullHash}">${fullHash.slice(0, 10)}…</button></td>
+      <td><button class="hash-btn" onclick="copyHash('${fh}')" title="${fh}">${fh.slice(0, 10)}…</button></td>
     </tr>`;
-  }).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px;">No virtual fills recorded yet.</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="empty-state">No virtual fills recorded yet.</td></tr>';
+
+  document.getElementById('blotterMobile').innerHTML = slice.map(b => {
+    const fh = b.entry_hash || '';
+    const isBuy = (b.side || '').startsWith('BUY');
+    return `<div class="m-card" onclick="copyHash('${fh}')">
+      <div class="m-card-row">
+        <div><strong class="mono ${isBuy ? 'pos' : 'neg'}">${b.side}</strong> <strong>${b.symbol}</strong></div>
+        <span class="mono">${b.qty} × ${fmtINR(b.fill_price_inr)}</span>
+      </div>
+      <div class="m-card-row m-card-sub mono">
+        <span>${b.trade_date} · ${b.track}</span>
+        <span>Cost ${fmtINR((b.charges_inr || 0) + (b.dp_inr || 0))}</span>
+      </div>
+    </div>`;
+  }).join('') || '<div class="empty-state">No virtual fills recorded yet.</div>';
 }
 
 function renderTax(tr) {
@@ -1526,7 +1840,7 @@ function renderTax(tr) {
     <td class="num">${fmtINR(r.taxable_ltcg_inr || 0)}</td>
     <td class="num">${fmtINR(r.gross_slab_inr || 0)}</td>
     <td class="num"><strong>${fmtINR(r.total_tax_inr || 0)}</strong></td>
-  </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px;">No realised financial-year tax events yet.</td></tr>';
+  </tr>`).join('') || '<tr><td colspan="5" class="empty-state">No realised disposals yet — FIFO tax lots will appear here after your first sell.</td></tr>';
 }
 
 function setEventFilter(f, btn) {
@@ -1539,7 +1853,9 @@ function setEventFilter(f, btn) {
 function renderEvents() {
   let rows = (latestData?.events || []).slice();
   if (eventFilter !== 'ALL') rows = rows.filter(e => (e.severity || 'INFO') === eventFilter);
-  document.getElementById('eventsBody').innerHTML = rows.slice(0, 25).map(e => {
+  const slice = rows.slice(0, 25);
+
+  document.getElementById('eventsBody').innerHTML = slice.map(e => {
     const sev = e.severity || 'INFO';
     const cls = sev === 'ERROR' ? 'neg' : (sev === 'WARNING' ? 'amber' : 'muted');
     const det = JSON.stringify(e.details || {}).slice(0, 140);
@@ -1549,40 +1865,70 @@ function renderEvents() {
       <td class="mono">${e.event_type || ''}</td>
       <td class="mono muted" style="white-space:normal;max-width:460px;">${det}</td>
     </tr>`;
-  }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:24px;">No operational events logged.</td></tr>';
+  }).join('') || '<tr><td colspan="4" class="empty-state">No operational events logged.</td></tr>';
+
+  document.getElementById('eventsMobile').innerHTML = slice.map(e => {
+    const sev = e.severity || 'INFO';
+    const cls = sev === 'ERROR' ? 'neg' : (sev === 'WARNING' ? 'amber' : 'muted');
+    const det = JSON.stringify(e.details || {}).slice(0, 120);
+    return `<div class="m-card">
+      <div class="m-card-row">
+        <strong class="mono ${cls}" style="font-size:12px;">${sev} · ${e.event_type || ''}</strong>
+        <span class="mono muted" style="font-size:11px;">${(e.timestamp_utc || '').slice(5, 16).replace('T', ' ')}</span>
+      </div>
+      <div class="m-card-sub mono" style="word-break:break-word;">${det}</div>
+    </div>`;
+  }).join('') || '<div class="empty-state">No operational events logged.</div>';
 }
 
-function renderChart(navs) {
+function renderChart(rawNavs) {
+  const navs = (chartDays > 0 && rawNavs.length > chartDays) ? rawNavs.slice(-chartDays) : rawNavs;
   const ctx = document.getElementById('navChart').getContext('2d');
-  const grad = ctx.createLinearGradient(0, 0, 0, 280);
+  const grad = ctx.createLinearGradient(0, 0, 0, 270);
   grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
   grad.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
   if (chart) chart.destroy();
+
+  const isPct = chartMode === 'pct';
+  const dV4 = isPct ? navs.map(n => n.v4_ret_pct) : navs.map(n => n.v4_nav_inr ?? (300000 * (1 + (n.v4_ret_pct || 0) / 100)));
+  const dV3 = isPct ? navs.map(n => n.v3_ret_pct) : navs.map(n => n.v3_nav_inr ?? (300000 * (1 + (n.v3_ret_pct || 0) / 100)));
+
+  const datasets = [
+    { label: 'V4 Challenger', data: dV4, borderColor: '#38BDF8', backgroundColor: grad, fill: true, tension: 0.2, borderWidth: 2, pointRadius: navs.length <= 5 ? 4 : 2, pointHoverRadius: 5 },
+    { label: 'V3 Control', data: dV3, borderColor: '#F59E0B', tension: 0.2, borderWidth: 1.8, pointRadius: navs.length <= 5 ? 3.5 : 1.5, pointHoverRadius: 4 }
+  ];
+  if (isPct) {
+    datasets.push({ label: 'Nifty 50', data: navs.map(n => n.nifty50_ret_pct), borderColor: '#68707E', borderDash: [4, 4], tension: 0.2, borderWidth: 1.4, pointRadius: 0 });
+  }
+
   chart = new Chart(ctx, {
     type: 'line',
-    data: {
-      labels: navs.map(n => n.date),
-      datasets: [
-        { label: 'V4 Challenger (%)', data: navs.map(n => n.v4_ret_pct), borderColor: '#38BDF8', backgroundColor: grad, fill: true, tension: 0.2, borderWidth: 2, pointRadius: 2.5, pointHoverRadius: 5 },
-        { label: 'V3 Control (%)', data: navs.map(n => n.v3_ret_pct), borderColor: '#F59E0B', tension: 0.2, borderWidth: 1.8, pointRadius: 2, pointHoverRadius: 4 },
-        { label: 'Nifty 50 (%)', data: navs.map(n => n.nifty50_ret_pct), borderColor: '#6B7280', borderDash: [4, 4], tension: 0.2, borderWidth: 1.4, pointRadius: 0 }
-      ]
-    },
+    data: { labels: navs.map(n => n.date), datasets },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: { padding: { left: 10, right: 8 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
-        legend: { align: 'end', labels: { color: '#9CA3AF', boxWidth: 10, boxHeight: 10, usePointStyle: true, font: { family: 'Inter', size: 11.5 } } },
+        legend: { align: 'end', labels: { color: '#A1A7B3', boxWidth: 10, boxHeight: 10, usePointStyle: true, font: { family: 'Inter', size: 11.5 } } },
         tooltip: {
-          backgroundColor: '#171A21', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
-          titleColor: '#F3F4F6', bodyColor: '#D1D5DB', padding: 10,
-          titleFont: { family: 'JetBrains Mono', size: 11 }, bodyFont: { family: 'JetBrains Mono', size: 11.5 }
+          backgroundColor: '#171A20', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
+          titleColor: '#F4F5F7', bodyColor: '#D1D5DB', padding: 10,
+          titleFont: { family: 'JetBrains Mono', size: 11 }, bodyFont: { family: 'JetBrains Mono', size: 11.5 },
+          callbacks: {
+            label: c => ` ${c.dataset.label}: ${isPct ? fmtPct(c.parsed.y) : fmtINR(c.parsed.y)}`
+          }
         }
       },
       scales: {
-        x: { ticks: { color: '#6B7280', font: { family: 'JetBrains Mono', size: 10.5 } }, grid: { color: 'rgba(255,255,255,0.04)' } },
-        y: { ticks: { color: '#6B7280', font: { family: 'JetBrains Mono', size: 10.5 }, callback: v => v + '%' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+        x: { ticks: { color: '#68707E', font: { family: 'JetBrains Mono', size: 10.5 } }, grid: { color: 'rgba(255,255,255,0.035)' } },
+        y: {
+          ticks: {
+            color: '#68707E', font: { family: 'JetBrains Mono', size: 10.5 },
+            callback: v => isPct ? (Number(v).toFixed(2) + '%') : ('₹' + Math.round(v).toLocaleString('en-IN'))
+          },
+          grid: { color: 'rgba(255,255,255,0.045)' }
+        }
       }
     }
   });
@@ -1620,7 +1966,6 @@ async function doLogout() {
   window.location.replace('/login');
 }
 
-/* Keyboard shortcuts: 1-5 tabs, V toggle track, R refresh */
 document.addEventListener('keydown', (e) => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key >= '1' && e.key <= '5') switchTab(VALID_TABS[Number(e.key) - 1]);
