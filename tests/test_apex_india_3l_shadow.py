@@ -714,7 +714,10 @@ def test_22_pod3_1520_to_1900_same_day_cycle_preserves_blocked_margin_and_0920_s
     exp_gross_pnl = leg["qty"] * (303.0 - leg["entry_price"])
     exp_interest = round(leg["funded_inr"] * vb.MTF_DAILY_RATE * 1, 2)
     exp_exit_chg = round(vb.MTF_BROK_PER_SIDE_INR + leg["qty"] * 303.0 * vb.ETF_POD3_HALF_SPREAD, 2)
-    exp_cash = round(cash_before_exit + blocked_1520 + round(exp_gross_pnl - exp_exit_chg - exp_interest, 2), 2)
+    exp_cash = round(
+        cash_before_exit + float(v4_1900.get("unsettled_cash_inr", 0.0)) + blocked_1520 + round(exp_gross_pnl - exp_exit_chg - exp_interest, 2),
+        2,
+    )
     assert abs(v4_0920["cash_inr"] - exp_cash) < 0.02
 
     # Second 09:20 exit call MUST be a strict no-op (never releases margin twice!)
@@ -1025,6 +1028,345 @@ def test_30_cloudflared_tunnel_url_sync(tmp_path):
     data = json.loads(sec_path.read_text(encoding="utf-8"))
     assert data["DASHBOARD_PUBLIC_URL"] == "https://alpha-beta-gamma.trycloudflare.com"
     assert data["DASHBOARD_USERNAME"] == "shabarish"
+
+
+def test_31_nse_holiday_calendar_pod2_sip_window():
+    """Proves _is_in_sip_window accounts for NSE holidays (e.g. Mar 31, 2026 Mahavir Jayanti) so T-2 shifts accurately."""
+    from src.apex_india_3l_shadow import _is_in_sip_window
+    from src.nse_holidays import is_nse_trading_day, next_nse_trading_day
+
+    assert is_nse_trading_day("2026-03-31") is False  # Shri Mahavir Jayanti (NSE holiday)
+    assert next_nse_trading_day("2026-03-30") == pd.Timestamp("2026-04-01")
+
+    # March 2026 ends on Tue Mar 31 (NSE Holiday). Last 2 NSE trading days are Fri Mar 27 (T-2) & Mon Mar 30 (T-1)!
+    cal = pd.bdate_range("2026-01-01", "2026-03-20")
+    assert _is_in_sip_window(pd.Timestamp("2026-03-27"), cal) is True
+    assert _is_in_sip_window(pd.Timestamp("2026-03-30"), cal) is True
+    assert _is_in_sip_window(pd.Timestamp("2026-03-31"), cal) is False  # NSE holiday itself
+
+
+def test_32_cycle_modes_eliminate_phantom_1900_after_hours_retrades(tmp_path, monkeypatch):
+    """Proves 09:15 morning_open -> 15:20 intraday_close -> 19:00 eod_sync executes ZERO trades at 19:00 IST."""
+    import src.apex_india_virtual_broker as vb
+
+    panel_d1, nifty_d1 = _make_synthetic_panel("2026-12-22")
+    panel_d2, nifty_d2 = _make_synthetic_panel("2026-12-23")
+    active = {"panel": panel_d1, "nifty": nifty_d1}
+
+    monkeypatch.setattr(vb, "update_official_nse_cache", lambda *a, **kw: active.update(panel=panel_d2, nifty=nifty_d2))
+    monkeypatch.setattr(vb, "load_complete_bhavcopy_panel", lambda *a, **kw: active["panel"])
+    monkeypatch.setattr(vb, "load_nifty50_official", lambda *a, **kw: active["nifty"])
+    monkeypatch.setattr(vb, "_latest_bhav_symbol_close", lambda sym: 117.56 if sym == "LIQUIDCASE" else None)
+    monkeypatch.setattr(vb, "fetch_kite_ltps", lambda syms, *a, **kw: {"NIFTYBEES": 300.0, "BANKBEES": 650.0, "LIQUIDCASE": 117.56})
+
+    state_path = tmp_path / "state.json"
+    nav_path = tmp_path / "nav.jsonl"
+
+    # 1. 09:15 IST morning_open: invests Pod 1 ONLY (no Pod 3, no LIQUIDCASE yet)
+    r0915 = vb.run_shadow_cycle(
+        state_path=state_path, blotter_dir=tmp_path, nav_path=nav_path, execution_date="2026-12-23", cycle_mode="morning_open"
+    )
+    assert r0915["fills_count"] > 0
+    v4_0915 = vb.load_broker_state(state_path)["tracks"]["V4_4POD"]
+    assert "LIQUIDCASE" not in v4_0915["positions"]
+    assert v4_0915["pod3_overnight"] is None
+    p1_syms_0915 = {s: p["qty"] for s, p in v4_0915["positions"].items() if p["pod"] == "POD1"}
+    assert len(p1_syms_0915) == 8
+
+    # 2. 15:20 IST intraday_close: deploys LIQUIDCASE & enters Pod 3 WITHOUT re-trading Pod 1!
+    vb.run_shadow_cycle(
+        evaluate_pod3=True,
+        override_intraday_rets=(0.009, 0.002),
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        nav_path=nav_path,
+        execution_date="2026-12-23",
+        cycle_mode="intraday_close",
+    )
+    v4_1520 = vb.load_broker_state(state_path)["tracks"]["V4_4POD"]
+    assert "LIQUIDCASE" in v4_1520["positions"]
+    assert v4_1520["pod3_overnight"] is not None
+    p1_syms_1520 = {s: p["qty"] for s, p in v4_1520["positions"].items() if p["pod"] == "POD1"}
+    assert p1_syms_1520 == p1_syms_0915
+
+    # 3. 19:00 IST eod_sync: refreshes Bhavcopy & marks NAV with STRICTLY ZERO TRADES and Pod 3 still open!
+    r1900 = vb.run_shadow_cycle(
+        refresh_nse=True,
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        nav_path=nav_path,
+        execution_date="2026-12-23",
+        cycle_mode="eod_sync",
+    )
+    assert r1900["fills_count"] == 0
+    v4_1900 = vb.load_broker_state(state_path)["tracks"]["V4_4POD"]
+    assert v4_1900["pod3_overnight"] is not None
+    assert v4_1900["blocked_mtf_margin_inr"] == v4_1520["blocked_mtf_margin_inr"]
+
+
+def test_33_corporate_action_2_for_1_split_preserves_nav_and_fifo_lots(tmp_path):
+    """Proves a 2:1 stock split on a held stock adjusts qty, avg_price, and FIFO tax lots without fake -50% NAV loss."""
+    from src.apex_india_virtual_broker import (
+        _new_track,
+        apply_corporate_action_adjustments,
+        compute_track_valuation,
+    )
+
+    tr = _new_track("V4_4POD", capital_inr=300_000.0)
+    tr["cash_inr"] = 242_500.0
+    tr["positions"]["HAL"] = {
+        "qty": 10,
+        "avg_price": 5750.0,
+        "last_price": 5750.0,
+        "pod": "POD1",
+        "entry_date": "2026-12-22",
+        "is_equity_stt": True,
+        "tax_asset_class": "EQUITY_STT",
+    }
+    tr["tax_lots"]["HAL"] = [
+        {"buy_date": "2026-12-22", "qty": 10.0, "buy_price": 5750.0, "is_equity_stt": True, "tax_asset_class": "EQUITY_STT"}
+    ]
+    nav_before = compute_track_valuation(tr, {"HAL": 5750.0}, "2026-12-22")["nav_inr"]
+
+    # Ex-date 2:1 split: NSE Bhavcopy prev_close is ₹2875.0
+    ev_path = tmp_path / "events.jsonl"
+    adjs = apply_corporate_action_adjustments(tr, {"HAL": 2875.0}, "2026-12-23", events_path=ev_path)
+    assert len(adjs) == 1
+    assert tr["positions"]["HAL"]["qty"] == 20
+    assert abs(tr["positions"]["HAL"]["avg_price"] - 2875.0) < 0.01
+    assert tr["tax_lots"]["HAL"][0]["qty"] == 20.0
+    assert abs(tr["tax_lots"]["HAL"][0]["buy_price"] - 2875.0) < 0.01
+
+    nav_after = compute_track_valuation(tr, {"HAL": 2875.0}, "2026-12-23")["nav_inr"]
+    assert abs(nav_after - nav_before) < 0.01
+    assert "CORPORATE_ACTION_ADJUSTED" in ev_path.read_text(encoding="utf-8")
+
+
+def test_34_suspended_symbol_is_frozen_not_liquidated_into_fake_cash(tmp_path):
+    """If a held stock has no valid market quote (suspended/delisted), rebalance MUST NOT fabricate sell cash."""
+    from src.apex_india_virtual_broker import _execute_virtual_rebalance, _new_track
+
+    tr = _new_track("V4_4POD", capital_inr=300_000.0)
+    tr["cash_inr"] = 200_000.0
+    tr["positions"]["SUSPSTK"] = {
+        "qty": 100,
+        "avg_price": 1000.0,
+        "last_price": 1000.0,
+        "pod": "POD1",
+        "entry_date": "2026-12-01",
+        "is_equity_stt": True,
+        "tax_asset_class": "EQUITY_STT",
+    }
+    ev_path = tmp_path / "events.jsonl"
+    fills = _execute_virtual_rebalance(
+        tr,
+        targets={},
+        trade_date="2026-12-23",
+        blotter_path=tmp_path / "b.jsonl",
+        market_prices={"NIFTYBEES": 300.0},  # SUSPSTK absent from exchange quotes!
+        events_path=ev_path,
+    )
+    assert fills == []
+    assert "SUSPSTK" in tr["positions"]
+    assert tr["positions"]["SUSPSTK"]["suspended"] is True
+    assert tr["cash_inr"] == 200_000.0
+    assert "SUSPENDED_SYMBOL_HELD" in ev_path.read_text(encoding="utf-8")
+
+
+def test_35_t1_unsettled_sell_proceeds_cannot_fund_same_day_mtf_and_settle_t1(tmp_path):
+    """Proves SEBI T+1 settlement: CNC sell proceeds stay unsettled on Day T (unusable by Pod 3 MTF) and settle on T+1."""
+    from src.apex_india_virtual_broker import (
+        _execute_virtual_rebalance,
+        _new_track,
+        compute_track_valuation,
+        settle_pending_cash,
+    )
+
+    tr = _new_track("V4_4POD", capital_inr=300_000.0)
+    tr["cash_inr"] = 0.0
+    tr["positions"]["JUNIORBEES"] = {
+        "qty": 100,
+        "avg_price": 720.0,
+        "last_price": 720.0,
+        "pod": "POD2",
+        "entry_date": "2026-12-15",
+        "is_equity_stt": True,
+        "tax_asset_class": "EQUITY_STT",
+    }
+    tr["tax_lots"]["JUNIORBEES"] = [
+        {"buy_date": "2026-12-15", "qty": 100.0, "buy_price": 720.0, "is_equity_stt": True, "tax_asset_class": "EQUITY_STT"}
+    ]
+
+    # Sell JUNIORBEES on Tue 2026-12-22 with enforce_t1_settlement=True
+    _execute_virtual_rebalance(
+        tr,
+        targets={},
+        trade_date="2026-12-22",
+        blotter_path=tmp_path / "b.jsonl",
+        enforce_t1_settlement=True,
+        market_prices={"JUNIORBEES": 720.0},
+    )
+    assert tr["cash_inr"] == 0.0  # ZERO settled cash on Day T!
+    assert tr["unsettled_cash_inr"] > 71_900.0
+    assert tr["unsettled_settlement_date"] == "2026-12-23"
+
+    # Pod 3 MTF on Day T sees free_cash_inr == 0.0 -> MUST REJECT!
+    val_t0 = compute_track_valuation(tr, {}, "2026-12-22")
+    assert val_t0["free_cash_inr"] == 0.0
+    assert val_t0["nav_inr"] > 71_900.0  # NAV still reflects unsettled receivable accurately!
+    p3 = evaluate_pod3_ind_on_rip(0.010, 0.012, free_cash_inr=val_t0["free_cash_inr"], core_invested_inr=0.0)
+    assert p3["rejected_reason"] == "INSUFFICIENT_FREE_CASH_FOR_ZERODHA_MTF"
+
+    # Next trading day (2026-12-23): unsettled cash settles into cash_inr automatically
+    settled = settle_pending_cash(tr, "2026-12-23")
+    assert settled > 71_900.0
+    assert tr["cash_inr"] == settled
+    assert tr["unsettled_cash_inr"] == 0.0
+
+
+def test_36_pod3_entry_includes_real_zerodha_pledge_and_stamp_duty(tmp_path):
+    """Proves Pod 3 MTF entry deducts ₹17.70 CDSL pledge fee + 0.015% buy stamp duty + ₹20 brokerage + spread."""
+    from src.apex_india_virtual_broker import (
+        ETF_POD3_HALF_SPREAD,
+        MTF_BROK_PER_SIDE_INR,
+        MTF_PLEDGE_CHARGE_INR,
+        MTF_STAMP_DUTY_RATE,
+        _new_track,
+        enter_pod3_overnight,
+    )
+
+    tr = _new_track("V4_4POD", capital_inr=300_000.0)
+    tr["cash_inr"] = 100_000.0
+    p3_eval = evaluate_pod3_ind_on_rip(0.009, 0.002, free_cash_inr=100_000.0, core_invested_inr=200_000.0)
+    fills = enter_pod3_overnight(tr, p3_eval, prices={"NIFTYBEES": 300.0}, trade_date="2026-12-22", blotter_path=tmp_path / "b.jsonl")
+    assert len(fills) == 1
+    f = fills[0]
+    exp_stamp = round(f["gross_inr"] * MTF_STAMP_DUTY_RATE, 2)
+    exp_cost = round(MTF_BROK_PER_SIDE_INR + MTF_PLEDGE_CHARGE_INR + exp_stamp + f["gross_inr"] * ETF_POD3_HALF_SPREAD, 2)
+    assert f["mtf_pledge_inr"] == MTF_PLEDGE_CHARGE_INR
+    assert f["stamp_duty_inr"] == exp_stamp
+    assert abs(f["charges_inr"] - exp_cost) < 0.02
+
+
+def test_37_daemon_catchup_windows_persistent_fired_and_holiday_skip(tmp_path):
+    """Proves daemon catch-up windows fire missed minutes once, skip NSE holidays, and persist across restarts."""
+    from src.apex_india_daemon import evaluate_due_slots, load_fired_state, save_fired_state
+    from src.apex_india_virtual_broker import IST
+
+    # 09:23 IST (3 min after 09:20 due to poll/restart) -> catches up 09:20!
+    t_0923 = dt.datetime(2026, 12, 23, 9, 23, tzinfo=IST)
+    due, is_hol = evaluate_due_slots(t_0923, {})
+    assert due == ["09:20"] and is_hol is False
+
+    # Persist fired state & reload -> MUST NOT double-fire at 09:24!
+    st_path = tmp_path / "daemon_state.json"
+    fired = {"2026-12-23": ["09:20"]}
+    save_fired_state(fired, st_path)
+    reloaded = load_fired_state(st_path)
+    due2, _ = evaluate_due_slots(dt.datetime(2026, 12, 23, 9, 24, tzinfo=IST), reloaded)
+    assert due2 == []
+
+    # Christmas 2026-12-25 (Friday NSE holiday) -> zero due slots & holiday flagged!
+    due_hol, is_hol2 = evaluate_due_slots(dt.datetime(2026, 12, 25, 15, 20, tzinfo=IST), {})
+    assert due_hol == [] and is_hol2 is True
+
+
+def test_38_dashboard_csrf_and_readonly_eod_guard(tmp_path):
+    """Proves cross-origin POSTs are rejected with 403 and web terminal forbids mutating cycle_mode='full'."""
+    import http.client
+    import threading
+    import src.apex_india_dashboard as dash
+
+    sec_path = tmp_path / ".secrets.json"
+    dash.configure_dashboard_login("shabarish", "ApexIndia!2026Strong", secrets_path=sec_path)
+    srv = dash.create_dashboard_server(host="127.0.0.1", port=0, require_auth=True, secrets_path=sec_path)
+    port = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        def post(path: str, body: dict, headers: dict[str, str] | None = None):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            hdrs = {"Content-Type": "application/json", **(headers or {})}
+            conn.request("POST", path, body=json.dumps(body).encode("utf-8"), headers=hdrs)
+            resp = conn.getresponse()
+            data = resp.read()
+            out_hdrs = dict(resp.getheaders())
+            conn.close()
+            return resp.status, out_hdrs, data
+
+        # Cross-origin CSRF attempt rejected with 403
+        st_csrf, _, _ = post(
+            "/api/login",
+            {"username": "shabarish", "password": "ApexIndia!2026Strong"},
+            headers={"Origin": "https://evil.example.com"},
+        )
+        assert st_csrf == 403
+
+        # Legitimate login
+        st_ok, hdr_ok, _ = post("/api/login", {"username": "shabarish", "password": "ApexIndia!2026Strong"})
+        assert st_ok == 200
+        cookie_kv = hdr_ok.get("Set-Cookie", "").split(";", 1)[0]
+
+        # Attempting cycle_mode='full' from web terminal is blocked (403)
+        st_mut, _, _ = post("/api/run_cycle", {"cycle_mode": "full"}, headers={"Cookie": cookie_kv})
+        assert st_mut == 403
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_39_morning_open_0915_does_not_prematurely_exit_pod3_before_0920(tmp_path, monkeypatch):
+    """Proves 09:15 morning_open on Day T+1 leaves overnight Pod 3 open so dedicated 09:20 exit handles it."""
+    import src.apex_india_virtual_broker as vb
+
+    panel_d1, nifty_d1 = _make_synthetic_panel("2026-12-23")
+    monkeypatch.setattr(vb, "load_complete_bhavcopy_panel", lambda *a, **kw: panel_d1)
+    monkeypatch.setattr(vb, "load_nifty50_official", lambda *a, **kw: nifty_d1)
+    monkeypatch.setattr(vb, "_latest_bhav_symbol_close", lambda sym: 117.56 if sym == "LIQUIDCASE" else None)
+    monkeypatch.setattr(vb, "fetch_kite_ltps", lambda syms, *a, **kw: {"NIFTYBEES": 300.0, "BANKBEES": 650.0, "LIQUIDCASE": 117.56})
+
+    state_path = tmp_path / "state.json"
+    nav_path = tmp_path / "nav.jsonl"
+
+    # Day 1 15:20: open Pod 3
+    vb.run_shadow_cycle(
+        evaluate_pod3=True,
+        override_intraday_rets=(0.009, 0.002),
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        nav_path=nav_path,
+        execution_date="2026-12-23",
+        cycle_mode="intraday_close",
+    )
+    v4_d1 = vb.load_broker_state(state_path)["tracks"]["V4_4POD"]
+    assert v4_d1["pod3_overnight"] is not None
+    blocked = v4_d1["blocked_mtf_margin_inr"]
+    assert blocked > 0.0
+
+    # Day 2 09:15 morning_open: MUST NOT exit Pod 3 or release blocked margin!
+    vb.run_shadow_cycle(
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        nav_path=nav_path,
+        execution_date="2026-12-24",
+        cycle_mode="morning_open",
+    )
+    v4_0915 = vb.load_broker_state(state_path)["tracks"]["V4_4POD"]
+    assert v4_0915["pod3_overnight"] is not None
+    assert v4_0915["blocked_mtf_margin_inr"] == blocked
+
+    # Day 2 09:20 pod3_exit: closes Pod 3 cleanly
+    ex = vb.run_pod3_morning_exit_all(
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        override_prices={"NIFTYBEES": 302.0, "BANKBEES": 655.0},
+        exit_date="2026-12-24",
+    )
+    assert ex["fills_count"] >= 2
+    assert vb.load_broker_state(state_path)["tracks"]["V4_4POD"]["pod3_overnight"] is None
+    assert vb.load_broker_state(state_path)["tracks"]["V4_4POD"]["blocked_mtf_margin_inr"] == 0.0
+
+
 
 
 

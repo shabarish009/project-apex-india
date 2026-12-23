@@ -223,26 +223,31 @@ def save_shadow_state(state: dict[str, Any], state_path: Path = DEFAULT_STATE_PA
     state_path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+from src.nse_holidays import get_nse_holidays, next_nse_trading_day
+
+
 def _next_business_day(d: pd.Timestamp) -> pd.Timestamp:
-    nxt = pd.Timestamp(d).normalize() + pd.Timedelta(days=1)
-    while nxt.weekday() >= 5:
-        nxt += pd.Timedelta(days=1)
-    return nxt
+    return next_nse_trading_day(d)
 
 
 def _is_in_sip_window(target_dt: pd.Timestamp, cal: pd.DatetimeIndex) -> bool:
     """
-    Check if `target_dt` falls in Pod 2's [T-2, T+5] monthly SIP window using NSE business days.
+    Check if `target_dt` falls in Pod 2's [T-2, T+5] monthly SIP window using official NSE trading days
+    (combining realized Bhavcopy `cal` dates with holiday-adjusted future NSE trading days).
     """
     ts = pd.Timestamp(target_dt).normalize()
+    holidays = get_nse_holidays()
     month_start = ts.replace(day=1)
     month_end = (month_start + pd.offsets.MonthEnd(0)).normalize()
-    # Combine known calendar dates in that month with weekday schedule for future days of the month
+    # Combine known calendar dates in that month with holiday-adjusted weekday schedule for future days
     known = cal[(cal >= month_start) & (cal <= month_end)]
     last_known = known.max() if len(known) else (month_start - pd.Timedelta(days=1))
     future_bdays = pd.bdate_range(max(month_start, last_known + pd.Timedelta(days=1)), month_end)
-    month_days = pd.DatetimeIndex(sorted(set(known).union(set(future_bdays))))
+    future_trading = [d for d in future_bdays if d.normalize() not in holidays]
+    month_days = pd.DatetimeIndex(sorted(set(known).union(set(future_trading))))
     if ts not in month_days:
+        if ts.weekday() >= 5 or ts in holidays:
+            return False
         month_days = pd.DatetimeIndex(sorted(set(month_days).union({ts})))
     pos = int(month_days.get_loc(ts))
     td_in_m = pos + 1

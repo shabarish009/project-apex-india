@@ -1,6 +1,6 @@
 # Project APEX-India — Systematic ₹3,00,000 INR Multi-Pod Alpha Engine
 
-> **Research Status:** Formally Closed (**14 Institutional Rounds** + Full Re-Audit Remediation, `12/12` pytest PASS)  
+> **Research Status:** Formally Frozen (**Rounds 1–20 Closed** · Engineering & Prospective Paper-Shadow Mode Only · `38/38` pytest invariants)  
 > **Governance:** Strict Prospective Shadow / Paper Only · Zero Live Orders · Zero Committed Credentials  
 > **Canonical Official Indian Exchange Data Audited (`6.51M+` Rows, Zero Top-500 Truncation):**  
 > `5,080,982` Complete NSE EQ Bhavcopy (`3,908` listed & delisted symbols, `2,959` days, `2015–2026`) + `541,800` NSE Physical Delivery % (`2020–2026`) + `323,082` Zerodha Kite 5m Executable ETFs (`NIFTYBEES`, `BANKBEES`, `JUNIORBEES`, `2021–2026`) + `215,345` Kite 5m Indices + `200,936` NSE UDiFF F&O Option Chains (`2024–2026`) + `137,855` SEBI PIT Insider Filings (`2020–2026`) + `10,832` NSE Participant OI (`2016–2026`)
@@ -52,21 +52,30 @@ Mechanically reproduced by [`research/run_india_canonical_4pod_v4_audit.py`](res
 project-apex-india/
 ├── README.md                                            # Master overview & quickstart
 ├── docs/
-│   └── PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md       # ★ Complete 14-round chronicle & re-audit remediation log
+│   ├── PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md       # Complete 14-round chronicle & re-audit log
+│   ├── APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md      # v4.0 adversarial audit dossier (reconciled)
+│   └── REMOTE_DASHBOARD_ACCESS.md                       # Zero-port HTTPS phone/browser login runbook
 ├── src/
-│   ├── nse_bhavcopy_loader.py                           # Official complete NSE EQ & Index Bhavcopy loader (zero Yahoo)
-│   ├── apex_india_3l_shadow.py                          # Stateful v3.0 prospective shadow engine & SHA-256 ledger
-│   ├── india_tax_ledger.py                              # Exact FIFO Indian Section 111A/112A tax & carry-forward ledger
-│   └── data_loader.py                                   # Legacy macro/ETF cache (reconciliation only)
+│   ├── nse_bhavcopy_loader.py                           # Official complete NSE EQ & Index Bhavcopy loader
+│   ├── nse_holidays.py                                  # Official NSE trading holiday calendar (2025–2027)
+│   ├── apex_india_3l_shadow.py                          # Stateful frozen shadow engine & SHA-256 ledger
+│   ├── india_tax_ledger.py                              # Exact FIFO Sec 111A/112A/50AA tax & FY24-25 split
+│   ├── apex_india_virtual_broker.py                     # Locked paper broker, T+1 settlement, MTF & split guard
+│   ├── apex_india_dashboard.py                          # Auth-protected mobile/desktop live web terminal
+│   ├── apex_india_daemon.py                             # 24/7 subprocess-isolated scheduler & Telegram bot
+│   └── data_loader.py                                   # Legacy macro/ETF cache (historical reconciliation only)
+├── scripts/
+│   └── apex_cloudflared_tunnel.py                       # Zero-port Cloudflare HTTPS tunnel + URL auto-sync
 ├── tests/
-│   └── test_apex_india_3l_shadow.py                     # Automated institutional test suite (12/12 PASS)
+│   └── test_apex_india_3l_shadow.py                     # Automated institutional test suite (38 invariants)
 ├── research/
-│   ├── build_nse_bhavcopy_security_master.py            # Complete official NSE EQ (5.08M rows) & Nifty 50 Index builder
-│   ├── run_india_final_frozen_unified_audit.py          # ★ Single canonical reproducible unified audit script
-│   └── ...                                              # Historical 14-round research & audit scripts
+│   ├── run_india_final_frozen_unified_audit.py          # Canonical v3.0 frozen audit script
+│   ├── run_india_canonical_4pod_v4_audit.py             # Canonical v4.0 4-pod unified pre/post-tax audit
+│   └── ...                                              # Historical research & audit scripts (Rounds 1–20)
 └── results/
-    ├── india_final_frozen_unified_audit.csv             # ★ Canonical pre-tax performance table
-    └── ...                                              # Historical round CSV outputs
+    ├── india_final_frozen_unified_audit.csv             # Canonical v3.0 pre-tax table
+    ├── india_canonical_4pod_v4_audit.csv                # Canonical v4.0 pre- & post-tax table
+    └── virtual_platform/                                # Initialized baseline paper state & blotters
 ```
 
 ---
@@ -74,12 +83,12 @@ project-apex-india/
 ## Quickstart
 
 ```bash
-# 1. Run full 12-test institutional invariant suite (causality, stateful cadence, timestamp parity, MTF, tax ledger)
+# 1. Run full 38-test institutional invariant suite
 pytest -q
 
-# 2. Reproduce the single canonical unified audit CSV on complete official NSE Bhavcopy data
-python research/run_india_final_frozen_unified_audit.py
+# 2. Configure remote/mobile dashboard password (stored outside Git, chmod 600)
+python3 -m src.apex_india_dashboard --set-password --username shabarish
 
-# 3. Generate today's stateful ₹3,00,000 prospective shadow order sheet directly from official NSE Bhavcopies (zero live orders)
-python -m src.apex_india_3l_shadow --refresh-nse --capital-inr 300000 --nifty-id-ret 0.0085 --bn-id-ret 0.0120 --write-ledger
+# 3. Run auth-protected live paper dashboard locally (zero live orders)
+python3 -m src.apex_india_dashboard --host 127.0.0.1 --port 8501 --require-auth
 ```

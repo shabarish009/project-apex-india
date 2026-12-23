@@ -85,31 +85,29 @@ All daily tests: **10.5y (`2016-01-12 → 2026-12-22`)**, **`0.00e+00` causality
 
 ## 4. Canonical Pre-Tax & Exact Path-Dependent Indian FIFO Post-Tax Results (`results/india_canonical_4pod_v4_audit.csv`)
 
-Exact FIFO lot-level matching via `src/india_tax_ledger.py` (`Section 111A` 20.8% STCG, `Section 112A` 13.0% LTCG > `₹1.25L/FY`, conservative `31.2%` slab on `GOLDBEES`, 8-FY carry-forward, taxes paid in cash every March 31):
+Reconciled to canonical post-remediation outputs (T-2 `15:20` Pod 2, `0.0%` MTF cash yield, ONE unified account-level historical-rate Indian FIFO Tax Ledger across all 4 pods + Pod 3 lots):
 
 | Portfolio (`₹3,00,000` Start) | **Pre-Tax CAGR** | Vol | **Excess Sh** *(Raw Sh)* | **Max DD** | **Post-Tax CAGR** | **Post-Tax `₹3L →`** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `Nifty 50 (10.5y 2016–26)` | 12.07% | 16.12% | 0.40 *(0.79)* | -38.44% | 11.25% | ₹9.40L |
-| `Frozen Core v3.0 (10.5y, 0× Lev)` | 17.58% | 15.56% | 0.72 *(1.12)* | -26.93% | — | — |
-| **`Upgraded 4-Pod Core v4.0 (10.5y, 0× Lev)`** | **18.11%** | **12.59%** | **0.89** *(1.39)* | **-16.23%** | **13.94%** | **₹12.15L** |
+| `Frozen Core v3.0 Data-Corrected (10.5y)` | 18.06% | 15.53% | 0.74 *(1.15)* | -27.78% | — | — |
+| **`Canonical 4-Pod Core v4.0 T-2 (10.5y, 0× Lev)`** | **15.90%** | **12.74%** | **0.73** *(1.22)* | **-21.60%** | **12.50%** | **₹10.60L** |
 | `Nifty 50 (6y 2021–26)` | 10.79% | 14.16% | 0.35 *(0.79)* | -17.23% | 10.24% | ₹5.31L |
 | `Frozen Unified v3.0 (+ Pod 3 MTF, 6y)` | 29.01% | 16.96% | 1.22 *(1.59)* | -14.75% | — | — |
-| **`Upgraded 4-Pod Unified v4.0 (+ Pod 3 MTF, 6y)`** | **28.38%** | **13.99%** | **1.41** *(1.86)* | **-13.31%** | **21.02%** | **₹9.16L** |
+| **`Canonical 4-Pod Unified v4.0 T-2 (+ Pod 3 MTF, 6y)`** | **25.86%** | **14.01%** | **1.27** *(1.71)* | **-14.81%** | **20.55%** | **₹8.95L** |
+
+*(Historical note: an earlier pre-remediation run with T-3 Pod 2 and per-pod tax had printed 18.11% / 28.38%; all canonical tracking uses the reconciled figures above.)*
 
 ---
 
-## 5. Mandatory Adversarial Critique Checklist (Known Remaining Weaknesses Flagged Upfront for ChatGPT)
+## 5. Mandatory Adversarial Critique Checklist & Engineering Remediation Status
 
-We explicitly invite adversarial scrutiny on these **5 open items**:
-
-1. **Multiple-Testing Risk Across Rounds 15–20 (~25 Challengers Tested):** Even though each challenger used 1 pre-registered textbook rule with zero parameter grid searches and 21 of 23 were killed, testing ~25 orthogonal ideas on the same 2016–2026 tape still carries family-wise selection risk. `DIAG_5A` (`GOLDBEES > SMA126`) must therefore be justified primarily on its zero-parameter economic simplicity (INR depreciation + crisis flight-to-safety, `0.091` corr) and validated prospectively.
-2. **Pod 2 Clean VWAP Entry Convention (`Close[T-3]` vs `Close[T-2]`):** In `run_india_canonical_4pod_v4_audit.py`, Pod 2 enters at `Close[T-3]` (`15:20 IST` VWAP, deterministic NSE calendar) to capture the full `[T-2, T+5]` window (`17.49%` CAGR / `-12.10%` MDD). Under the more conservative `Close[T-2]` entry (`results/apex_frontier_f3_pod2_clean_exec.csv`), Pod 2 still delivers `16.56%` CAGR / `0.98` ExSh (`1.63` Raw) / `-17.66%` MDD (`Core: 18.15%` CAGR). ChatGPT should opine on whether `T-3` or `T-2` close is the fairer canonical convention.
-3. **Residual `2019-12-23` `GOLDBEES` Split Glitch Inside Untouched v3.0 Pod 1:** While Pod 4 in v4.0 uses clean Zerodha Kite split-adjusted `GOLDBEES`, `simulate_pod1_complete_next_open` (left untouched to preserve v3.0 immutability) still reads `panel["etfs"]["GOLDBEES"]` from raw NSE Bhavcopy, which has a `-50%` clipped single-day artifact on `2019-12-23`.
-4. **Separate vs Unified Account-Level Tax Setoff in v4.0 Audit:** `run_india_canonical_4pod_v4_audit.py` computes FIFO tax per pod (`Pod 1`, `Pod 2`, `Pod 4`, `Pod 3`) and combines their post-tax daily returns rather than pooling all 4 pods into one single account-wide setoff ledger. This is slightly *conservative* (forbids cross-pod loss harvesting within the same FY), though slightly different from exact account-wide daily rebalancing tax drag.
-5. **Production Virtual Broker (`src/apex_india_virtual_broker.py`) Day 1 & Live Alignment:**
-   - Day 1 (`2026-12-22`) initialized both `V4_4POD` and `V3_FROZEN` at official Bhavcopy closes (`16` SHA-256 hash-chained fills, `₹273.86` STT/charges) because Kite's token had expired at `06:00 AM IST`.
-   - `src/apex_india_daemon.py` currently schedules `08:45`, `15:20`, and `19:00 IST` — **not yet a separate `09:20 IST` Pod 3 exit job** (`Pod 3` overnight exit tracking should be explicitly wired into the `09:20 IST` slot before counting prospective Pod 3 fills!).
+1. **Multiple-Testing Risk Across Rounds 15–20 (~25 Challengers Tested):** Acknowledged; research is formally frozen and prospective time is now the sole legitimate alpha arbiter.
+2. **Pod 2 Clean VWAP Entry Convention:** Remediated to canonical `T-2 15:20 → T+5 15:20` with official NSE holiday calendar (`src/nse_holidays.py`).
+3. **Residual `2019-12-23` `GOLDBEES` Split Glitch:** Data-corrected V3 benchmark (`18.06%`) is explicitly tracked alongside immutable V3 orig.
+4. **Unified Account-Level Tax Setoff:** Remediated in `run_india_canonical_4pod_v4_audit.py` and `src/india_tax_ledger.py` (including `SPECIFIED_DEBT_MF_50AA` for `LIQUIDCASE` and exact FY2024-25 pre/post-23-Jul LTCG/STCG transitions).
+5. **Production Virtual Broker & 24/7 Daemon Hardening:** Remediated — separate `09:15` (`morning_open`), `09:20` (`pod3_exit`), `15:20` (`intraday_close`), and read-only `19:00` (`eod_sync`) slots; subprocess-isolated execution; `fcntl.flock` + atomic writes; T+1 SEBI Peak Margin settlement; real Zerodha MTF pledge (`₹17.70`) & stamp duty (`0.015%`); corporate-action split & suspended-stock guards; append-only `operational_events.jsonl`; and PBKDF2 + HTTPS remote dashboard auth.
 
 ---
 
-**Bottom Line for Adversarial Audit:** Frozen v3.0 remains 100% untouched; v4.0 is mechanically reproduced with exact pre-tax and FIFO post-tax ledgers; and both tracks are now running side-by-side in our 24/7 read-only Virtual Trading Platform (`PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS`).
+**Bottom Line:** V3 remains control, V4 remains challenger, research is frozen, and both tracks run side-by-side in `PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS`.

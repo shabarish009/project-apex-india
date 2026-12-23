@@ -41,6 +41,7 @@ from src.apex_india_virtual_broker import (
     MODE,
     VP_BLOTTER_V3_PATH,
     VP_BLOTTER_V4_PATH,
+    VP_EVENTS_PATH,
     VP_NAV_PATH,
     VP_STATE_PATH,
     check_kite_status,
@@ -516,8 +517,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <a id="kiteLoginLink" href="#" target="_blank" class="btn btn-outline" style="text-decoration:none;">1. Kite Login</a>
     <input id="reqTokenInput" type="text" placeholder="Paste Kite redirect URL or token..." />
     <button class="btn" onclick="submitToken()">2. Connect Kite</button>
-    <button class="btn btn-green" onclick="runCycle(false)">Run Shadow Cycle</button>
-    <button class="btn btn-outline" onclick="runCycle(true)">Send Telegram</button>
+    <button class="btn btn-green" onclick="runEodSync(false)">Refresh EOD Mark</button>
+    <button class="btn btn-outline" onclick="runEodSync(true)">Send Telegram</button>
     <button id="btnLogout" class="btn btn-outline" style="display:none;" onclick="doLogout()">Logout</button>
     <span id="toast"></span>
   </div>
@@ -536,9 +537,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div id="kpiPnl" class="kpi-sub">Total P&L: ₹0 (0.00%)</div>
     </div>
     <div class="card">
-      <h3>Free Cash (MTF Fuel)</h3>
+      <h3>Settled Free Cash (MTF Fuel)</h3>
       <div id="kpiCash" class="kpi-val">₹0</div>
-      <div id="kpiInv" class="kpi-sub">Core Invested: ₹0</div>
+      <div id="kpiInv" class="kpi-sub">Core Invested: ₹0 | T+1 Unsettled: ₹0</div>
     </div>
     <div class="card">
       <h3>Active Regime & Pod 4</h3>
@@ -611,6 +612,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       </div>
     </div>
   </div>
+
+  <div class="card" style="margin-bottom:18px;">
+    <h3>Operational Audit & Incident Log (Rule #11 · Latest 15 Events)</h3>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr><th>UTC Time</th><th>Severity</th><th>Event</th><th>Details</th></tr>
+        </thead>
+        <tbody id="eventsBody"></tbody>
+      </table>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -661,7 +674,7 @@ function render(data) {
   const pnlCls = tr.total_pnl_inr >= 0 ? 'pos' : 'neg';
   document.getElementById('kpiPnl').innerHTML = `Total P&L: <span class="${pnlCls}">${fmtINR(tr.total_pnl_inr)} (${tr.total_return_pct >= 0 ? '+' : ''}${tr.total_return_pct}%)</span>`;
   document.getElementById('kpiCash').textContent = fmtINR(tr.free_cash_inr);
-  document.getElementById('kpiInv').textContent = 'Core Invested: ' + fmtINR(tr.core_invested_inr);
+  document.getElementById('kpiInv').textContent = 'Core Invested: ' + fmtINR(tr.core_invested_inr) + ' | T+1 Unsettled: ' + fmtINR(tr.unsettled_cash_inr || 0);
 
   const reg = tr.regime ? tr.regime.label : 'INITIALIZING';
   document.getElementById('kpiRegime').textContent = reg;
@@ -743,6 +756,19 @@ function render(data) {
       }
     }
   });
+  const eb = document.getElementById('eventsBody');
+  if (eb) {
+    eb.innerHTML = (data.events || []).slice(0, 15).map(e => {
+      const cls = e.severity === 'ERROR' ? 'neg' : (e.severity === 'WARNING' ? 'amber' : 'muted');
+      const det = JSON.stringify(e.details || {}).slice(0, 140);
+      return `<tr>
+        <td class="mono">${(e.timestamp_utc || '').replace('T', ' ').replace('Z', '')}</td>
+        <td class="${cls}"><strong>${e.severity || 'INFO'}</strong></td>
+        <td>${e.event_type || ''}</td>
+        <td class="mono">${det}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--muted);">No operational events logged yet.</td></tr>';
+  }
 }
 
 async function submitToken() {
@@ -757,12 +783,18 @@ async function submitToken() {
   fetchState();
 }
 
-async function runCycle(sendTg) {
-  document.getElementById('toast').textContent = sendTg ? 'Running cycle + Telegram...' : 'Running shadow cycle...';
-  const res = await fetch('/api/run_cycle', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({send_telegram: sendTg}) });
+async function runEodSync(sendTg) {
+  const label = sendTg ? 'Refresh EOD mark-to-market snapshot & send Telegram briefing (ZERO trades)?' : 'Refresh EOD mark-to-market snapshot (ZERO trades)?';
+  if (!window.confirm(label)) return;
+  document.getElementById('toast').textContent = sendTg ? 'Refreshing EOD + Telegram...' : 'Refreshing EOD mark...';
+  const res = await fetch('/api/run_cycle', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({cycle_mode: 'eod_sync', send_telegram: sendTg})
+  });
   if (res.status === 401) { window.location.replace('/login'); return; }
   const j = await res.json();
-  document.getElementById('toast').textContent = `Done (${j.trade_date}, ${j.fills_count} fills)`;
+  document.getElementById('toast').textContent = `EOD Synced (${j.trade_date}, ${j.fills_count} fills)`;
   fetchState();
 }
 
@@ -801,6 +833,11 @@ def build_api_state(auth_enabled: bool = False) -> dict[str, Any]:
     nav_history = []
     if VP_NAV_PATH.exists():
         nav_history = [json.loads(ln) for ln in VP_NAV_PATH.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    events = []
+    if VP_EVENTS_PATH.exists():
+        ev_lines = [ln for ln in VP_EVENTS_PATH.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        events = [json.loads(ln) for ln in ev_lines[-20:]]
+        events.reverse()
 
     return {
         "mode": MODE,
@@ -811,6 +848,7 @@ def build_api_state(auth_enabled: bool = False) -> dict[str, Any]:
         "tracks": tracks_out,
         "blotter": blotter,
         "nav_history": nav_history,
+        "events": events,
     }
 
 
@@ -973,11 +1011,26 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         self.send_error(404)
 
+    def _origin_matches_host(self) -> bool:
+        """Verify browser Origin header (when present) matches Host to block cross-site POST CSRF."""
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return True
+        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(",")[0].strip().lower()
+        if not host:
+            return False
+        parsed_o = urllib.parse.urlsplit(origin)
+        return parsed_o.netloc.lower() == host
+
     def do_POST(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         auth = self._auth_manager()
         auth_enabled = bool(auth and auth.enabled)
+
+        if not self._origin_matches_host():
+            self._send_json({"ok": False, "error": "Cross-origin request rejected"}, code=403)
+            return
 
         if path == "/api/login":
             body, err_code = self._read_json_body()
@@ -1024,12 +1077,27 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if path == "/api/kite_token":
             self._send_json(exchange_kite_request_token(str(body.get("request_token", ""))))
         elif path == "/api/run_cycle":
-            res = run_shadow_cycle(
-                refresh_nse=bool(body.get("refresh_nse", False)),
-                evaluate_pod3=bool(body.get("evaluate_pod3", False)),
-                send_telegram=bool(body.get("send_telegram", False)),
-            )
-            self._send_json(res)
+            # Default to safe read-only eod_sync so UI taps can NEVER trigger accidental off-schedule trades
+            req_mode = str(body.get("cycle_mode") or "eod_sync")
+            if req_mode not in ("eod_sync",):
+                self._send_json(
+                    {"ok": False, "error": "Only read-only eod_sync is permitted from the web terminal"},
+                    code=403,
+                )
+                return
+            import subprocess
+
+            cmd = [sys.executable, "-m", "src.apex_india_virtual_broker", "--cycle-mode", "eod_sync"]
+            if bool(body.get("refresh_nse", False)):
+                cmd.append("--refresh-nse")
+            if bool(body.get("send_telegram", False)):
+                cmd.append("--send-telegram")
+            proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=300)
+            if proc.returncode != 0:
+                self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "eod_sync failed")[-300:]}, code=500)
+                return
+            st = load_broker_state(VP_STATE_PATH)
+            self._send_json({"ok": True, "cycle_mode": "eod_sync", "trade_date": st.get("last_bhavcopy_date"), "fills_count": 0})
         else:
             self.send_error(404)
 

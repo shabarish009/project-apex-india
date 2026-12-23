@@ -1,23 +1,28 @@
 """
-Project APEX-India — 24/7 Continuous Prospective Shadow Daemon & Interactive Telegram Auth Listener.
+Project APEX-India — Hardened 24/7 Continuous Prospective Shadow Daemon & Telegram Auth Listener.
 
 Strictly PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS.
-Runs continuously on Oracle Cloud VM (systemd) and executes:
-  - 08:45 IST (Mon–Fri) : Sends daily 1-click Zerodha Kite Connect login URL to Telegram.
-  - 09:20 IST (Mon–Fri) : Exits any active overnight Pod 3 MTF legs at live 09:20 LTP.
-  - 15:20 IST (Mon–Fri) : Evaluates Frozen Pod 3 (IND_ON_RIP) + Pod 2/Pod 4 VWAP & sends Daily Briefing.
-  - 19:00 IST (Mon–Fri) : Refreshes official NSE EQ & Index Bhavcopies and updates next-session targets.
+Runs continuously on Oracle Cloud VM (systemd) with ~30 MB idle RAM by executing heavy NSE
+Bhavcopy cycles in isolated short-lived subprocesses (`python -m src.apex_india_virtual_broker`):
+  - Skips weekends & official NSE trading holidays (logging `MARKET_HOLIDAY_SKIP` honestly).
+  - Persists fired slot state on disk (`daemon_schedule_state.json`) with catch-up windows so
+    Telegram long-polls or systemd restarts NEVER miss or double-fire a slot:
+      * 08:45–08:59 IST : Sends daily 1-click Zerodha Kite Connect login URL to Telegram.
+      * 09:15–09:19 IST : Pod 1 (both tracks) & V3 Pod 2 `NEXT_OPEN` rebalance (`morning_open`).
+      * 09:20–09:30 IST : Exits any active overnight Pod 3 MTF legs at live 09:20 LTP (`pod3_exit`).
+      * 15:20–15:28 IST : V4 Pod 2 / Pod 4 / LIQUIDCASE + Pod 3 MTF trigger/entry (`intraday_close`).
+      * 19:00–19:30 IST : Read-only NSE Bhavcopy refresh + EOD mark-to-market (`eod_sync`, ZERO trades).
   - Continuous Telegram Listener (authorized chat_id ONLY):
-      * Paste the full Zerodha redirect URL (containing `request_token=...`) OR `/token <token>`:
-        automatically exchanges it for today's live Kite access_token on Oracle VM and confirms!
+      * Paste the full Zerodha redirect URL (containing `request_token=...`) OR `/token <token>`
       * `/login`     : sends the 1-click Kite login link immediately.
       * `/dashboard` : sends a 5-minute single-use signed login link for the live paper dashboard.
-      * `/status`    : replies with live V4 & V3 virtual NAV, free cash, MTF status, and Kite status.
+      * `/status`    : replies with live V4 & V3 virtual NAV, settled/unsettled cash, MTF status, and Kite status.
 """
 from __future__ import annotations
 
 import datetime as dt
 import json
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -33,7 +38,10 @@ from src.apex_india_virtual_broker import (
     DEFAULT_EXTERNAL_SECRETS,
     IST,
     MODE,
+    VP_DIR,
+    VP_EVENTS_PATH,
     VP_STATE_PATH,
+    _atomic_write_text,
     check_kite_status,
     compute_track_valuation,
     exchange_kite_request_token,
@@ -42,10 +50,76 @@ from src.apex_india_virtual_broker import (
     get_kite_login_url,
     load_broker_state,
     load_external_secrets,
-    run_pod3_morning_exit_all,
-    run_shadow_cycle,
+    log_operational_event,
     send_telegram_alert,
 )
+from src.nse_holidays import is_nse_trading_day
+
+SCHEDULE_STATE_PATH = VP_DIR / "daemon_schedule_state.json"
+
+# (slot_id, start_hhmm, end_hhmm) inclusive catch-up windows in IST
+SCHEDULE_WINDOWS: tuple[tuple[str, str, str], ...] = (
+    ("08:45", "08:45", "08:59"),
+    ("09:15", "09:15", "09:19"),
+    ("09:20", "09:20", "09:30"),
+    ("15:20", "15:20", "15:28"),
+    ("19:00", "19:00", "19:30"),
+)
+
+
+def load_fired_state(path: Path = SCHEDULE_STATE_PATH) -> dict[str, list[str]]:
+    if not path.exists():
+        return {}
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_fired_state(fired: dict[str, list[str]], path: Path = SCHEDULE_STATE_PATH) -> None:
+    # Keep only the latest 30 dates to keep the state file tiny
+    trimmed = {k: fired[k] for k in sorted(fired.keys())[-30:]}
+    _atomic_write_text(path, json.dumps(trimmed, indent=2, sort_keys=True) + "\n")
+
+
+def evaluate_due_slots(
+    now_ist: dt.datetime,
+    fired_by_date: dict[str, list[str]],
+) -> tuple[list[str], bool]:
+    """
+    Pure scheduling evaluator: returns (due_slot_ids, is_holiday_weekday).
+    Uses catch-up windows so a 10s poll or brief restart never skips a scheduled slot.
+    """
+    dstr = now_ist.strftime("%Y-%m-%d")
+    if now_ist.weekday() >= 5:
+        return [], False
+    if not is_nse_trading_day(dstr):
+        return [], True
+    hhmm = now_ist.strftime("%H:%M")
+    already = set(fired_by_date.get(dstr, []))
+    due = [
+        slot_id
+        for slot_id, start_hm, end_hm in SCHEDULE_WINDOWS
+        if start_hm <= hhmm <= end_hm and slot_id not in already
+    ]
+    return due, False
+
+
+def run_broker_subprocess(args: list[str], timeout_seconds: int = 300) -> tuple[bool, str]:
+    """
+    Execute a virtual-broker cycle in a short-lived subprocess so the 5M-row NSE Bhavcopy
+    pandas DataFrame is immediately returned to the OS on exit (keeps VPS idle RAM ~30 MB!).
+    """
+    cmd = [sys.executable, "-m", "src.apex_india_virtual_broker", *args]
+    try:
+        res = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=timeout_seconds)
+        if res.returncode == 0:
+            return True, (res.stdout or "").strip()[-400:]
+        err = (res.stderr or res.stdout or f"exit code {res.returncode}").strip()
+        return False, err[-400:]
+    except Exception as e:
+        return False, str(e)[:300]
 
 
 def poll_telegram_updates(bot_token: str, offset: int | None) -> tuple[list[dict[str, Any]], int | None]:
@@ -113,7 +187,8 @@ def handle_telegram_message(text: str) -> None:
             f"*APEX-INDIA LIVE STATUS* (`{as_of}`)\n"
             f"Kite API: {k_txt}\n\n"
             f"*4-Pod v4.0:* `₹{v4['nav_inr']:,.0f}` (`{v4['total_return_pct']:+.2f}%`)\n"
-            f"  • Free Cash: `₹{v4['free_cash_inr']:,.0f}` | Blocked MTF: `₹{v4['blocked_mtf_margin_inr']:,.0f}`\n"
+            f"  • Settled Cash: `₹{v4['free_cash_inr']:,.0f}` | T+1 Unsettled: `₹{v4['unsettled_cash_inr']:,.0f}`\n"
+            f"  • Blocked MTF: `₹{v4['blocked_mtf_margin_inr']:,.0f}`\n"
             f"  • Holdings ({len(v4['holdings'])}): "
             + ", ".join(f"{h['symbol']}({h['qty']})" for h in v4["holdings"][:10])
             + f"\n\n*Frozen v3.0:* `₹{v3['nav_inr']:,.0f}` (`{v3['total_return_pct']:+.2f}%`)"
@@ -138,9 +213,65 @@ def handle_telegram_message(text: str) -> None:
         )
 
 
+def _execute_slot(slot_id: str, dstr: str) -> None:
+    if slot_id == "08:45":
+        url = get_kite_login_url()
+        send_telegram_alert(
+            f"*APEX-INDIA Morning Auth* (`{dstr} 08:45 IST`)\n"
+            f"Zerodha daily token reset complete.\n"
+            f"1. Tap to log in: {url}\n"
+            f"2. Copy the entire redirect URL and paste it right back in this chat — Oracle will connect automatically!"
+        )
+        log_operational_event("DAEMON_MORNING_AUTH_REMINDER", {"date": dstr}, events_path=VP_EVENTS_PATH)
+        return
+
+    if slot_id == "09:15":
+        ok, out = run_broker_subprocess(["--cycle-mode", "morning_open", "--execution-date", dstr])
+        if not ok:
+            log_operational_event("DAEMON_0915_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
+            send_telegram_alert(f"*APEX-INDIA 09:15 IST Morning Open Error:* `{out[:250]}`")
+        return
+
+    if slot_id == "09:20":
+        ok, out = run_broker_subprocess(["--cycle-mode", "pod3_exit", "--execution-date", dstr])
+        if ok:
+            try:
+                j = json.loads(out.splitlines()[-1])
+                if int(j.get("fills_count", 0)) > 0:
+                    send_telegram_alert(
+                        f"*APEX-INDIA 09:20 IST Pod 3 Exit* (`{dstr}`)\n"
+                        f"Closed `{j['fills_count']}` overnight MTF leg(s) at live 09:20 LTP."
+                    )
+            except Exception:
+                pass
+        else:
+            log_operational_event("DAEMON_0920_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
+            send_telegram_alert(f"*APEX-INDIA 09:20 IST Pod 3 Exit Error:* `{out[:250]}`")
+        return
+
+    if slot_id == "15:20":
+        ok, out = run_broker_subprocess(
+            ["--cycle-mode", "intraday_close", "--evaluate-pod3", "--send-telegram", "--execution-date", dstr]
+        )
+        if not ok:
+            log_operational_event("DAEMON_1520_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
+            send_telegram_alert(f"*APEX-INDIA 15:20 IST Error:* `{out[:250]}`")
+        return
+
+    if slot_id == "19:00":
+        ok, out = run_broker_subprocess(
+            ["--cycle-mode", "eod_sync", "--refresh-nse", "--send-telegram", "--execution-date", dstr],
+            timeout_seconds=420,
+        )
+        if not ok:
+            log_operational_event("DAEMON_1900_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
+            send_telegram_alert(f"*APEX-INDIA 19:00 IST EOD Bhavcopy Sync Error:* `{out[:250]}`")
+        return
+
+
 def main() -> None:
-    print(f"[APEX-DAEMON] Started in {MODE} (with Telegram URL auto-auth listener)")
-    fired: set[tuple[str, str]] = set()
+    print(f"[APEX-DAEMON] Started in {MODE} (subprocess-isolated scheduler + Telegram listener)", flush=True)
+    fired = load_fired_state(SCHEDULE_STATE_PATH)
     sec = load_external_secrets(DEFAULT_EXTERNAL_SECRETS)
     bot_token = sec.get("TELEGRAM_BOT_TOKEN", "")
     auth_chat_id = str(sec.get("TELEGRAM_AUTHORIZED_CHAT_ID", "")).strip()
@@ -153,44 +284,19 @@ def main() -> None:
     while True:
         now = dt.datetime.now(IST)
         dstr = now.strftime("%Y-%m-%d")
-        hhmm = now.strftime("%H:%M")
 
-        # 1. Scheduled Mon-Fri IST market events
-        if now.weekday() < 5:
-            if hhmm == "08:45" and (dstr, "08:45") not in fired:
-                fired.add((dstr, "08:45"))
-                url = get_kite_login_url()
-                send_telegram_alert(
-                    f"*APEX-INDIA Morning Auth* (`{dstr} 08:45 IST`)\n"
-                    f"Zerodha daily token reset complete.\n"
-                    f"1. Tap to log in: {url}\n"
-                    f"2. Copy the entire redirect URL and paste it right back in this chat — Oracle will connect automatically!"
-                )
-            elif hhmm == "09:20" and (dstr, "09:20") not in fired:
-                fired.add((dstr, "09:20"))
-                try:
-                    ex = run_pod3_morning_exit_all(exit_date=dstr)
-                    if ex["fills_count"] > 0:
-                        send_telegram_alert(
-                            f"*APEX-INDIA 09:20 IST Pod 3 Exit* (`{dstr}`)\n"
-                            f"Closed `{ex['fills_count']}` overnight MTF leg(s) at live 09:20 LTP."
-                        )
-                except Exception as e:
-                    send_telegram_alert(f"*APEX-INDIA 09:20 IST Pod 3 Exit Error:* `{e}`")
-            elif hhmm == "15:20" and (dstr, "15:20") not in fired:
-                fired.add((dstr, "15:20"))
-                try:
-                    run_shadow_cycle(refresh_nse=False, evaluate_pod3=True, send_telegram=True, execution_date=dstr)
-                except Exception as e:
-                    send_telegram_alert(f"*APEX-INDIA 15:20 IST Error:* `{e}`")
-            elif hhmm == "19:00" and (dstr, "19:00") not in fired:
-                fired.add((dstr, "19:00"))
-                try:
-                    run_shadow_cycle(refresh_nse=True, evaluate_pod3=False, send_telegram=True, execution_date=dstr)
-                except Exception as e:
-                    send_telegram_alert(f"*APEX-INDIA 19:00 IST Bhavcopy Sync Error:* `{e}`")
+        due_slots, is_holiday = evaluate_due_slots(now, fired)
+        if is_holiday and "HOLIDAY_LOGGED" not in fired.get(dstr, []):
+            fired.setdefault(dstr, []).append("HOLIDAY_LOGGED")
+            save_fired_state(fired, SCHEDULE_STATE_PATH)
+            log_operational_event("MARKET_HOLIDAY_SKIP", {"date": dstr}, severity="INFO", events_path=VP_EVENTS_PATH)
+        else:
+            for slot_id in due_slots:
+                fired.setdefault(dstr, []).append(slot_id)
+                save_fired_state(fired, SCHEDULE_STATE_PATH)
+                _execute_slot(slot_id, dstr)
 
-        # 2. Poll Telegram for incoming redirect URL / /login / /status (10s long-poll)
+        # Poll Telegram for incoming redirect URL / /login / /status / /dashboard (10s long-poll)
         if bot_token and auth_chat_id:
             updates, offset = poll_telegram_updates(bot_token, offset)
             for upd in updates:
