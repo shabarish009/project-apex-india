@@ -1063,6 +1063,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <div class="seg-ctrl" aria-label="Chart Mode">
               <button id="btnModePct" class="seg-btn active" onclick="setChartMode('pct')">%</button>
               <button id="btnModeInr" class="seg-btn" onclick="setChartMode('inr')">₹ NAV</button>
+              <button id="btnModeDd" class="seg-btn" onclick="setChartMode('dd')">Drawdown</button>
             </div>
             <div class="seg-ctrl" aria-label="Timeframe">
               <button class="seg-btn" data-tf="5" onclick="setTimeframe(5, this)">1W</button>
@@ -1443,9 +1444,11 @@ function setChartMode(mode) {
   chartMode = mode;
   document.getElementById('btnModePct').classList.toggle('active', mode === 'pct');
   document.getElementById('btnModeInr').classList.toggle('active', mode === 'inr');
+  document.getElementById('btnModeDd').classList.toggle('active', mode === 'dd');
   document.getElementById('chartSub').textContent = mode === 'pct'
     ? 'Cumulative % return since inception'
-    : 'Virtual portfolio NAV (₹) vs. ₹3,00,000 start';
+    : (mode === 'dd' ? 'Underwater curve: % below running NAV peak (closer to 0 is better)'
+    : 'Virtual portfolio NAV (₹) vs. ₹3,00,000 start');
   if (latestData) renderChart(latestData.nav_history || []);
 }
 
@@ -2017,15 +2020,21 @@ function renderChart(rawNavs) {
   grad.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
   if (chart) chart.destroy();
 
-  const isPct = chartMode === 'pct';
-  const dV4 = isPct ? navs.map(n => n.v4_ret_pct) : navs.map(n => n.v4_nav_inr ?? (300000 * (1 + (n.v4_ret_pct || 0) / 100)));
-  const dV3 = isPct ? navs.map(n => n.v3_ret_pct) : navs.map(n => n.v3_nav_inr ?? (300000 * (1 + (n.v3_ret_pct || 0) / 100)));
+  const isDd = chartMode === 'dd';
+  const isPct = chartMode === 'pct' || isDd;
+  const ddSeries = (key, retKey) => {
+    const full = (rawNavs.length >= 2 ? rawNavs : navs).map(n => n[key] ?? (300000 * (1 + (n[retKey] || 0) / 100)));
+    let peak = 300000; const dd = full.map(v => { peak = Math.max(peak, v); return (v / peak - 1) * 100; });
+    return dd.slice(-navs.length);
+  };
+  const dV4 = isDd ? ddSeries('v4_nav_inr', 'v4_ret_pct') : isPct ? navs.map(n => n.v4_ret_pct) : navs.map(n => n.v4_nav_inr ?? (300000 * (1 + (n.v4_ret_pct || 0) / 100)));
+  const dV3 = isDd ? ddSeries('v3_nav_inr', 'v3_ret_pct') : isPct ? navs.map(n => n.v3_ret_pct) : navs.map(n => n.v3_nav_inr ?? (300000 * (1 + (n.v3_ret_pct || 0) / 100)));
 
   const datasets = [
     { label: 'V4 Challenger', data: dV4, borderColor: '#38BDF8', backgroundColor: grad, fill: true, tension: 0.2, borderWidth: 2, pointRadius: navs.length <= 5 ? 4 : 2, pointHoverRadius: 5 },
     { label: 'V3 Control', data: dV3, borderColor: '#F59E0B', tension: 0.2, borderWidth: 1.8, pointRadius: navs.length <= 5 ? 3.5 : 1.5, pointHoverRadius: 4 }
   ];
-  if (isPct && rawNavs.length >= 2) {
+  if (chartMode === 'pct' && rawNavs.length >= 2) {
     datasets.push({ label: 'Nifty 50', data: navs.map(n => n.nifty50_ret_pct), borderColor: '#68707E', borderDash: [4, 4], tension: 0.2, borderWidth: 1.4, pointRadius: 0 });
   }
 
