@@ -181,7 +181,13 @@ export const App: React.FC = () => {
     }
   };
 
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const handleLogout = async () => {
+    if (!confirmLogout) {
+      setConfirmLogout(true);
+      setTimeout(() => setConfirmLogout(false), 4000);
+      return;
+    }
     await fetch('/api/logout', { method: 'POST' });
     window.location.href = '/login';
   };
@@ -250,8 +256,12 @@ export const App: React.FC = () => {
             <span>{data?.last_bhavcopy_date || '—'}</span>
           </div>
           {data?.auth_enabled && (
-            <button className="btn" onClick={handleLogout} style={{ width: '100%' }}>
-              <LogOut size={14} /> Sign Out
+            <button
+              className={`btn ${confirmLogout ? 'btn-danger' : ''}`}
+              onClick={handleLogout}
+              style={{ width: '100%' }}
+            >
+              <LogOut size={14} /> {confirmLogout ? 'Tap again to Sign Out' : 'Sign Out'}
             </button>
           )}
         </div>
@@ -269,7 +279,7 @@ export const App: React.FC = () => {
                 V3
               </button>
             </div>
-            <span className={`pill ${data?.kite.connected ? 'pill-shadow' : 'pill-warn'}`}>
+            <span className={`pill ${data?.kite.connected ? 'pill-shadow' : 'pill-err'}`}>
               <span className={`dot ${streamLive && marketOpen ? 'pulse-dot' : ''}`} />
               {data?.kite.connected
                 ? `${marketOpen ? 'LIVE' : 'Kite'} · ${Math.round(data.kite.nifty50_ltp || 0).toLocaleString('en-IN')}`
@@ -718,11 +728,12 @@ export const App: React.FC = () => {
 
               {/* VIEW 5: KITE & OPS */}
               {view === 'system' && (
+                <>
                 <div className="grid-2-eq">
                   <div className="card">
                     <div className="card-header">
                       <div className="card-title">Zerodha Kite Connect (Read-Only)</div>
-                      <span className={`pill ${data.kite.connected ? 'pill-shadow' : 'pill-warn'}`}>
+                      <span className={`pill ${data.kite.connected ? 'pill-shadow' : 'pill-err'}`}>
                         {data.kite.connected ? 'Connected' : 'Expired'}
                       </span>
                     </div>
@@ -758,6 +769,28 @@ export const App: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                <div className="card mobile-session-card">
+                  <div className="card-header">
+                    <div className="card-title">Terminal Session</div>
+                    <span className="pill pill-shadow">
+                      <ShieldCheck size={12} /> PAPER SHADOW
+                    </span>
+                  </div>
+                  <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    <span>IST {istNow}</span>
+                    <span>Bhavcopy: {data.last_bhavcopy_date || '—'}</span>
+                  </div>
+                  {data.auth_enabled && (
+                    <button
+                      className={`btn btn-session-logout ${confirmLogout ? 'btn-danger' : ''}`}
+                      onClick={handleLogout}
+                    >
+                      <LogOut size={15} /> {confirmLogout ? 'Tap again to Sign Out' : 'Sign Out'}
+                    </button>
+                  )}
+                </div>
+                </>
               )}
             </>
           )}
