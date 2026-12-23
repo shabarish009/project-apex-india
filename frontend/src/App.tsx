@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Command,
@@ -11,9 +11,11 @@ import {
   Server,
   ShieldCheck,
 } from 'lucide-react';
-import type { ApiState, TrackKey, ViewKey } from './types';
+import type { ApiState, Holding, TrackKey, ViewKey } from './types';
 import { EquityChart } from './components/EquityChart';
 import { CommandPalette } from './components/CommandPalette';
+import { PositionDrawer } from './components/PositionDrawer';
+import { SessionTimeline } from './components/SessionTimeline';
 
 const inr = (v: number, digits = 0) =>
   '₹' + Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -46,6 +48,9 @@ export const App: React.FC = () => {
   const [tokenInput, setTokenInput] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [blotterFilter, setBlotterFilter] = useState('');
+  const [selectedHolding, setSelectedHolding] = useState<Holding | null>(null);
+  const prevLtpsRef = useRef<Record<string, number>>({});
+  const [tickMap, setTickMap] = useState<Record<string, 'up' | 'down'>>({});
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -59,7 +64,21 @@ export const App: React.FC = () => {
         window.location.href = '/login';
         return;
       }
-      const j = await r.json();
+      const j: ApiState = await r.json();
+      const nextTicks: Record<string, 'up' | 'down'> = {};
+      for (const tr of Object.values(j.tracks || {})) {
+        for (const h of tr.holdings || []) {
+          const prev = prevLtpsRef.current[h.symbol];
+          if (prev !== undefined && h.ltp !== prev) {
+            nextTicks[h.symbol] = h.ltp > prev ? 'up' : 'down';
+          }
+          prevLtpsRef.current[h.symbol] = h.ltp;
+        }
+      }
+      if (Object.keys(nextTicks).length) {
+        setTickMap(nextTicks);
+        setTimeout(() => setTickMap({}), 1200);
+      }
       setData(j);
       setErr(null);
     } catch (e) {
@@ -328,6 +347,44 @@ export const App: React.FC = () => {
                       </div>
                     </div>
                   </div>
+                  <SessionTimeline />
+
+                  {/* V4 vs V3 Head-to-Head Arena */}
+                  <div className="card">
+                    <div className="card-header">
+                      <div className="card-title">Head-to-Head Arena · Unified V4 vs Frozen V3</div>
+                      <span className={`pill ${(data.tracks.V4_4POD.nav_inr - data.tracks.V3_FROZEN.nav_inr) >= 0 ? 'pill-cyan' : 'pill-warn'}`}>
+                        Spread: {(data.tracks.V4_4POD.nav_inr - data.tracks.V3_FROZEN.nav_inr) >= 0 ? '+' : ''}
+                        {inr(data.tracks.V4_4POD.nav_inr - data.tracks.V3_FROZEN.nav_inr, 2)}
+                      </span>
+                    </div>
+                    <div className="grid-2-eq">
+                      <div className="metric-box">
+                        <div className="m-row">
+                          <span className="badge badge-pod1">V4 · 4-POD</span>
+                          <span className={`mono ${data.tracks.V4_4POD.total_return_pct >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
+                            {pct(data.tracks.V4_4POD.total_return_pct)}
+                          </span>
+                        </div>
+                        <div className="metric-val" style={{ marginTop: 6 }}>{inr(data.tracks.V4_4POD.nav_inr, 2)}</div>
+                        <div className="metric-sub mono">
+                          Lev {data.tracks.V4_4POD.combined_leverage.toFixed(2)}× · Tax {inr(data.tracks.V4_4POD.total_tax_accrued_inr)}
+                        </div>
+                      </div>
+                      <div className="metric-box">
+                        <div className="m-row">
+                          <span className="badge badge-pod2">V3 · CONTROL</span>
+                          <span className={`mono ${data.tracks.V3_FROZEN.total_return_pct >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
+                            {pct(data.tracks.V3_FROZEN.total_return_pct)}
+                          </span>
+                        </div>
+                        <div className="metric-val" style={{ marginTop: 6 }}>{inr(data.tracks.V3_FROZEN.nav_inr, 2)}</div>
+                        <div className="metric-sub mono">
+                          Lev {data.tracks.V3_FROZEN.combined_leverage.toFixed(2)}× · Tax {inr(data.tracks.V3_FROZEN.total_tax_accrued_inr)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </>
               )}
 
@@ -358,12 +415,12 @@ export const App: React.FC = () => {
                       </thead>
                       <tbody>
                         {activeTrack.holdings.map((h) => (
-                          <tr key={h.symbol}>
+                          <tr key={h.symbol} onClick={() => setSelectedHolding(h)} style={{ cursor: 'pointer' }}>
                             <td className="mono" style={{ fontWeight: 700 }}>{h.symbol}</td>
                             <td><span className={podBadgeClass(h.pod)}>{h.pod}</span></td>
                             <td className="num">{h.qty}</td>
                             <td className="num">{inr(h.avg_price, 2)}</td>
-                            <td className="num">{inr(h.ltp, 2)}</td>
+                            <td className={`num ${tickMap[h.symbol] ? `tick-${tickMap[h.symbol]}` : ''}`}>{inr(h.ltp, 2)}</td>
                             <td className="num">{inr(h.value_inr, 2)}</td>
                             <td className={`num ${h.pnl_inr >= 0 ? 'pos' : 'neg'}`}>
                               {h.pnl_inr >= 0 ? '+' : ''}{inr(h.pnl_inr, 2)} ({pct(h.pnl_pct)})
@@ -378,7 +435,7 @@ export const App: React.FC = () => {
                   {/* Mobile Stacked Cards */}
                   <div className="mobile-cards">
                     {activeTrack.holdings.map((h) => (
-                      <div key={h.symbol} className="m-card">
+                      <div key={h.symbol} className="m-card" onClick={() => setSelectedHolding(h)} style={{ cursor: 'pointer' }}>
                         <div className="m-row">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span className="mono" style={{ fontWeight: 700, fontSize: 14 }}>{h.symbol}</span>
@@ -390,7 +447,7 @@ export const App: React.FC = () => {
                         </div>
                         <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                           <span>{h.qty} sh · Avg {inr(h.avg_price, 2)}</span>
-                          <span>LTP {inr(h.ltp, 2)} · {inr(h.value_inr)}</span>
+                          <span className={tickMap[h.symbol] ? `tick-${tickMap[h.symbol]}` : ''}>LTP {inr(h.ltp, 2)} · {inr(h.value_inr)}</span>
                         </div>
                       </div>
                     ))}
@@ -564,6 +621,13 @@ export const App: React.FC = () => {
         onNavigate={setView}
         onTrack={setTrack}
         onSyncEod={handleSyncEod}
+      />
+
+      <PositionDrawer
+        holding={selectedHolding}
+        navInr={activeTrack?.nav_inr || 0}
+        blotter={(data?.blotter || []).filter((b) => b.track === track)}
+        onClose={() => setSelectedHolding(null)}
       />
     </div>
   );

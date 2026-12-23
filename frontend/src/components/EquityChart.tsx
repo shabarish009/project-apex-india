@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import type { NavPoint } from '../types';
 
 interface Props {
@@ -7,14 +7,17 @@ interface Props {
 
 export const EquityChart: React.FC<Props> = ({ history }) => {
   const [mode, setMode] = useState<'return' | 'drawdown'>('return');
+  const [range, setRange] = useState<'1M' | '3M' | 'ALL'>('ALL');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   const series = useMemo(() => {
     if (!history.length) return [];
+    const sliced = range === '1M' ? history.slice(-22) : range === '3M' ? history.slice(-66) : history;
     let peakV4 = -Infinity;
     let peakV3 = -Infinity;
     let peakN = -Infinity;
-    return history.map((pt) => {
+    return sliced.map((pt) => {
       peakV4 = Math.max(peakV4, pt.v4_nav_inr);
       peakV3 = Math.max(peakV3, pt.v3_nav_inr);
       peakN = Math.max(peakN, pt.nifty50_close);
@@ -28,10 +31,10 @@ export const EquityChart: React.FC<Props> = ({ history }) => {
         nDd: peakN > 0 ? ((pt.nifty50_close / peakN) - 1) * 100 : 0,
       };
     });
-  }, [history]);
+  }, [history, range]);
 
   const W = 640;
-  const H = 200;
+  const H = 205;
   const PAD = { t: 14, r: 12, b: 22, l: 44 };
 
   const { minY, maxY, toX, toY } = useMemo(() => {
@@ -56,26 +59,51 @@ export const EquityChart: React.FC<Props> = ({ history }) => {
   const pathFor = (key: 'v4Ret' | 'v3Ret' | 'nRet' | 'v4Dd' | 'v3Dd' | 'nDd') =>
     series.map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(p[key]).toFixed(1)}`).join(' ');
 
-  const active = hoverIdx !== null && series[hoverIdx] ? series[hoverIdx] : series[series.length - 1];
+  const areaForV4 = useMemo(() => {
+    if (series.length < 2) return '';
+    const key = mode === 'return' ? 'v4Ret' : 'v4Dd';
+    const baseY = toY(minY);
+    return `${pathFor(key)} L ${toX(series.length - 1).toFixed(1)} ${baseY.toFixed(1)} L ${toX(0).toFixed(1)} ${baseY.toFixed(1)} Z`;
+  }, [series, mode, minY, toX, toY]);
+
+  const handleScrub = (clientX: number) => {
+    if (!svgRef.current || series.length === 0) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    const relX = ((clientX - rect.left) / rect.width) * W;
+    const frac = Math.max(0, Math.min(1, (relX - PAD.l) / (W - PAD.l - PAD.r)));
+    setHoverIdx(Math.round(frac * (series.length - 1)));
+  };
+
+  const activeIdx = hoverIdx !== null && series[hoverIdx] ? hoverIdx : series.length - 1;
+  const active = series[activeIdx];
 
   return (
     <div className="card">
       <div className="card-header">
         <div className="card-title">Performance Curve</div>
-        <div className="track-switch">
-          <button className={mode === 'return' ? 'active-v4' : ''} onClick={() => setMode('return')}>
-            Return
-          </button>
-          <button className={mode === 'drawdown' ? 'active-v3' : ''} onClick={() => setMode('drawdown')}>
-            Drawdown
-          </button>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div className="track-switch">
+            {(['1M', '3M', 'ALL'] as const).map((r) => (
+              <button key={r} className={range === r ? 'active-v4' : ''} onClick={() => setRange(r)}>
+                {r}
+              </button>
+            ))}
+          </div>
+          <div className="track-switch">
+            <button className={mode === 'return' ? 'active-v4' : ''} onClick={() => setMode('return')}>
+              Return
+            </button>
+            <button className={mode === 'drawdown' ? 'active-v3' : ''} onClick={() => setMode('drawdown')}>
+              Drawdown
+            </button>
+          </div>
         </div>
       </div>
 
       {active && (
         <div className="kpi-sub mono" style={{ fontSize: 11.5 }}>
           <span style={{ color: 'var(--text-dim)' }}>{active.date}</span>
-          <span style={{ color: 'var(--cyan)' }}>
+          <span style={{ color: 'var(--cyan)', fontWeight: 600 }}>
             V4 {mode === 'return' ? `${active.v4Ret >= 0 ? '+' : ''}${active.v4Ret.toFixed(2)}%` : `${active.v4Dd.toFixed(2)}%`}
           </span>
           <span style={{ color: 'var(--violet)' }}>
@@ -93,10 +121,20 @@ export const EquityChart: React.FC<Props> = ({ history }) => {
         </div>
       ) : (
         <svg
+          ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
-          style={{ width: '100%', height: 'auto', display: 'block' }}
-          onMouseLeave={() => setHoverIdx(null)}
+          style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'none', cursor: 'crosshair' }}
+          onPointerDown={(e) => handleScrub(e.clientX)}
+          onPointerMove={(e) => handleScrub(e.clientX)}
+          onPointerLeave={() => setHoverIdx(null)}
         >
+          <defs>
+            <linearGradient id="v4Grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.26" />
+              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.0" />
+            </linearGradient>
+          </defs>
+
           {[0, 0.33, 0.66, 1].map((t) => {
             const val = maxY - t * (maxY - minY);
             const y = toY(val);
@@ -114,29 +152,32 @@ export const EquityChart: React.FC<Props> = ({ history }) => {
 
           {series.length > 1 ? (
             <>
+              <path d={areaForV4} fill="url(#v4Grad)" />
               <path d={pathFor(mode === 'return' ? 'nRet' : 'nDd')} fill="none" stroke="#64748b" strokeWidth="1.5" strokeDasharray="4 4" />
-              <path d={pathFor(mode === 'return' ? 'v3Ret' : 'v3Dd')} fill="none" stroke="#a78bfa" strokeWidth="2.2" />
+              <path d={pathFor(mode === 'return' ? 'v3Ret' : 'v3Dd')} fill="none" stroke="#a78bfa" strokeWidth="2.1" />
               <path d={pathFor(mode === 'return' ? 'v4Ret' : 'v4Dd')} fill="none" stroke="#38bdf8" strokeWidth="2.6" />
             </>
           ) : (
             <>
               <circle cx={toX(0)} cy={toY(mode === 'return' ? series[0].nRet : series[0].nDd)} r="4" fill="#64748b" />
               <circle cx={toX(0)} cy={toY(mode === 'return' ? series[0].v3Ret : series[0].v3Dd)} r="4.5" fill="#a78bfa" />
-              <circle cx={toX(0)} cy={toY(mode === 'return' ? series[0].v4Ret : series[0].v4Dd)} r="5" fill="#38bdf8" />
+              <circle cx={toX(0)} cy={toY(mode === 'return' ? series[0].v4Ret : series[0].v4Dd)} r="5.5" fill="#38bdf8" />
             </>
           )}
 
-          {series.map((p, i) => (
-            <rect
-              key={p.date + i}
-              x={toX(i) - 14}
-              y={PAD.t}
-              width={28}
-              height={H - PAD.t - PAD.b}
-              fill="transparent"
-              onMouseEnter={() => setHoverIdx(i)}
-            />
-          ))}
+          {active && (
+            <g>
+              <line x1={toX(activeIdx)} x2={toX(activeIdx)} y1={PAD.t} y2={H - PAD.b} stroke="rgba(56,189,248,0.45)" strokeDasharray="2 2" />
+              <circle
+                cx={toX(activeIdx)}
+                cy={toY(mode === 'return' ? active.v4Ret : active.v4Dd)}
+                r="4.5"
+                fill="#38bdf8"
+                stroke="#07090e"
+                strokeWidth="2"
+              />
+            </g>
+          )}
         </svg>
       )}
     </div>
