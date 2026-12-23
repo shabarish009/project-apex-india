@@ -1,0 +1,4 @@
+strategy,pre_cagr%,pre_exSh,pre_mdd%,post_cagr%,post_exSh,post_mdd%,tax_drag%yr,2.1L_pre_L,2.1L_post_L,tax_paid_L,sells_10y,ann_to_x,ltcg_share%
+POD1_FROZEN_TOP8 (No Buffer),18.07,0.62,-28.93,13.38,0.41,-32.83,4.69,12.45,8.07,2.26,2548,15.24,0.0
+POD1_HYSTERESIS_TOP8_HOLD16,12.56,0.38,-38.31,9.12,0.22,-40.87,3.44,7.46,5.35,1.27,2513,13.15,0.0
+POD1_HYSTERESIS_TOP8_HOLD20,12.76,0.39,-41.72,9.3,0.23,-44.02,3.46,7.6,5.44,1.29,2534,12.76,0.0
