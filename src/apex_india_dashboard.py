@@ -842,6 +842,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: 11.5px;
   }
   .m-card.open .m-card-extra { display: grid; }
+  .ev-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .ev-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-2);
+    background: var(--surface); border: 1px solid var(--border); border-radius: 5px;
+    padding: 2px 7px; white-space: nowrap;
+  }
+  .ev-chip span { color: var(--muted); }
 
   /* Key-Value List & Timeline */
   .kv-list { display: flex; flex-direction: column; }
@@ -1226,11 +1234,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <div class="card">
       <div class="card-hd">
         <div>
-          <h2 class="card-title">Indian FIFO Tax Ledger (<span id="taxTrackLabel">V4_4POD</span>)</h2>
+          <h2 class="card-title">Indian FIFO Tax Ledger (<span id="taxTrackLabel">V4 Challenger</span>)</h2>
           <div class="card-sub">Sec 111A STCG · Sec 112A LTCG (pre/post Jul 23, 2024) · Sec 50AA LIQUIDCASE at slab</div>
         </div>
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap desktop-table">
         <table>
           <thead>
             <tr><th>Financial Year</th><th class="num">STCG (111A)</th><th class="num">LTCG (112A)</th><th class="num">Slab / 50AA</th><th class="num">Tax Due</th></tr>
@@ -1238,6 +1246,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <tbody id="taxBody"></tbody>
         </table>
       </div>
+      <div id="taxMobile" class="mobile-cards"></div>
     </div>
   </section>
 
@@ -1296,7 +1305,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="table-wrap desktop-table">
         <table>
           <thead>
-            <tr><th>UTC Timestamp</th><th>Severity</th><th>Event</th><th>Details</th></tr>
+            <tr><th>Time (IST)</th><th>Severity</th><th>Event</th><th>Details</th></tr>
           </thead>
           <tbody id="eventsBody"></tbody>
         </table>
@@ -1307,7 +1316,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 </main>
 
 <footer class="page-foot">
-  <span>PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS · Research Frozen</span>
+  <span>Paper Shadow Mode · Zero Live Orders · Research Frozen</span>
   <span id="footPoll">Poll: 30s · Shortcuts: 1-5 tabs, V track, R refresh</span>
 </footer>
 
@@ -1554,8 +1563,15 @@ function render(data) {
 
   // Regime Signal Strip
   const reg = tr.regime || {};
+  const regimeMap = {
+    RISK_ON_FULL: 'Risk On · Full',
+    RISK_ON_PARTIAL: 'Risk On · Partial',
+    BEAR_SHIELD: 'Bear Shield',
+    RISK_OFF_BEAR: 'Bear Shield',
+    INITIALIZING: 'Initializing'
+  };
   const sr = document.getElementById('sigRegime');
-  sr.textContent = reg.label || 'INITIALIZING';
+  sr.textContent = regimeMap[reg.label] || (reg.label || 'Initializing').replace(/_/g, ' ');
   sr.className = 'sig-badge ' + ((reg.label || '').includes('RISK_ON') ? 'on' : 'off');
 
   const sn = document.getElementById('sigNifty');
@@ -1794,20 +1810,73 @@ function copyHash(h) {
   }
 }
 
+function fmtIstShort(isoUtc) {
+  if (!isoUtc) return '—';
+  const d = new Date(isoUtc);
+  if (isNaN(d.getTime())) return String(isoUtc).replace('T', ' ').replace('Z', '');
+  const ist = new Date(d.getTime() + (d.getTimezoneOffset() * 60000) + (5.5 * 3600000));
+  const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][ist.getMonth()];
+  const dd = String(ist.getDate()).padStart(2, '0');
+  const hh = String(ist.getHours()).padStart(2, '0');
+  const mm = String(ist.getMinutes()).padStart(2, '0');
+  return `${dd} ${mon} · ${hh}:${mm} IST`;
+}
+
+function fmtEventTitle(raw) {
+  const map = {
+    SHADOW_CYCLE_COMPLETED: 'Shadow Cycle Completed',
+    KITE_TOKEN_EXCHANGED: 'Kite Session Connected',
+    KITE_AUTH_REMINDER: 'Kite Auth Reminder',
+    DAEMON_STARTED: 'Daemon Started',
+    DAEMON_ERROR: 'Daemon Error',
+    BHAVCOPY_REFRESHED: 'NSE Bhavcopy Refreshed'
+  };
+  if (map[raw]) return map[raw];
+  return String(raw || 'System Event').toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+function fmtDetailChips(details) {
+  const obj = details && typeof details === 'object' ? details : {};
+  const keyMap = {
+    cycle_mode: 'Mode',
+    fills_count: 'Fills',
+    trade_date: 'Date',
+    error: 'Error',
+    reason: 'Reason',
+    track: 'Track'
+  };
+  const valMap = {
+    eod_sync: 'EOD Sync',
+    morning_open: 'Morning Open',
+    intraday_close: 'Intraday Close',
+    V4_4POD: 'V4',
+    V3_FROZEN: 'V3'
+  };
+  const entries = Object.entries(obj).filter(([, v]) => v !== null && v !== undefined && v !== '');
+  if (!entries.length) return '<span class="muted">No additional metadata</span>';
+  return entries.map(([k, v]) => {
+    const lbl = keyMap[k] || k.replace(/_/g, ' ');
+    const txt = valMap[String(v)] || (typeof v === 'object' ? JSON.stringify(v) : String(v)).slice(0, 80);
+    return `<span class="ev-chip"><span>${lbl}:</span> ${txt}</span>`;
+  }).join('');
+}
+
 function renderBlotter() {
   const q = (document.getElementById('blotterSearch')?.value || '').trim().toLowerCase();
   let rows = (latestData?.blotter || []).slice();
   if (blotterFilter !== 'ALL') rows = rows.filter(b => b.track === blotterFilter);
   if (q) rows = rows.filter(b => (b.symbol || '').toLowerCase().includes(q));
   const slice = rows.slice(0, 40);
+  const trkLbl = t => t === 'V4_4POD' ? 'V4' : (t === 'V3_FROZEN' ? 'V3' : t);
 
   document.getElementById('blotterBody').innerHTML = slice.map(b => {
     const fh = b.entry_hash || '';
     const isBuy = (b.side || '').startsWith('BUY');
+    const sideTxt = (b.side || '').replace(/_/g, ' ');
     return `<tr>
       <td class="mono muted">${b.trade_date}</td>
-      <td class="mono">${b.track}</td>
-      <td class="mono ${isBuy ? 'pos' : 'neg'}"><strong>${b.side}</strong></td>
+      <td class="mono">${trkLbl(b.track)}</td>
+      <td class="mono ${isBuy ? 'pos' : 'neg'}"><strong>${sideTxt}</strong></td>
       <td><strong>${b.symbol}</strong></td>
       <td class="num">${b.qty}</td>
       <td class="num">${fmtINR(b.fill_price_inr)}</td>
@@ -1819,13 +1888,14 @@ function renderBlotter() {
   document.getElementById('blotterMobile').innerHTML = slice.map(b => {
     const fh = b.entry_hash || '';
     const isBuy = (b.side || '').startsWith('BUY');
+    const sideTxt = (b.side || '').replace(/_/g, ' ');
     return `<div class="m-card" onclick="copyHash('${fh}')">
       <div class="m-card-row">
-        <div><strong class="mono ${isBuy ? 'pos' : 'neg'}">${b.side}</strong> <strong>${b.symbol}</strong></div>
+        <div><strong class="mono ${isBuy ? 'pos' : 'neg'}">${sideTxt}</strong> <strong>${b.symbol}</strong></div>
         <span class="mono">${b.qty} × ${fmtINR(b.fill_price_inr)}</span>
       </div>
       <div class="m-card-row m-card-sub mono">
-        <span>${b.trade_date} · ${b.track}</span>
+        <span>${b.trade_date} · ${trkLbl(b.track)}</span>
         <span>Cost ${fmtINR((b.charges_inr || 0) + (b.dp_inr || 0))}</span>
       </div>
     </div>`;
@@ -1833,14 +1903,27 @@ function renderBlotter() {
 }
 
 function renderTax(tr) {
-  document.getElementById('taxTrackLabel').textContent = currentTrack;
-  document.getElementById('taxBody').innerHTML = (tr.tax_schedule || []).map(r => `<tr>
+  document.getElementById('taxTrackLabel').textContent = currentTrack === 'V4_4POD' ? 'V4 Challenger' : 'V3 Control';
+  const rows = tr.tax_schedule || [];
+  document.getElementById('taxBody').innerHTML = rows.map(r => `<tr>
     <td class="mono">${r.fy}</td>
     <td class="num">${fmtINR(r.taxable_stcg_inr || 0)}</td>
     <td class="num">${fmtINR(r.taxable_ltcg_inr || 0)}</td>
     <td class="num">${fmtINR(r.gross_slab_inr || 0)}</td>
     <td class="num"><strong>${fmtINR(r.total_tax_inr || 0)}</strong></td>
   </tr>`).join('') || '<tr><td colspan="5" class="empty-state">No realised disposals yet — FIFO tax lots will appear here after your first sell.</td></tr>';
+
+  document.getElementById('taxMobile').innerHTML = rows.map(r => `<div class="m-card">
+    <div class="m-card-row">
+      <strong class="mono">${r.fy}</strong>
+      <strong class="mono">Tax ${fmtINR(r.total_tax_inr || 0)}</strong>
+    </div>
+    <div class="ev-chips">
+      <span class="ev-chip"><span>STCG:</span> ${fmtINR(r.taxable_stcg_inr || 0)}</span>
+      <span class="ev-chip"><span>LTCG:</span> ${fmtINR(r.taxable_ltcg_inr || 0)}</span>
+      <span class="ev-chip"><span>Slab/50AA:</span> ${fmtINR(r.gross_slab_inr || 0)}</span>
+    </div>
+  </div>`).join('') || '<div class="empty-state">No realised disposals yet — FIFO tax lots will appear here after your first sell.</div>';
 }
 
 function setEventFilter(f, btn) {
@@ -1858,31 +1941,39 @@ function renderEvents() {
   document.getElementById('eventsBody').innerHTML = slice.map(e => {
     const sev = e.severity || 'INFO';
     const cls = sev === 'ERROR' ? 'neg' : (sev === 'WARNING' ? 'amber' : 'muted');
-    const det = JSON.stringify(e.details || {}).slice(0, 140);
+    const istTxt = fmtIstShort(e.timestamp_utc);
     return `<tr>
-      <td class="mono muted">${(e.timestamp_utc || '').replace('T', ' ').replace('Z', '')}</td>
+      <td class="mono muted" title="${e.timestamp_utc || ''}">${istTxt}</td>
       <td class="mono ${cls}"><strong>${sev}</strong></td>
-      <td class="mono">${e.event_type || ''}</td>
-      <td class="mono muted" style="white-space:normal;max-width:460px;">${det}</td>
+      <td><strong>${fmtEventTitle(e.event_type)}</strong></td>
+      <td style="white-space:normal;"><div class="ev-chips" style="margin-top:0;">${fmtDetailChips(e.details)}</div></td>
     </tr>`;
   }).join('') || '<tr><td colspan="4" class="empty-state">No operational events logged.</td></tr>';
 
   document.getElementById('eventsMobile').innerHTML = slice.map(e => {
     const sev = e.severity || 'INFO';
     const cls = sev === 'ERROR' ? 'neg' : (sev === 'WARNING' ? 'amber' : 'muted');
-    const det = JSON.stringify(e.details || {}).slice(0, 120);
+    const istTxt = fmtIstShort(e.timestamp_utc);
     return `<div class="m-card">
       <div class="m-card-row">
-        <strong class="mono ${cls}" style="font-size:12px;">${sev} · ${e.event_type || ''}</strong>
-        <span class="mono muted" style="font-size:11px;">${(e.timestamp_utc || '').slice(5, 16).replace('T', ' ')}</span>
+        <strong style="font-size:13px;">${fmtEventTitle(e.event_type)}</strong>
+        <span class="sig-badge ${sev === 'ERROR' ? 'off' : ''}" style="${sev === 'ERROR' ? 'color:var(--red);background:var(--red-bg);' : ''}">${sev}</span>
       </div>
-      <div class="m-card-sub mono" style="word-break:break-word;">${det}</div>
+      <div class="m-card-sub mono">${istTxt}</div>
+      <div class="ev-chips">${fmtDetailChips(e.details)}</div>
     </div>`;
   }).join('') || '<div class="empty-state">No operational events logged.</div>';
 }
 
 function renderChart(rawNavs) {
-  const navs = (chartDays > 0 && rawNavs.length > chartDays) ? rawNavs.slice(-chartDays) : rawNavs;
+  let navs = (chartDays > 0 && rawNavs.length > chartDays) ? rawNavs.slice(-chartDays) : rawNavs.slice();
+  if (navs.length < 2 && latestData?.tracks?.V4_4POD && latestData?.tracks?.V3_FROZEN) {
+    const v4 = latestData.tracks.V4_4POD, v3 = latestData.tracks.V3_FROZEN;
+    navs = [
+      { date: 'Start', v4_ret_pct: 0, v3_ret_pct: 0, nifty50_ret_pct: 0, v4_nav_inr: 300000, v3_nav_inr: 300000 },
+      { date: latestData.last_bhavcopy_date || 'Live', v4_ret_pct: v4.total_return_pct, v3_ret_pct: v3.total_return_pct, nifty50_ret_pct: 0, v4_nav_inr: v4.nav_inr, v3_nav_inr: v3.nav_inr }
+    ];
+  }
   const ctx = document.getElementById('navChart').getContext('2d');
   const grad = ctx.createLinearGradient(0, 0, 0, 270);
   grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
@@ -1897,7 +1988,7 @@ function renderChart(rawNavs) {
     { label: 'V4 Challenger', data: dV4, borderColor: '#38BDF8', backgroundColor: grad, fill: true, tension: 0.2, borderWidth: 2, pointRadius: navs.length <= 5 ? 4 : 2, pointHoverRadius: 5 },
     { label: 'V3 Control', data: dV3, borderColor: '#F59E0B', tension: 0.2, borderWidth: 1.8, pointRadius: navs.length <= 5 ? 3.5 : 1.5, pointHoverRadius: 4 }
   ];
-  if (isPct) {
+  if (isPct && rawNavs.length >= 2) {
     datasets.push({ label: 'Nifty 50', data: navs.map(n => n.nifty50_ret_pct), borderColor: '#68707E', borderDash: [4, 4], tension: 0.2, borderWidth: 1.4, pointRadius: 0 });
   }
 
