@@ -29,6 +29,21 @@ All figures below are mechanically reproduced by [`research/run_india_final_froz
 
 ---
 
+## Verified 4-Pod v4.0 Upgrade (`results/india_canonical_4pod_v4_audit.csv`)
+
+Mechanically reproduced by [`research/run_india_canonical_4pod_v4_audit.py`](research/run_india_canonical_4pod_v4_audit.py) (`0.00e+00` causality drift, zero edits to Frozen v3.0). Adds two zero-overfitting upgrades verified across 20 institutional rounds: **(1) Clean `15:20 IST` VWAP execution for Pod 2 `JUNIORBEES`** (eliminating `09:15:00` 1-share freak-open ticks) and **(2) `20%` Pod 4 `DIAG_5A` Pure Domestic Gold-INR** (`GOLDBEES > SMA126`, else `LIQUIDBEES`, `corr = 0.091`), with **exact path-dependent Indian FIFO Post-Tax compounding** (`Section 111A` 20.8% STCG, `Section 112A` 13.0% LTCG > `₹1.25L/FY`, conservative `31.2%` slab on `GOLDBEES`, taxes paid in cash every March 31):
+
+| Portfolio (`₹3,00,000` Start) | **Pre-Tax CAGR** | Vol | **Excess Sh** *(Raw Sh)* | **Max DD** | **Post-Tax CAGR** | **Post-Tax `₹3L →`** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Nifty 50 (10.5y 2016–26)` | 12.07% | 16.12% | 0.40 *(0.79)* | -38.44% | 11.25% | ₹9.40L |
+| `Frozen Core v3.0 (10.5y, 0× Lev)` | 17.58% | 15.56% | 0.72 *(1.12)* | -26.93% | — | — |
+| **`Upgraded 4-Pod Core v4.0 (10.5y, 0× Lev)`** *(56% P1 + 24% P2 VWAP + 20% Gold)* | **18.11%** | **12.59%** | **0.89** *(1.39)* | **-16.23%** | **13.94%** | **₹12.15L** |
+| `Nifty 50 (6y 2021–26)` | 10.79% | 14.16% | 0.35 *(0.79)* | -17.23% | 10.24% | ₹5.31L |
+| `Frozen Unified v3.0 (+ Pod 3 MTF, 6y)` | 29.01% | 16.96% | 1.22 *(1.59)* | -14.75% | — | — |
+| **`Upgraded 4-Pod Unified v4.0 (+ Pod 3 MTF, 6y)`** *(174/214 P3 exec)* | **28.38%** | **13.99%** | **1.41** *(1.86)* | **-13.31%** | **21.02%** | **₹9.16L** |
+
+---
+
 ## Repository Structure
 
 ```text

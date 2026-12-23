@@ -1,0 +1,7 @@
+portfolio,pre_cagr%,pre_vol%,pre_exSh,pre_rawSh,pre_mdd%,pre_3L_L,post_cagr%,post_exSh,post_mdd%,post_3L_L,note
+0_NIFTY50 (10.5y 2016-26),12.07,16.12,0.4,0.79,-38.44,10.17,11.25,,-38.44,9.4,Buy&Hold 13% LTCG >1.25L
+"1_FROZEN_CORE_V3 (10.5y, 0x Lev)",17.58,15.56,0.72,1.12,-26.93,17.01,,,,,Canonical v3.0 Baseline
+"2_UPGRADED_4POD_CORE_V4 (10.5y, 0x Lev)",18.11,12.59,0.89,1.39,-16.23,17.85,13.94,0.59,-19.02,12.15,56P1+24P2_VWAP+20Gold | P(>v3)=94.4%
+3_NIFTY50 (6y 2021-26),10.79,14.16,0.35,0.79,-17.23,5.46,10.24,,-17.23,5.31,6y Benchmark
+"4_FROZEN_UNIFIED_V3 (+P3 MTF, 6y)",29.01,16.96,1.22,1.59,-14.75,13.32,,,,,Canonical v3.0 6y
+"5_UPGRADED_4POD_UNIFIED_V4 (+P3 MTF, 6y)",28.38,13.99,1.41,1.86,-13.31,12.93,21.02,0.95,-16.45,9.16,P3 exec=174/214 | P(>v3)=89.2%
