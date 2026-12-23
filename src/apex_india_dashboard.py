@@ -2310,7 +2310,33 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if not self._is_authenticated():
                 self._send_redirect("/login")
                 return
-            self._send_html(DASHBOARD_HTML)
+            spa_index = REPO / "frontend" / "dist" / "index.html"
+            if spa_index.exists():
+                self._send_html(spa_index.read_text(encoding="utf-8"))
+            else:
+                self._send_html(DASHBOARD_HTML)
+            return
+
+        if path.startswith("/assets/"):
+            if not self._is_authenticated():
+                self.send_error(401)
+                return
+            rel = path.lstrip("/")
+            asset_p = (REPO / "frontend" / "dist" / rel).resolve()
+            dist_root = (REPO / "frontend" / "dist").resolve()
+            if dist_root in asset_p.parents and asset_p.is_file():
+                ctype = "application/javascript; charset=utf-8" if asset_p.suffix == ".js" else (
+                    "text/css; charset=utf-8" if asset_p.suffix == ".css" else "application/octet-stream"
+                )
+                raw = asset_p.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self._send_security_headers(no_store=False)
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            self.send_error(404)
             return
 
         if path == "/api/state":
@@ -2377,6 +2403,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         if not self._is_authenticated():
+            self._read_json_body()
             self._send_json({"ok": False, "error": "Authentication required"}, code=401)
             return
 

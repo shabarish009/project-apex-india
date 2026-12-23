@@ -5,3 +5,5 @@ __pycache__/
 *.key
 *.pem
 data/nse_cache/
+
+frontend/node_modules/
