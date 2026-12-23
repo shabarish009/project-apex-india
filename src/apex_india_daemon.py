@@ -35,6 +35,7 @@ from src.apex_india_virtual_broker import (
     check_kite_status,
     compute_track_valuation,
     exchange_kite_request_token,
+    extract_kite_request_token,
     fetch_kite_ltps,
     get_kite_login_url,
     load_broker_state,
@@ -64,13 +65,12 @@ def poll_telegram_updates(bot_token: str, offset: int | None) -> tuple[list[dict
 
 def handle_telegram_message(text: str) -> None:
     raw = text.strip()
-    decoded = urllib.parse.unquote(raw)
-    low = decoded.lower()
+    low = raw.lower()
 
-    # 1. Auto-detect pasted Zerodha redirect URL (including iOS URL-encoded error_page_loaded.html!) or /token
-    if "request_token=" in decoded or low.startswith("/token"):
-        payload = decoded.split(None, 1)[1].strip() if low.startswith("/token") and len(decoded.split(None, 1)) > 1 else decoded
-        res = exchange_kite_request_token(payload)
+    # 1. Smart auto-detection: full URL, iOS/Android double-encoded error URL, /token, or bare 32-char token
+    tok = extract_kite_request_token(raw)
+    if tok or low.startswith("/token"):
+        res = exchange_kite_request_token(tok or raw)
         if res.get("ok"):
             ks = check_kite_status()
             ltp_str = f" (`NIFTY 50: ₹{ks.get('nifty50_ltp')}`)" if ks.get("connected") else ""

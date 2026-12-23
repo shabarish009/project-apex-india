@@ -103,18 +103,50 @@ def get_kite_login_url(secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> str:
     return f"https://kite.zerodha.com/connect/login?v=3&api_key={api_key}" if api_key else ""
 
 
-def exchange_kite_request_token(request_token: str, secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> dict[str, Any]:
+def extract_kite_request_token(raw_text: str) -> str | None:
+    """
+    Smart Kite request_token extractor handling:
+      - Normal redirect URLs (`http://127.0.0.1:5000/?...&request_token=XYZ`)
+      - iOS/Android single- or double-URL-encoded error-page wrappers (`%3D`, `%253D`, `error_page_loaded.html?url=...`)
+      - Surrounding prose/newlines/quotes
+      - `/token <anything>` prefix
+      - Bare 32-char alphanumeric Kite request_token pasted directly
+    """
     import re
-    tok = urllib.parse.unquote(request_token.strip())
-    m = re.search(r"request_token=([A-Za-z0-9_-]+)", tok)
+
+    txt = (raw_text or "").strip()
+    if not txt:
+        return None
+    # Unquote up to 3 times to handle nested / double-encoded mobile browser wrappers
+    decoded = txt
+    for _ in range(3):
+        nxt = urllib.parse.unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+
+    # Strip optional /token prefix
+    if decoded.lower().startswith("/token"):
+        parts = decoded.split(None, 1)
+        decoded = parts[1].strip() if len(parts) > 1 else ""
+
+    # 1. Explicit request_token=... match (case-insensitive key)
+    m = re.search(r"request_token\s*=\s*([A-Za-z0-9_-]{16,64})", decoded, flags=re.IGNORECASE)
     if m:
-        tok = m.group(1).strip()
-    elif "request_token=" in tok:
-        parsed = urllib.parse.urlparse(tok)
-        qs = urllib.parse.parse_qs(parsed.query)
-        tok = (qs.get("request_token") or [""])[0].strip()
+        return m.group(1).strip()
+
+    # 2. Bare 32-char alphanumeric Kite token (no spaces, no slashes, looks like Kite token)
+    cleaned = decoded.strip(" \t\r\n\"'`<>")
+    if re.fullmatch(r"[A-Za-z0-9]{24,48}", cleaned) and any(c.isdigit() for c in cleaned) and any(c.isalpha() for c in cleaned):
+        return cleaned
+
+    return None
+
+
+def exchange_kite_request_token(request_token: str, secrets_path: Path = DEFAULT_EXTERNAL_SECRETS) -> dict[str, Any]:
+    tok = extract_kite_request_token(request_token) or ""
     if not tok:
-        return {"ok": False, "error": "Empty request_token"}
+        return {"ok": False, "error": "Could not extract valid request_token from input"}
 
     sec = load_external_secrets(secrets_path)
     api_key = sec.get("ZERODHA_API_KEY", "")

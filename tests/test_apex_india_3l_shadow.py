@@ -569,3 +569,23 @@ def test_20_fy2024_25_intra_year_ltcg_and_stcg_budget_transition():
     tl2.record_sell("PREONLY", pd.Timestamp("2024-06-01"), 100, 3000.0)
     sched2 = {r["fy"]: r for r in tl2.compute_fy_tax_schedule()}
     assert abs(sched2["FY2024-25"]["tax_ltcg_112a_inr"] - 10_400.0) < 0.01
+
+
+def test_21_smart_kite_token_parser():
+    from src.apex_india_virtual_broker import extract_kite_request_token
+
+    tok = "1xJ5V6SPiSQ16TPXW2kR4YzLskBV4f3E"
+    # 1. Normal desktop redirect URL
+    assert extract_kite_request_token(f"http://127.0.0.1:5000/?action=login&status=success&request_token={tok}") == tok
+    # 2. iOS Chrome error_page_loaded.html single-encoded
+    ios_url = f"file:///private/var/containers/Bundle/Application/XYZ/stable.app/error_page_loaded.html?url=http://127.0.0.1:5000/?action%3Dlogin%26request_token%3D{tok}&dontLoad=true"
+    assert extract_kite_request_token(ios_url) == tok
+    # 3. Double-encoded mobile wrapper with surrounding prose
+    dbl = f"Here is today's token: https://x/?url=http%253A%252F%252F127.0.0.1%252F%253Frequest_token%253D{tok}%2526status%253Dsuccess"
+    assert extract_kite_request_token(dbl) == tok
+    # 4. Bare 32-char token pasted directly
+    assert extract_kite_request_token(tok) == tok
+    # 5. /token prefix
+    assert extract_kite_request_token(f"/token {tok}") == tok
+    # 6. Random chat text must NOT falsely trigger
+    assert extract_kite_request_token("hello how is the portfolio doing today?") is None
