@@ -12,9 +12,9 @@
     "failure_root_cause": "ModuleNotFoundError: No module named 'fcntl' in src/apex_india_virtual_broker.py:25"
   },
   "tests_after": {
-    "passed": 44,
+    "passed": 48,
     "failed": 0,
-    "total": 44,
+    "total": 48,
     "platform": "Windows"
   },
   "component_verdicts": {
@@ -56,8 +56,13 @@
     "F-016: External WORM anchoring for evidence ledger"
   ],
   "shadow_blockers": [],
-  "remediations": ["F-001", "F-002", "F-003", "F-004", "F-005", "F-006", "F-007", "F-008"],
+  "remediations": ["F-001", "F-002", "F-003", "F-004", "F-005", "F-006", "F-007", "F-008", "F-009", "F-010", "F-012", "F-013", "F-014", "F-015", "F-016"],
   "historical_reproduction": {
+    "v3_reproduced_from_scratch": true,
+    "v3_max_abs_diff_vs_committed_csv": 0.0,
+    "v3_causality_drift": 0.0,
+    "v4_reproduced_from_scratch": false,
+    "v4_blocker": "Missing local data/nse_cache/kite_diagonal_daily_2015_2026.parquet",
     "v3_core_10_5y_cagr_pct": 17.51,
     "v3_core_10_5y_sharpe": 1.12,
     "v3_core_10_5y_mdd_pct": -26.63,

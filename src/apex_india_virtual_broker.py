@@ -82,7 +82,10 @@ ETF_ONE_WAY_COST = 0.0005
 DP_CHARGE_INR = 15.93
 MTF_BROK_PER_SIDE_INR = 20.0
 MTF_PLEDGE_CHARGE_INR = 17.70   # Zerodha CDSL MTF pledge fee: ₹15 + 18% GST per ISIN
+MTF_UNPLEDGE_DP_INR = 15.93     # CDSL MTF unpledge / DP charge on exit
 MTF_STAMP_DUTY_RATE = 0.00015   # 0.015% Indian buy-side stamp duty on delivery/MTF
+MTF_ETF_SELL_STT_RATE = 0.00001 # 0.001% Indian equity ETF sell-side STT
+MTF_EXCHANGE_SEBI_GST_RATE = 0.00004  # ~0.004% NSE txn + SEBI + 18% GST
 MTF_DAILY_RATE = 0.0004
 ETF_POD3_HALF_SPREAD = 0.00025  # 2.5 bps per side = 5 bps RT
 FREE_MTF_CASH_DAILY_YIELD = 0.0  # Strict 0% yield on immediately usable MTF cash
@@ -609,6 +612,15 @@ def apply_corporate_action_adjustments(
     return adjustments
 
 
+def _get_git_commit_sha() -> str:
+    import subprocess
+    try:
+        out = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(REPO), stderr=subprocess.DEVNULL, text=True, timeout=3)
+        return out.strip()
+    except Exception:
+        return "UNKNOWN"
+
+
 def append_blotter(entry: dict[str, Any], blotter_path: Path) -> dict[str, Any]:
     blotter_path.parent.mkdir(parents=True, exist_ok=True)
     prev_hash = "GENESIS"
@@ -619,6 +631,7 @@ def append_blotter(entry: dict[str, Any], blotter_path: Path) -> dict[str, Any]:
     rec = dict(entry)
     rec["prev_hash"] = prev_hash
     rec["mode"] = MODE
+    rec.setdefault("git_commit_sha", _get_git_commit_sha())
     rec["entry_hash"] = hashlib.sha256(canonical_json(rec).encode("utf-8")).hexdigest()
     with blotter_path.open("a", encoding="utf-8") as fh:
         fh.write(canonical_json(rec) + "\n")
@@ -830,7 +843,9 @@ def exit_pod3_overnight(
         gross_pnl = qty * (xp - ep)
         mtf_interest = round(funded * MTF_DAILY_RATE * nights, 2)
         exit_spread = gross_exit * ETF_POD3_HALF_SPREAD
-        exit_charges = round(MTF_BROK_PER_SIDE_INR + exit_spread, 2)
+        stt_txn_gst = round(gross_exit * (MTF_ETF_SELL_STT_RATE + MTF_EXCHANGE_SEBI_GST_RATE), 2)
+        unpledge_dp = MTF_UNPLEDGE_DP_INR
+        exit_charges = round(MTF_BROK_PER_SIDE_INR + exit_spread + stt_txn_gst + unpledge_dp, 2)
         mgn_used = float(leg["margin_used_inr"])
         net_pnl = round(gross_pnl - exit_charges - mtf_interest, 2)
 
@@ -838,6 +853,7 @@ def exit_pod3_overnight(
         track["cash_inr"] = round(track["cash_inr"] + mgn_used + net_pnl, 2)
         track["blocked_mtf_margin_inr"] = round(max(0.0, float(track.get("blocked_mtf_margin_inr", 0.0)) - mgn_used), 2)
         track["total_charges_inr"] = round(track["total_charges_inr"] + exit_charges, 2)
+        track["total_dp_inr"] = round(track["total_dp_inr"] + unpledge_dp, 2)
         track["total_mtf_interest_inr"] = round(track["total_mtf_interest_inr"] + mtf_interest, 2)
 
         evs = ledger.record_sell(f"{sym}_P3", pd.Timestamp(exit_date), qty, xp)
@@ -856,8 +872,9 @@ def exit_pod3_overnight(
                     "fill_price_inr": round(xp, 2),
                     "gross_inr": round(gross_exit, 2),
                     "charges_inr": exit_charges,
+                    "stt_txn_gst_inr": stt_txn_gst,
                     "mtf_interest_inr": mtf_interest,
-                    "dp_inr": 0.0,
+                    "dp_inr": unpledge_dp,
                     "realised_pnl_inr": realised_fifo,
                     "net_cash_pnl_inr": net_pnl,
                 },
@@ -1215,6 +1232,7 @@ def run_shadow_cycle(
     override_intraday_rets: tuple[float, float] | None = None,
     execution_date: str | None = None,
     cycle_mode: str = "full",
+    allow_stale_bhavcopy_fallback: bool = True,
 ) -> dict[str, Any]:
     """
     Execute one strictly causal, locked, stateful virtual paper-trading cycle for BOTH tracks
@@ -1277,10 +1295,14 @@ def run_shadow_cycle(
         if cycle_mode in ("morning_open", "intraday_close") and not live_ltps:
             log_operational_event(
                 "KITE_EXPIRED_BHAVCOPY_FALLBACK",
-                {"trade_date": trade_date, "cycle_mode": cycle_mode, "bhavcopy_cutoff": str(cutoff_dt.date())},
-                severity="WARNING",
+                {"trade_date": trade_date, "cycle_mode": cycle_mode, "bhavcopy_cutoff": str(cutoff_dt.date()), "strict_fail_closed": not allow_stale_bhavcopy_fallback},
+                severity="ERROR" if not allow_stale_bhavcopy_fallback else "WARNING",
                 events_path=events_path,
             )
+            if not allow_stale_bhavcopy_fallback:
+                raise IndiaShadowDataError(
+                    f"Fail-closed: Kite live quotes unavailable for {cycle_mode} on {trade_date} (stale Bhavcopy fallback disabled)"
+                )
         prices = {**bhav_prices, **live_ltps}
 
         want_pod3 = (evaluate_pod3 or cycle_mode == "intraday_close") and cycle_mode not in ("morning_open", "eod_sync")
@@ -1325,6 +1347,12 @@ def run_shadow_cycle(
                 and tr.get("pod3_overnight")
                 and exec_dt > pd.Timestamp(tr["pod3_overnight"]["entry_date"]).normalize()
             ):
+                log_operational_event(
+                    "POD3_LATE_FALLBACK_EXIT",
+                    {"track": track_id, "trade_date": trade_date, "cycle_mode": cycle_mode, "entry_date": tr["pod3_overnight"]["entry_date"]},
+                    severity="WARNING",
+                    events_path=events_path,
+                )
                 all_fills.extend(exit_pod3_overnight(tr, prices, trade_date, b_path))
 
             # 0.0% fictional yield on idle free MTF cash (no automatic RF credit!)

@@ -15,7 +15,9 @@ import hashlib
 import io
 import os
 import tempfile
+import urllib.error
 import urllib.request
+import warnings
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -96,7 +98,12 @@ def fetch_one_eq_bhav(dt: pd.Timestamp) -> pd.DataFrame | None:
         df = df.drop_duplicates(subset=["symbol"], keep="first").copy()
         df["date"] = dt
         return df[["date", "symbol", "open", "close", "prev_close", "turnover_inr"]]
-    except Exception:
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            warnings.warn(f"NSE EQ Bhavcopy HTTP {e.code} for {dt.date()}: {e.reason}", RuntimeWarning)
+        return None
+    except Exception as e:
+        warnings.warn(f"NSE EQ Bhavcopy fetch/parse error for {dt.date()}: {type(e).__name__}: {e}", RuntimeWarning)
         return None
 
 
@@ -119,7 +126,12 @@ def fetch_one_nifty_index(dt: pd.Timestamp) -> dict | None:
         if not np.isfinite(val) or val <= 0:
             return None
         return {"date": dt, "nifty_close": val}
-    except Exception:
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            warnings.warn(f"NSE Nifty 50 Index HTTP {e.code} for {dt.date()}: {e.reason}", RuntimeWarning)
+        return None
+    except Exception as e:
+        warnings.warn(f"NSE Nifty 50 Index fetch/parse error for {dt.date()}: {type(e).__name__}: {e}", RuntimeWarning)
         return None
 
 
@@ -256,7 +268,14 @@ def load_complete_bhavcopy_panel(
         bhav = bhav[bhav["date"] <= pd.Timestamp(max_date).normalize()].copy()
 
     # Exact exchange-adjusted returns (ZERO split/bonus contamination)
-    bhav["r_cc"] = (bhav["close"] / bhav["prev_close"] - 1.0).clip(-0.50, 0.50)
+    raw_r_cc = bhav["close"] / bhav["prev_close"] - 1.0
+    extreme_n = int((raw_r_cc.abs() > 0.30).sum())
+    if extreme_n > 0:
+        warnings.warn(
+            f"NSE Bhavcopy contains {extreme_n} rows with |r_cc| > 30% (max={raw_r_cc.abs().max():.2%}); clipping to [-50%, +50%].",
+            RuntimeWarning,
+        )
+    bhav["r_cc"] = raw_r_cc.clip(-0.50, 0.50)
     bhav["r_co"] = (bhav["open"] / bhav["prev_close"] - 1.0).clip(-0.50, 0.50)
     bhav["r_oc"] = (bhav["close"] / bhav["open"] - 1.0).clip(-0.50, 0.50)
 

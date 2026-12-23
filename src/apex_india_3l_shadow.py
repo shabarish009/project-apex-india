@@ -527,14 +527,22 @@ def append_ledger(record: dict[str, Any], ledger_path: Path = DEFAULT_LEDGER_PAT
         if existing:
             prev_hash = existing[-1]["record_sha256"]
 
-    core = {k: v for k, v in record.items() if k not in ("timestamp_utc", "prev_sha256", "record_sha256", "cadence")}
+    core = {k: v for k, v in record.items() if k not in ("timestamp_utc", "prev_sha256", "record_sha256", "cadence", "git_commit_sha")}
     if existing:
-        last_core = {k: v for k, v in existing[-1].items() if k not in ("timestamp_utc", "prev_sha256", "record_sha256", "cadence")}
+        last_core = {k: v for k, v in existing[-1].items() if k not in ("timestamp_utc", "prev_sha256", "record_sha256", "cadence", "git_commit_sha")}
         if canonical_json(core) == canonical_json(last_core):
             return existing[-1]
 
     entry = dict(record)
     entry["prev_sha256"] = prev_hash
+    try:
+        import subprocess
+        entry.setdefault(
+            "git_commit_sha",
+            subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(REPO), stderr=subprocess.DEVNULL, text=True, timeout=3).strip(),
+        )
+    except Exception:
+        entry.setdefault("git_commit_sha", "UNKNOWN")
     entry["record_sha256"] = hashlib.sha256(canonical_json(entry).encode("utf-8")).hexdigest()
     with open(ledger_path, "a", encoding="utf-8") as f:
         f.write(canonical_json(entry) + "\n")

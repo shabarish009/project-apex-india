@@ -713,7 +713,8 @@ def test_22_pod3_1520_to_1900_same_day_cycle_preserves_blocked_margin_and_0920_s
 
     exp_gross_pnl = leg["qty"] * (303.0 - leg["entry_price"])
     exp_interest = round(leg["funded_inr"] * vb.MTF_DAILY_RATE * 1, 2)
-    exp_exit_chg = round(vb.MTF_BROK_PER_SIDE_INR + leg["qty"] * 303.0 * vb.ETF_POD3_HALF_SPREAD, 2)
+    exp_stt_gst = round(leg["qty"] * 303.0 * (vb.MTF_ETF_SELL_STT_RATE + vb.MTF_EXCHANGE_SEBI_GST_RATE), 2)
+    exp_exit_chg = round(vb.MTF_BROK_PER_SIDE_INR + leg["qty"] * 303.0 * vb.ETF_POD3_HALF_SPREAD + exp_stt_gst + vb.MTF_UNPLEDGE_DP_INR, 2)
     exp_cash = round(
         cash_before_exit + float(v4_1900.get("unsettled_cash_inr", 0.0)) + blocked_1520 + round(exp_gross_pnl - exp_exit_chg - exp_interest, 2),
         2,
@@ -1464,3 +1465,75 @@ def test_44_pod3_intraday_returns_rejects_partial_morning_candles(tmp_path, monk
 
     monkeypatch.setattr(vb.urllib.request, "urlopen", lambda req, timeout=10: _FakeResp())
     assert vb.fetch_live_intraday_0920_1520_returns(secrets_path=sec_p) is None
+
+
+def test_45_pod3_exit_includes_statutory_stt_exchange_gst_and_unpledge_dp(tmp_path):
+    """Proves exit_pod3_overnight deducts statutory ETF sell STT, exchange/SEBI/GST, and CDSL unpledge/DP."""
+    import src.apex_india_virtual_broker as vb
+
+    blotter = tmp_path / "b_p3.jsonl"
+    tr = vb._new_track("V4_4POD", 300_000.0)
+    p3_eval = {
+        "niftybees_notional_inr": 100_000.0,
+        "bankbees_notional_inr": 0.0,
+        "total_overlay_notional_inr": 100_000.0,
+        "broker_mtf_snapshot": vb.default_zerodha_mtf_snapshot(),
+    }
+    vb.enter_pod3_overnight(tr, p3_eval, {"NIFTYBEES": 250.0}, "2026-12-21", blotter)
+    ex_fills = vb.exit_pod3_overnight(tr, {"NIFTYBEES": 252.0}, "2026-12-22", blotter)
+    assert len(ex_fills) == 1
+    f = ex_fills[0]
+    exp_stt = round(f["gross_inr"] * (vb.MTF_ETF_SELL_STT_RATE + vb.MTF_EXCHANGE_SEBI_GST_RATE), 2)
+    assert f["stt_txn_gst_inr"] == exp_stt
+    assert f["dp_inr"] == vb.MTF_UNPLEDGE_DP_INR
+    assert "git_commit_sha" in f and len(f["git_commit_sha"]) >= 7
+    assert vb.verify_blotter(blotter)["valid"] is True
+
+
+def test_46_strict_live_quotes_fails_closed_when_kite_expired(tmp_path, monkeypatch):
+    """Proves allow_stale_bhavcopy_fallback=False raises IndiaShadowDataError when Kite LTPs are unavailable."""
+    import src.apex_india_virtual_broker as vb
+    from src.apex_india_3l_shadow import IndiaShadowDataError
+
+    monkeypatch.setattr(vb, "fetch_kite_ltps", lambda syms, sp=None: {})
+    with pytest.raises(IndiaShadowDataError, match="stale Bhavcopy fallback disabled"):
+        vb.run_shadow_cycle(
+            refresh_nse=False,
+            evaluate_pod3=False,
+            state_path=tmp_path / "st.json",
+            blotter_dir=tmp_path,
+            nav_path=tmp_path / "nav.jsonl",
+            cycle_mode="morning_open",
+            execution_date="2026-12-22",
+            allow_stale_bhavcopy_fallback=False,
+        )
+
+
+def test_47_tax_ledger_strict_lots_raises_on_unmatched_sell_and_50aa_loss_sets_off():
+    """Proves strict_lots=True raises on unmatched sell qty, and Sec 50AA loss offsets STCG."""
+    from src.india_tax_ledger import IndiaFIFOTaxLedger
+
+    ledger = IndiaFIFOTaxLedger(use_historical_rates=True)
+    with pytest.raises(ValueError, match="Unmatched FIFO sell quantity"):
+        ledger.record_sell("INFY", pd.Timestamp("2026-05-01"), 10, 1500.0, strict_lots=True)
+
+    # Sec 50AA loss of -1000 offsets STCG of +5000 -> taxable STCG = 4000
+    ledger.record_buy("INFY", pd.Timestamp("2026-04-02"), 10, 1000.0, is_equity_stt=True)
+    ledger.record_sell("INFY", pd.Timestamp("2026-05-02"), 10, 1500.0)
+    ledger.record_buy("LIQUIDCASE", pd.Timestamp("2026-04-02"), 100, 100.0, is_equity_stt=False, tax_asset_class="SPECIFIED_DEBT_MF_50AA")
+    ledger.record_sell("LIQUIDCASE", pd.Timestamp("2026-05-02"), 100, 90.0)
+    sched = ledger.compute_fy_tax_schedule()
+    assert sched[0]["taxable_stcg_inr"] == 4000.0
+
+
+def test_48_bhavcopy_fetcher_warns_on_http_403_not_404(monkeypatch):
+    """Proves fetch_one_eq_bhav warns on HTTP 403 rate-limit while remaining silent on 404 holidays."""
+    import urllib.error
+    import src.nse_bhavcopy_loader as nbl
+
+    def _raise_403(*a, **k):
+        raise urllib.error.HTTPError("https://example.com", 403, "Forbidden", {}, None)
+
+    monkeypatch.setattr(nbl.urllib.request, "urlopen", _raise_403)
+    with pytest.warns(RuntimeWarning, match="HTTP 403"):
+        assert nbl.fetch_one_eq_bhav(pd.Timestamp("2026-12-22")) is None

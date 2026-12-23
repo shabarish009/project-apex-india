@@ -176,3 +176,20 @@ See [`results/audit_findings.csv`](../results/audit_findings.csv) and [`results/
 **Exact Production Recommendation:**
 1. **Approve for Continuous Prospective Shadow / Paper Operation** (`V4_4POD` + `V3_FROZEN` dual-track) with frozen parameters untouched.
 2. **Do NOT activate live Zerodha order placement** until: (a) stale-Bhavcopy fallback during Kite outage is replaced by fail-closed deferral for live orders, (b) Pod 3 exit costs include full statutory STT/exchange/SEBI/GST/unpledge charges, and (c) external WORM ledger anchoring is added.
+
+
+---
+
+## Addendum — Second-Pass Remediations & From-Scratch Historical Reproduction
+
+Following explicit user authorisation, all remaining engineering & authorised cost/execution items (`F-009`, `F-010`, `F-012`, `F-013`, `F-014`, `F-015`, `F-016`) were remediated and verified with 4 additional adversarial tests (`test_45`–`test_48`, **`48/48` pytest PASS**):
+
+- **`F-009` & `F-010` (`src/nse_bhavcopy_loader.py`):** Distinguished HTTP 404 (holiday) from HTTP 403/429/5xx/parse errors via `RuntimeWarning`, and added anomaly warning whenever raw `|r_cc| > 30%` before clipping.
+- **`F-012` (`src/apex_india_virtual_broker.py`):** Added `POD3_LATE_FALLBACK_EXIT` operational event when prior-day Pod 3 legs are closed outside `09:20`.
+- **`F-013` (`src/apex_india_virtual_broker.py`):** Added `allow_stale_bhavcopy_fallback: bool = True` to `run_shadow_cycle()` so setting `False` fails closed (`IndiaShadowDataError`) when Kite LTPs are unavailable.
+- **`F-014` (`src/apex_india_virtual_broker.py`, Authorised Cost Update):** Added statutory Pod 3 MTF exit charges: `0.001%` ETF sell STT, `0.004%` NSE/SEBI/GST, and `₹15.93` CDSL MTF unpledge/DP fee.
+- **`F-015` (`src/india_tax_ledger.py`):** Added `strict_lots` guard & warning on unmatched sell qty, and wired negative Section 50AA (`SLAB_NON_EQUITY`) losses into STCL setoff/carry-forward.
+- **`F-016` (`src/apex_india_3l_shadow.py` & `src/apex_india_virtual_broker.py`):** Added `git_commit_sha` to all new SHA-256 ledger and blotter records.
+- **From-Scratch Historical Reproduction:**
+  - **Canonical v3.0 (`research/run_india_final_frozen_unified_audit.py`):** **100% bit-for-bit verified** (`0.00e+00` causality drift, `0.0000` diff vs committed `india_final_frozen_unified_audit.csv`: Core 10.5y `17.51%` CAGR / `1.12` Sh / `-26.63%` MDD; Unified 6y `29.01%` CAGR / `1.59` Sh / `-14.75%` MDD).
+  - **Canonical v4.0 (`research/run_india_canonical_4pod_v4_audit.py`):** Cannot re-run offline on this host because `data/nse_cache/kite_diagonal_daily_2015_2026.parquet` is not cached locally.

@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
+import warnings
 
 import pandas as pd
 
@@ -160,6 +161,7 @@ class IndiaFIFOTaxLedger:
         date: pd.Timestamp,
         qty: float,
         price: float,
+        strict_lots: bool = False,
     ) -> list[RealisedGainEvent]:
         if qty <= 0.0:
             return []
@@ -203,6 +205,11 @@ class IndiaFIFOTaxLedger:
             rem -= take
             if lot.qty <= 1e-9:
                 q.popleft()
+        if rem > 1e-6:
+            msg = f"Unmatched FIFO sell quantity for {symbol} on {sell_dt.date()}: remaining={rem:.6f}"
+            if strict_lots:
+                raise ValueError(msg)
+            warnings.warn(msg, RuntimeWarning)
         return events
 
     def compute_fy_tax_schedule(self) -> list[dict[str, Any]]:
@@ -263,7 +270,7 @@ class IndiaFIFOTaxLedger:
             else:
                 st_rate_eff = st_rate_def
 
-            net_st = gross_st
+            net_st = gross_st + (gross_slab if gross_slab < 0.0 else 0.0)
             net_lt = gross_lt
 
             # 1. Intra-year setoff: current-year STCL can offset current-year LTCG
