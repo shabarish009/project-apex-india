@@ -87,6 +87,20 @@ html, body {
 
 .nav-list { display: flex; flex-direction: column; gap: 4px; }
 
+.nav-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  padding: 4px 11px 2px;
+}
+
+.workspace-heading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .nav-btn {
   display: flex;
   align-items: center;

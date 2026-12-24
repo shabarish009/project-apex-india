@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  Briefcase,
   Command,
   ExternalLink,
   FileCheck2,
@@ -54,9 +55,9 @@ export const App: React.FC = () => {
   const [err, setErr] = useState<string | null>(null);
   const [appMode, setAppMode] = useState<'single' | 'dual'>(() => {
     try {
-      return localStorage.getItem('maghawon_app_mode') === 'dual' ? 'dual' : 'single';
+      return localStorage.getItem('maghawon_app_mode') === 'single' ? 'single' : 'dual';
     } catch {
-      return 'single';
+      return 'dual';
     }
   });
   const handleModeChange = (m: 'single' | 'dual') => {
@@ -355,9 +356,9 @@ export const App: React.FC = () => {
   }, [trackBlotter, ledgerTab, blotterFilter]);
 
   const navItems: { id: ViewKey; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: <Activity size={17} /> },
-    { id: 'positions', label: 'Portfolio', mobileLabel: 'Portfolio', icon: <Layers size={17} /> },
-    { id: 'blotter', label: 'SHA-256 Ledger', mobileLabel: 'Ledger', icon: <FileCheck2 size={17} /> },
+    { id: 'overview', label: 'Overview', mobileLabel: 'Lab', icon: <Activity size={17} /> },
+    { id: 'positions', label: 'Holdings', mobileLabel: 'Holdings', icon: <Layers size={17} /> },
+    { id: 'blotter', label: 'Trade Ledger', mobileLabel: 'Ledger', icon: <FileCheck2 size={17} /> },
     { id: 'tax', label: 'Tax & Costs', mobileLabel: 'Tax', icon: <Scale size={17} /> },
     { id: 'system', label: 'Kite & Ops', mobileLabel: 'Kite', icon: <Server size={17} /> },
   ];
@@ -382,11 +383,21 @@ export const App: React.FC = () => {
           <div className="brand-mark">AX</div>
           <div>
             <div className="brand-title">APEX-INDIA</div>
-            <div className="brand-sub">MaghaWon Terminal</div>
+            <div className="brand-sub">MaghaWon</div>
           </div>
         </div>
 
         <nav className="nav-list">
+          <div className="nav-section-label">DAILY VIEW</div>
+          <button
+            className={`nav-btn ${appMode === 'dual' ? 'active' : ''}`}
+            onClick={() => handleModeChange('dual')}
+          >
+            <Briefcase size={17} />
+            <span>My Portfolio</span>
+          </button>
+
+          <div className="nav-section-label" style={{ marginTop: 14 }}>SHADOW LAB (5 TRACKS)</div>
           {navItems.map((it) => (
             <button
               key={it.id}
@@ -427,21 +438,12 @@ export const App: React.FC = () => {
       <div className="main-col">
         <header className="topbar">
           <div className="topbar-left">
-            <div className="mode-switch" role="tablist" aria-label="Demat Architecture Mode">
-              <button
-                className={appMode === 'single' ? 'active' : ''}
-                onClick={() => handleModeChange('single')}
-              >
-                Single Demat
-              </button>
-              <button
-                className={appMode === 'dual' ? 'active-dual' : ''}
-                onClick={() => handleModeChange('dual')}
-              >
-                Dual Demat 2D
-              </button>
-            </div>
-            {appMode === 'single' && (
+            {appMode === 'dual' ? (
+              <div className="workspace-heading">
+                <span style={{ fontWeight: 700, fontSize: 14 }}>My Portfolio</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Dual Demat</span>
+              </div>
+            ) : (
               <div className="track-switch">
                 <button className={track === 'APEX_LTCG_15' ? 'active-ltcg' : ''} onClick={() => setTrack('APEX_LTCG_15')}>
                   LTCG-15
@@ -1076,19 +1078,28 @@ export const App: React.FC = () => {
 
       {/* Mobile Bottom Nav */}
       <nav className="mobile-nav">
-        {navItems.map((it) => (
-          <button
-            key={it.id}
-            className={appMode === 'single' && view === it.id ? 'active' : ''}
-            onClick={() => {
-              handleModeChange('single');
-              setView(it.id);
-            }}
-          >
-            {it.icon}
-            <span>{it.mobileLabel}</span>
-          </button>
-        ))}
+        <button
+          className={appMode === 'dual' ? 'active' : ''}
+          onClick={() => handleModeChange('dual')}
+        >
+          <Briefcase size={17} />
+          <span>Portfolio</span>
+        </button>
+        {navItems
+          .filter((it) => it.id !== 'tax')
+          .map((it) => (
+            <button
+              key={it.id}
+              className={appMode === 'single' && view === it.id ? 'active' : ''}
+              onClick={() => {
+                handleModeChange('single');
+                setView(it.id);
+              }}
+            >
+              {it.icon}
+              <span>{it.mobileLabel}</span>
+            </button>
+          ))}
       </nav>
 
       <CommandPalette
