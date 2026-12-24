@@ -11,6 +11,7 @@
 
 | Phase | Document | What It Covers |
 | :---: | :--- | :--- |
+| **AUDIT** | **[`CHATGPT_ADVERSARIAL_REVIEW_HANDOVER_2026_12_24.md`](docs/CHATGPT_ADVERSARIAL_REVIEW_HANDOVER_2026_12_24.md)** | **Latest Adversarial Review Handover (2026-12-24):** Live-verified Zerodha Reality audit (`V3/V4/V5/Pod2-MTF/Dual-Metals`), broker tariff audit, all mistakes caught & fixed, and open critique questions. |
 | **MASTER** | **[`MASTER_CHRONICLE_FAILURES_SUCCESSES_V1_TO_V5.md`](docs/MASTER_CHRONICLE_FAILURES_SUCCESSES_V1_TO_V5.md)** | **Complete unfiltered history:** Prop-firm & intraday failure autopsy across all repos, V1→V5 evolution, V3/V4/V5/Brutal-Reality tables + YoY (`2016–2026`), and the complete 14-item forensic fault register. |
 | **V1–V3** | [`PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md`](docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md) | Rounds 1–14 chronicle, exact mathematical formulas, and V3.0 ChatGPT re-audit remediation. |
 | **V4.0** | [`APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md`](docs/APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md) | Rounds 15–20 challenger graveyard (`23/25` killed), Pod 2 `T-2 15:20` VWAP, Pod 4 `GOLDBEES`, and unified FIFO post-tax audit. |
