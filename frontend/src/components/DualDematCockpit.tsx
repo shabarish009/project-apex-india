@@ -281,6 +281,25 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
             text: 'All clear — nothing to do today. Your Zerodha portfolio is compounding normally.',
           };
 
+  const totalAlloc = Math.max(
+    1,
+    demat1.pod1_equity_inr + demat1.pod2_sip_inr + demat1.pod4_gold_inr + demat1.available_arb_mf_inr + combined.capital_in_transit_inr,
+  );
+  const allocSegments = [
+    { label: 'Core Stocks', val: demat1.pod1_equity_inr + demat1.pod2_sip_inr, color: '#38bdf8' },
+    { label: 'Gold', val: demat1.pod4_gold_inr, color: '#f59e0b' },
+    { label: 'Cash / Arb MF', val: demat1.available_arb_mf_inr, color: '#10b981' },
+    { label: 'Active Buybacks', val: combined.capital_in_transit_inr, color: '#a78bfa' },
+  ].filter((s) => s.val > 0);
+
+  const plainBucket = (pod: string) => {
+    const u = (pod || '').toUpperCase();
+    if (u.includes('GOLD')) return 'Gold';
+    if (u.includes('ARB') || u.includes('LIQUID')) return 'Arbitrage MF';
+    if (u.includes('POD2')) return 'Monthly SIP';
+    return 'Core Stock';
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* 1-Line Daily Status Banner */}
@@ -293,7 +312,7 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
         )}
       </div>
 
-      {/* Total Portfolio Value Hero */}
+      {/* Total Portfolio Value Hero + Visual Allocation Bar */}
       <section className="hero-card">
         <div className="hero-top">
           <div>
@@ -326,6 +345,31 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
             </button>
           </div>
         </div>
+
+        {/* Visual Allocation Bar */}
+        {allocSegments.length > 0 && (
+          <div className="alloc-wrap">
+            <div className="alloc-bar">
+              {allocSegments.map((s) => (
+                <div
+                  key={s.label}
+                  className="alloc-seg"
+                  style={{ width: `${Math.max(2, (s.val / totalAlloc) * 100)}%`, background: s.color }}
+                  title={`${s.label}: ${inr(s.val)} (${((s.val / totalAlloc) * 100).toFixed(1)}%)`}
+                />
+              ))}
+            </div>
+            <div className="alloc-legend">
+              {allocSegments.map((s) => (
+                <span key={s.label} className="alloc-item">
+                  <span className="alloc-dot" style={{ background: s.color }} />
+                  <span>{s.label}</span>
+                  <strong className="mono">{((s.val / totalAlloc) * 100).toFixed(0)}%</strong>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Two Plain-English Account Cards */}
@@ -401,7 +445,7 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
         </section>
       </div>
 
-      {/* Interactive PAN-Level Safe Deal Logger */}
+      {/* Interactive PAN-Level Safe Deal Logger + 3-Step Guide */}
       {showLogForm && (
         <section className="card" style={{ borderColor: 'var(--cyan)' }}>
           <div className="card-header">
@@ -409,6 +453,23 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
               <Calculator size={14} /> Log Buyback / Special-Event Deal (SEBI ₹2L PAN Guard)
             </div>
             <span className="badge">PAPER TRACKER</span>
+          </div>
+          <div className="guide-steps">
+            <div className="guide-step">
+              <span className="guide-num">1</span>
+              <span>Redeem Arbitrage MF 4–5 days before Ex-Date (T+2 bank transfer).</span>
+            </div>
+            <div className="guide-step">
+              <span className="guide-num">2</span>
+              <span>
+                Buy in Account 2 within safe PAN cap
+                {symClean && maxSafeQty > 0 ? `: up to ${maxSafeQty} shares (${inr(maxSafeCap)})` : ' (< ₹1.85L)'}.
+              </span>
+            </div>
+            <div className="guide-step">
+              <span className="guide-num">3</span>
+              <span>Tender on broker Console &amp; sell 100% of unaccepted shares immediately on return.</span>
+            </div>
           </div>
           <form onSubmit={handleLogDeal} className="dual-form-grid" style={{ marginTop: 12 }}>
             <input
@@ -471,6 +532,51 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
           </form>
         </section>
       )}
+
+      {/* What You Own — Clean Zerodha Holdings List */}
+      <section className="card">
+        <div className="card-header">
+          <div className="card-title">What You Own · Zerodha ({demat1.holdings.length} Holdings)</div>
+          <span className="badge">Core Portfolio</span>
+        </div>
+        {demat1.holdings.length === 0 ? (
+          <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>
+            No open holdings synced yet.
+          </div>
+        ) : (
+          <div className="table-wrap" style={{ marginTop: 10 }}>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Stock / Fund</th>
+                  <th>Role</th>
+                  <th className="num">Qty</th>
+                  <th className="num">Value</th>
+                  <th className="num">P&amp;L</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demat1.holdings.map((h) => (
+                  <tr key={`${h.symbol}-${h.pod}`}>
+                    <td>
+                      <strong className="mono">{h.symbol}</strong>
+                    </td>
+                    <td>
+                      <span className="badge">{plainBucket(h.pod)}</span>
+                    </td>
+                    <td className="num mono">{h.qty}</td>
+                    <td className="num mono">{inr(h.value_inr)}</td>
+                    <td className="num mono" style={{ color: h.pnl_inr >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
+                      {h.pnl_inr >= 0 ? '+' : ''}
+                      {inr(h.pnl_inr)} ({pct(h.pnl_pct)})
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {/* Active Deals in Account 2 */}
       {demat2.active_deals.length > 0 && (

@@ -388,7 +388,7 @@ export const App: React.FC = () => {
         </div>
 
         <nav className="nav-list">
-          <div className="nav-section-label">DAILY VIEW</div>
+          <div className="nav-section-label">WORKSPACES</div>
           <button
             className={`nav-btn ${appMode === 'dual' ? 'active' : ''}`}
             onClick={() => handleModeChange('dual')}
@@ -396,21 +396,28 @@ export const App: React.FC = () => {
             <Briefcase size={17} />
             <span>My Portfolio</span>
           </button>
+          <button
+            className={`nav-btn ${appMode === 'single' && view !== 'system' ? 'active' : ''}`}
+            onClick={() => {
+              handleModeChange('single');
+              if (view === 'system') setView('overview');
+            }}
+          >
+            <Activity size={17} />
+            <span>Shadow Lab</span>
+          </button>
 
-          <div className="nav-section-label" style={{ marginTop: 14 }}>SHADOW LAB (5 TRACKS)</div>
-          {navItems.map((it) => (
-            <button
-              key={it.id}
-              className={`nav-btn ${appMode === 'single' && view === it.id ? 'active' : ''}`}
-              onClick={() => {
-                handleModeChange('single');
-                setView(it.id);
-              }}
-            >
-              {it.icon}
-              <span>{it.label}</span>
-            </button>
-          ))}
+          <div className="nav-section-label" style={{ marginTop: 14 }}>SYSTEM</div>
+          <button
+            className={`nav-btn ${appMode === 'single' && view === 'system' ? 'active' : ''}`}
+            onClick={() => {
+              handleModeChange('single');
+              setView('system');
+            }}
+          >
+            <Server size={17} />
+            <span>Kite &amp; Ops</span>
+          </button>
         </nav>
 
         <div className="sidebar-footer">
@@ -495,6 +502,23 @@ export const App: React.FC = () => {
             </div>
           ) : (
             <>
+              {view !== 'system' && (
+                <div className="sub-tabs" role="tablist" aria-label="Shadow Lab Views">
+                  {navItems
+                    .filter((it) => it.id !== 'system')
+                    .map((it) => (
+                      <button
+                        key={it.id}
+                        className={view === it.id ? 'active' : ''}
+                        onClick={() => setView(it.id)}
+                      >
+                        {it.icon}
+                        <span>{it.label}</span>
+                      </button>
+                    ))}
+                </div>
+              )}
+
               {/* VIEW 1: OVERVIEW */}
               {view === 'overview' && (
                 <>
