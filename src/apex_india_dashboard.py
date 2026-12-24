@@ -2947,6 +2947,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "settled": settled, "dual_state": build_dual_demat_state(snap)})
             except (ValueError, TypeError) as exc:
                 self._send_json({"ok": False, "error": str(exc)}, code=400)
+        elif path == "/api/dual_demat/void":
+            from src.dual_demat_2d import build_dual_demat_state, void_dual_demat_deal
+
+            try:
+                voided = void_dual_demat_deal(
+                    deal_id=str(body.get("deal_id", "")),
+                    reason=str(body.get("reason", "USER_VOID")),
+                )
+                snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=5.0)
+                self._send_json({"ok": True, "voided": voided, "dual_state": build_dual_demat_state(snap)})
+            except (ValueError, TypeError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, code=400)
         elif path == "/api/notifications/prefs":
             from src.notification_prefs import save_notification_prefs
 

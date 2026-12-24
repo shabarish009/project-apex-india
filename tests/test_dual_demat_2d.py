@@ -174,3 +174,23 @@ def test_68_notification_prefs_defaults_and_persistence(tmp_path):
     save_notification_prefs({"strategies": {"V4_4POD": True}, "events": {"order_fills": False}}, p)
     assert should_notify("V4_4POD", "order_fills", p) is False
     assert should_notify("V4_4POD", "buyback_alerts", p) is True
+
+
+def test_69_void_deal_and_validation_guards(tmp_path):
+    """Rejects invalid symbols/dates/negative buyback spreads and cleanly voids mistaken open deals."""
+    from src.dual_demat_2d import load_dual_demat_state, record_dual_demat_deal, void_dual_demat_deal
+
+    st_path = tmp_path / "dual_state.json"
+    with pytest.raises(ValueError, match="Valid NSE symbol"):
+        record_dual_demat_deal("BAD SYMBOL!", "TENDER_BUYBACK", 10, 100.0, "2026-12-30", state_path=st_path)
+    with pytest.raises(ValueError, match="Valid Ex-Date"):
+        record_dual_demat_deal("TCS", "TENDER_BUYBACK", 10, 100.0, "not-a-date", state_path=st_path)
+    with pytest.raises(ValueError, match="Offer Price must be higher"):
+        record_dual_demat_deal("TCS", "TENDER_BUYBACK", 10, 100.0, "2026-12-30", offer_price=95.0, state_path=st_path)
+
+    deal = record_dual_demat_deal("TCS", "TENDER_BUYBACK", 10, 100.0, "2026-12-30", offer_price=120.0, state_path=st_path)
+    voided = void_dual_demat_deal(deal["deal_id"], state_path=st_path)
+    assert voided["status"] == "VOIDED"
+    st = load_dual_demat_state(st_path)
+    assert len(st["active_deals"]) == 0
+    assert st["blotter"][-1]["action"] == "VOID_DEAL"

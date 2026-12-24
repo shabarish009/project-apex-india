@@ -179,15 +179,24 @@ def record_dual_demat_deal(
     demat1_holdings: list[dict[str, Any]] | None = None,
     state_path: Path = DUAL_DEMAT_STATE_PATH,
 ) -> dict[str, Any]:
-    """Log a new paper/tracking Radar deal in Demat 2 with strict PAN-level ₹2L validation."""
+    """Log a new paper/tracking Radar deal with strict symbol, date, spread, and PAN-level ₹2L validation."""
+    import re
+
     sym_u = (symbol or "").strip().upper()
-    if not sym_u:
-        raise ValueError("Symbol is required")
+    if not sym_u or not re.fullmatch(r"[A-Z0-9&\-]{1,20}", sym_u):
+        raise ValueError("Valid NSE symbol is required (letters/numbers only, e.g. TCS)")
     if qty <= 0 or buy_price <= 0:
         raise ValueError("Quantity and buy price must be positive")
     dtype = (deal_type or "TENDER_BUYBACK").strip().upper()
     if dtype not in ("TENDER_BUYBACK", "DEMERGER_SPINOFF"):
         raise ValueError("deal_type must be TENDER_BUYBACK or DEMERGER_SPINOFF")
+    ex_str = str(ex_date or "").strip()[:10]
+    try:
+        dt.date.fromisoformat(ex_str)
+    except ValueError as exc:
+        raise ValueError("Valid Ex-Date (YYYY-MM-DD) is required") from exc
+    if dtype == "TENDER_BUYBACK" and offer_price is not None and float(offer_price) <= float(buy_price):
+        raise ValueError("Tender Buyback Offer Price must be higher than Buy Price")
 
     deployed_inr = round(qty * buy_price, 2)
     state = load_dual_demat_state(state_path)
@@ -196,7 +205,7 @@ def record_dual_demat_deal(
         for d in (state.get("active_deals") or [])
         if str(d.get("symbol", "")).strip().upper() == sym_u
     )
-    pan_check = compute_pan_safe_buyback_cap(sym_u, buy_price, demat1_holdings or [], ex_date=ex_date)
+    pan_check = compute_pan_safe_buyback_cap(sym_u, buy_price, demat1_holdings or [], ex_date=ex_str)
     total_pan_inr = deployed_inr + pan_check["demat1_overlap_inr"] + existing_d2_sym_inr
     if dtype == "TENDER_BUYBACK" and total_pan_inr >= SEBI_PAN_HARD_LIMIT_INR:
         raise ValueError(
@@ -214,7 +223,7 @@ def record_dual_demat_deal(
         "deployed_inr": deployed_inr,
         "offer_price": round(float(offer_price), 2) if offer_price else None,
         "est_acceptance": round(float(est_acceptance), 4) if est_acceptance else None,
-        "ex_date": str(ex_date)[:10],
+        "ex_date": ex_str,
         "entry_date": now_ist.date().isoformat(),
         "funding_source": funding_source,
         "demat1_overlap_inr": pan_check["demat1_overlap_inr"],
@@ -239,6 +248,34 @@ def record_dual_demat_deal(
     return deal
 
 
+def void_dual_demat_deal(
+    deal_id: str,
+    reason: str = "USER_VOID",
+    state_path: Path = DUAL_DEMAT_STATE_PATH,
+) -> dict[str, Any]:
+    """Cancel/void a mistakenly logged open deal while preserving a SHA-256 VOID_DEAL audit record."""
+    state = load_dual_demat_state(state_path)
+    idx = next((i for i, d in enumerate(state["active_deals"]) if d.get("deal_id") == deal_id), None)
+    if idx is None:
+        raise ValueError(f"Active deal '{deal_id}' not found")
+    deal = state["active_deals"].pop(idx)
+    deal["status"] = "VOIDED"
+    _append_blotter_entry(
+        state,
+        {
+            "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "action": "VOID_DEAL",
+            "deal_id": deal_id,
+            "symbol": deal["symbol"],
+            "qty": int(deal.get("qty") or 0),
+            "amount_inr": float(deal.get("deployed_inr") or 0.0),
+            "reason": str(reason or "USER_VOID")[:80],
+        },
+    )
+    save_dual_demat_state(state, state_path)
+    return deal
+
+
 def settle_dual_demat_deal(
     deal_id: str,
     accepted_qty: int,
@@ -248,8 +285,8 @@ def settle_dual_demat_deal(
     state_path: Path = DUAL_DEMAT_STATE_PATH,
 ) -> dict[str, Any]:
     """
-    Settle an open Demat 2 Radar deal (accepted shares + immediate morning exit of unaccepted shares),
-    compute Post-Budget 2026 20.8% STCG on net profit, and return principal + net profit to Demat 1.
+    Settle an open Radar deal (accepted shares + immediate morning exit of unaccepted shares),
+    compute Post-Budget 2026 20.8% STCG on net profit, and return principal + net profit.
     """
     state = load_dual_demat_state(state_path)
     idx = next((i for i, d in enumerate(state["active_deals"]) if d.get("deal_id") == deal_id), None)
@@ -261,10 +298,14 @@ def settle_dual_demat_deal(
     acc_q = int(accepted_qty)
     if acc_q < 0 or acc_q > total_qty:
         raise ValueError(f"accepted_qty ({acc_q}) must be between 0 and {total_qty}")
+    unacc_q = total_qty - acc_q
     if float(accepted_price) < 0 or float(unaccepted_exit_price) < 0 or float(charges_inr) < 0:
         raise ValueError("Settlement prices and charges must be non-negative")
+    if acc_q > 0 and float(accepted_price) <= 0:
+        raise ValueError("Accepted Offer Price must be positive when accepted_qty > 0")
+    if unacc_q > 0 and float(unaccepted_exit_price) <= 0:
+        raise ValueError("Unaccepted Exit Price must be positive when unaccepted shares > 0")
     deal = state["active_deals"].pop(idx)
-    unacc_q = total_qty - acc_q
 
     gross_proceeds = acc_q * float(accepted_price) + unacc_q * float(unaccepted_exit_price)
     net_pre_tax_pnl = gross_proceeds - float(deal["deployed_inr"]) - float(charges_inr)

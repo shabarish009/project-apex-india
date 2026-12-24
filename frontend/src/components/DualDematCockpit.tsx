@@ -136,8 +136,9 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
   const [exDate, setExDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Settle Modal State
+  // Settle & Void State
   const [settlingDeal, setSettlingDeal] = useState<DualDeal | null>(null);
+  const [confirmVoidId, setConfirmVoidId] = useState<string | null>(null);
   const [accQty, setAccQty] = useState('');
   const [accPrice, setAccPrice] = useState('');
   const [unaccPrice, setUnaccPrice] = useState('');
@@ -260,6 +261,34 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
     }
   };
 
+  const handleVoidDeal = async (dealId: string) => {
+    if (confirmVoidId !== dealId) {
+      setConfirmVoidId(dealId);
+      setTimeout(() => setConfirmVoidId((cur) => (cur === dealId ? null : cur)), 4000);
+      return;
+    }
+    setConfirmVoidId(null);
+    setSubmitting(true);
+    try {
+      const r = await fetch('/api/dual_demat/void', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deal_id: dealId, reason: 'USER_VOID' }),
+      });
+      const j = await r.json();
+      if (j.ok) {
+        setDual(j.dual_state);
+        onToast(`Voided ${j.voided.symbol} (logged to SHA-256 audit blotter)`);
+      } else {
+        onToast(`Void error: ${j.error}`);
+      }
+    } catch (ex) {
+      onToast(`Error: ${String(ex)}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -367,12 +396,22 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
             <input className="input" type="number" step="0.05" placeholder="Buy Price (₹)" value={buyPrice} onChange={(e) => setBuyPrice(e.target.value)} required />
             <input className="input" type="number" step="0.05" placeholder="Offer Price (₹, optional)" value={offerPrice} onChange={(e) => setOfferPrice(e.target.value)} />
             <input className="input" type="number" placeholder={maxSafeQty > 0 ? `Qty (Max Safe: ${maxSafeQty})` : 'Quantity'} value={qty} onChange={(e) => setQty(e.target.value)} required />
-            <input className="input" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} required />
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Ex-Date (YYYY-MM-DD)</span>
+              <input className="input" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} required />
+            </label>
             <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <div className="mono" style={{ fontSize: 12, color: demat1Overlap > 0 ? 'var(--amber)' : 'var(--text-muted)' }}>
-                {symClean
-                  ? `PAN Check (${symClean}): Zerodha holds ${inr(demat1Overlap)} → Max Safe Buy = ${inr(maxSafeCap)}${maxSafeQty > 0 ? ` (${maxSafeQty} shares)` : ''}`
-                  : 'Enter symbol & buy price to check your safe ₹2L SEBI limit across both accounts.'}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div className="mono" style={{ fontSize: 12, color: demat1Overlap > 0 ? 'var(--amber)' : 'var(--text-muted)' }}>
+                  {symClean
+                    ? `PAN Check (${symClean}): Zerodha holds ${inr(demat1Overlap)} → Max Safe Buy = ${inr(maxSafeCap)}${maxSafeQty > 0 ? ` (${maxSafeQty} shares)` : ''}`
+                    : 'Enter symbol & buy price to check your safe ₹2L SEBI limit.'}
+                </div>
+                {symClean && !radar_opportunities.some((o) => o.symbol.toUpperCase() === symClean) && (
+                  <div style={{ fontSize: 11.5, color: 'var(--amber)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <AlertTriangle size={12} /> {symClean} was not flagged by the daily Radar scan (manual entry).
+                  </div>
+                )}
               </div>
               <button className="btn btn-primary" type="submit" disabled={submitting}>
                 {submitting ? 'Saving…' : 'Save Deal'}
@@ -606,17 +645,26 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                         </div>
                       )}
                     </div>
-                    <button
-                      className="btn btn-primary"
-                      onClick={() => {
-                        setSettlingDeal(d);
-                        setAccQty(String(Math.round(d.qty * 0.5)));
-                        setAccPrice(String(d.offer_price || d.buy_price));
-                        setUnaccPrice(String((d.buy_price * 0.95).toFixed(2)));
-                      }}
-                    >
-                      <CheckCircle2 size={13} /> Settle &amp; Return Cash
-                    </button>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          setSettlingDeal(d);
+                          setAccQty(String(Math.round(d.qty * 0.5)));
+                          setAccPrice(String(d.offer_price || d.buy_price));
+                          setUnaccPrice(String((d.buy_price * 0.95).toFixed(2)));
+                        }}
+                      >
+                        <CheckCircle2 size={13} /> Settle &amp; Return Cash
+                      </button>
+                      <button
+                        className={`btn ${confirmVoidId === d.deal_id ? 'btn-danger' : ''}`}
+                        disabled={submitting}
+                        onClick={() => handleVoidDeal(d.deal_id)}
+                      >
+                        {confirmVoidId === d.deal_id ? 'Tap to Confirm Void' : 'Void'}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -729,10 +777,16 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                     {(demat2.blotter || []).map((b) => (
                       <tr key={b.entry_hash}>
                         <td className="mono">{(b.timestamp_utc || '').slice(0, 10)}</td>
-                        <td><span className="badge">{b.action === 'OPEN_DEAL' ? 'BUY' : 'SETTLE'}</span></td>
+                        <td>
+                          <span className="badge">
+                            {b.action === 'OPEN_DEAL' ? 'BUY' : b.action === 'VOID_DEAL' ? 'VOID' : 'SETTLE'}
+                          </span>
+                        </td>
                         <td><strong className="mono">{b.symbol}</strong></td>
                         <td className="num mono">
-                          {b.action === 'OPEN_DEAL' ? inr(b.amount_inr || 0) : inr(b.net_post_tax_pnl_inr || 0, 2)}
+                          {b.action === 'OPEN_DEAL' || b.action === 'VOID_DEAL'
+                            ? inr(b.amount_inr || 0)
+                            : inr(b.net_post_tax_pnl_inr || 0, 2)}
                         </td>
                         <td className="num mono" style={{ color: 'var(--text-dim)', fontSize: 11 }}>
                           {b.entry_hash.slice(0, 10)}…
