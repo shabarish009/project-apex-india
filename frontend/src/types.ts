@@ -56,6 +56,7 @@ export interface TrackValuation {
   total_dp_inr: number;
   total_mtf_interest_inr: number;
   total_tax_accrued_inr: number;
+  total_tax_paid_inr?: number;
   tax_schedule: TaxScheduleRow[];
   holdings: Holding[];
   last_rebalance_date: string | null;

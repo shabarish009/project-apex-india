@@ -31,18 +31,28 @@ const humanRegime = (label?: string) => {
   return label.replace(/_/g, ' ');
 };
 
+const humanPod = (pod: string) => {
+  if (pod === 'TREASURY_LIQUIDCASE') return 'LIQUID';
+  if (pod === 'TREASURY_ARB_MF') return 'ARB MF';
+  if (pod === 'POD1_LTCG') return 'LTCG-15';
+  if (pod === 'POD4_GOLD' || pod === 'PASSIVE_GOLD') return 'GOLD';
+  if (pod === 'PASSIVE_EQ') return 'PASSIVE';
+  return pod;
+};
+
 const podBadgeClass = (pod: string) => {
-  if (pod.includes('POD1')) return 'badge badge-pod1';
+  if (pod.includes('POD1') || pod.includes('PASSIVE_EQ')) return 'badge badge-pod1';
   if (pod.includes('POD2')) return 'badge badge-pod2';
   if (pod.includes('POD4') || pod.includes('GOLD')) return 'badge badge-pod4';
-  if (pod.includes('LIQUID')) return 'badge badge-liq';
+  if (pod.includes('LIQUID') || pod.includes('ARB')) return 'badge badge-liq';
   return 'badge';
 };
 
 export const App: React.FC = () => {
   const [data, setData] = useState<ApiState | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [track, setTrack] = useState<TrackKey>('V4_4POD');
+  const [track, setTrack] = useState<TrackKey>('APEX_LTCG_15');
+  const [clockNow, setClockNow] = useState(() => new Date());
   const [view, setView] = useState<ViewKey>('overview');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -336,7 +346,12 @@ export const App: React.FC = () => {
     { id: 'system', label: 'Kite & Ops', mobileLabel: 'Kite', icon: <Server size={17} /> },
   ];
 
-  const istNow = new Date().toLocaleTimeString('en-IN', {
+  useEffect(() => {
+    const tId = setInterval(() => setClockNow(new Date()), 30_000);
+    return () => clearInterval(tId);
+  }, []);
+
+  const istNow = clockNow.toLocaleTimeString('en-IN', {
     timeZone: 'Asia/Kolkata',
     hour: '2-digit',
     minute: '2-digit',
@@ -390,10 +405,10 @@ export const App: React.FC = () => {
         <header className="topbar">
           <div className="topbar-left">
             <div className="track-switch">
-              <button className={track === 'APEX_LTCG_15' ? 'active-v4' : ''} onClick={() => setTrack('APEX_LTCG_15')}>
+              <button className={track === 'APEX_LTCG_15' ? 'active-ltcg' : ''} onClick={() => setTrack('APEX_LTCG_15')}>
                 LTCG-15
               </button>
-              <button className={track === 'V5A_CORE' ? 'active-v4' : ''} onClick={() => setTrack('V5A_CORE')}>
+              <button className={track === 'V5A_CORE' ? 'active-v5a' : ''} onClick={() => setTrack('V5A_CORE')}>
                 V5A
               </button>
               <button className={track === 'V4_4POD' ? 'active-v4' : ''} onClick={() => setTrack('V4_4POD')}>
@@ -402,19 +417,19 @@ export const App: React.FC = () => {
               <button className={track === 'V3_FROZEN' ? 'active-v3' : ''} onClick={() => setTrack('V3_FROZEN')}>
                 V3
               </button>
-              <button className={track === 'PASSIVE_80_20' ? 'active-v3' : ''} onClick={() => setTrack('PASSIVE_80_20')}>
+              <button className={track === 'PASSIVE_80_20' ? 'active-pas' : ''} onClick={() => setTrack('PASSIVE_80_20')}>
                 80/20
               </button>
             </div>
+          </div>
+
+          <div className="topbar-right">
             <span className={`pill ${data?.kite.connected ? 'pill-shadow' : 'pill-err'}`}>
               <span className={`dot ${streamLive && marketOpen ? 'pulse-dot' : ''}`} />
               {data?.kite.connected
                 ? `${marketOpen ? 'LIVE' : 'Kite'} · ${Math.round(data.kite.nifty50_ltp || 0).toLocaleString('en-IN')}`
                 : 'Kite Off'}
             </span>
-          </div>
-
-          <div className="topbar-right">
             <button className="cmd-trigger" onClick={() => setCmdOpen(true)}>
               <Command size={13} />
               <span>Command</span>
@@ -570,23 +585,32 @@ export const App: React.FC = () => {
                   </div>
                   <SessionTimeline />
 
-                  <Pod3Radar
-                    freeCashInr={activeTrack.free_cash_inr}
-                    navInr={activeTrack.nav_inr}
-                    marketOpen={marketOpen}
-                    pod3NotionalInr={activeTrack.pod3_overnight_notional_inr}
-                  />
+                  {(track === 'V4_4POD' || track === 'V3_FROZEN') && (
+                    <Pod3Radar
+                      freeCashInr={activeTrack.free_cash_inr}
+                      navInr={activeTrack.nav_inr}
+                      marketOpen={marketOpen}
+                      pod3NotionalInr={activeTrack.pod3_overnight_notional_inr}
+                    />
+                  )}
 
                   {/* 5-Track Shadow Arena */}
                   <div className="card">
                     <div className="card-header">
                       <div className="card-title">Shadow Arena · All 5 Parallel Tracks</div>
-                      <span className={`pill ${(data.tracks.V4_4POD.nav_inr - data.tracks.V3_FROZEN.nav_inr) >= 0 ? 'pill-cyan' : 'pill-warn'}`}>
-                        V4 vs V3: {(data.tracks.V4_4POD.nav_inr - data.tracks.V3_FROZEN.nav_inr) >= 0 ? '+' : ''}
-                        {inr(data.tracks.V4_4POD.nav_inr - data.tracks.V3_FROZEN.nav_inr, 2)}
-                      </span>
+                      {(() => {
+                        const hurdle = data.tracks.PASSIVE_80_20 ?? data.tracks.V3_FROZEN;
+                        const spread = activeTrack.nav_inr - hurdle.nav_inr;
+                        const hLabel = data.tracks.PASSIVE_80_20 ? '80/20' : 'V3';
+                        return (
+                          <span className={`pill ${spread >= 0 ? 'pill-cyan' : 'pill-warn'}`}>
+                            vs {hLabel}: {spread >= 0 ? '+' : ''}
+                            {inr(spread, 2)}
+                          </span>
+                        );
+                      })()}
                     </div>
-                    <div className="grid-2-eq">
+                    <div className="arena-grid">
                       {(
                         [
                           ['APEX_LTCG_15', '#1 LTCG-15 · 0×', 'badge-pod1'],
@@ -678,7 +702,7 @@ export const App: React.FC = () => {
                             {activeTrack.holdings.map((h) => (
                               <tr key={h.symbol} onClick={() => setSelectedHolding(h)} style={{ cursor: 'pointer' }}>
                                 <td className="mono" style={{ fontWeight: 700 }}>{h.symbol}</td>
-                                <td><span className={podBadgeClass(h.pod)}>{h.pod}</span></td>
+                                <td><span className={podBadgeClass(h.pod)}>{humanPod(h.pod)}</span></td>
                                 <td className="num">{h.qty}</td>
                                 <td className="num">{inr(h.avg_price, 2)}</td>
                                 <td className={`num ${tickMap[h.symbol] ? `tick-${tickMap[h.symbol]}` : ''}`}>{inr(h.ltp, 2)}</td>
@@ -699,7 +723,7 @@ export const App: React.FC = () => {
                             <div className="m-row">
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <span className="mono" style={{ fontWeight: 700, fontSize: 14 }}>{h.symbol}</span>
-                                <span className={podBadgeClass(h.pod)}>{h.pod}</span>
+                                <span className={podBadgeClass(h.pod)}>{humanPod(h.pod)}</span>
                               </div>
                               <span className={`mono ${h.pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700, fontSize: 13 }}>
                                 {h.pnl_inr >= 0 ? '+' : ''}{inr(h.pnl_inr, 2)} ({pct(h.pnl_pct)})
@@ -887,6 +911,10 @@ export const App: React.FC = () => {
                       <div className="m-row" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
                         <span style={{ fontWeight: 600 }}>Accrued Income Tax</span>
                         <span className="mono warn" style={{ fontWeight: 700 }}>{inr(activeTrack.total_tax_accrued_inr, 2)}</span>
+                      </div>
+                      <div className="m-row">
+                        <span style={{ color: 'var(--text-muted)' }}>FY Tax Debited from Cash</span>
+                        <span className="mono">{inr(activeTrack.total_tax_paid_inr || 0, 2)}</span>
                       </div>
                     </div>
                   </div>

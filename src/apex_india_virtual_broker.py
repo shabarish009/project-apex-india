@@ -1379,6 +1379,7 @@ def compute_track_valuation(track: dict[str, Any], live_prices: dict[str, float]
         "total_dp_inr": round(float(track["total_dp_inr"]), 2),
         "total_mtf_interest_inr": round(float(track["total_mtf_interest_inr"]), 2),
         "total_tax_accrued_inr": total_tax,
+        "total_tax_paid_inr": round(float(track.get("total_tax_paid_inr", 0.0)), 2),
         "tax_schedule": tax_sched,
         "holdings": holdings,
         "last_rebalance_date": track.get("last_rebalance_date"),

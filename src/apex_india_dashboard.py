@@ -2757,6 +2757,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         auth_enabled = bool(auth and auth.enabled)
 
         if not self._origin_matches_host():
+            try:
+                cl = min(int(self.headers.get("Content-Length", "0") or 0), 65536)
+                if cl > 0:
+                    self.rfile.read(cl)
+            except Exception:
+                pass
             self._send_json({"ok": False, "error": "Cross-origin request rejected"}, code=403)
             return
 

@@ -48,8 +48,8 @@ export const Pod3Radar: React.FC<Props> = ({ freeCashInr, navInr, marketOpen, po
 
       <div>
         <div className="m-row" style={{ marginBottom: 5 }}>
-          <span className="metric-label" style={{ marginBottom: 0 }}>Settled Free-Cash MTF Capacity</span>
-          <span className="mono" style={{ fontSize: 11.5, color: 'var(--emerald)' }}>
+          <span className="metric-label" style={{ marginBottom: 0 }}>MTF Cash Capacity</span>
+          <span className="mono" style={{ fontSize: 11.5, color: 'var(--emerald)', whiteSpace: 'nowrap', flexShrink: 0 }}>
             {inr(Math.min(maxFundableNotional, targetNotional))} / {inr(targetNotional)} ({fundingPct.toFixed(0)}%)
           </span>
         </div>
