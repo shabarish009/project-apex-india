@@ -1,6 +1,23 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowRightLeft, Calculator, CheckCircle2, Layers, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
-import type { Holding } from '../types';
+import type { BlotterEntry, Holding } from '../types';
+
+interface DualBlotterEntry {
+  timestamp_utc: string;
+  action: string;
+  deal_id: string;
+  symbol: string;
+  deal_type?: string;
+  qty?: number;
+  price_inr?: number;
+  amount_inr?: number;
+  accepted_qty?: number;
+  unaccepted_qty?: number;
+  net_post_tax_pnl_inr?: number;
+  tax_inr?: number;
+  returned_to_demat1_inr?: number;
+  entry_hash: string;
+}
 
 interface PanCheck {
   symbol: string;
@@ -88,6 +105,7 @@ interface DualDematState {
     settled_deals: DualDeal[];
     total_deals_settled: number;
     blotter_count: number;
+    blotter?: DualBlotterEntry[];
   };
   radar_opportunities: RadarOpp[];
 }
@@ -98,10 +116,12 @@ const inr = (v: number, digits = 0) =>
 const pct = (v: number) => `${v >= 0 ? '+' : ''}${Number(v || 0).toFixed(2)}%`;
 
 interface Props {
+  activeView: 'overview' | 'positions' | 'blotter' | 'tax';
+  v5aBlotter?: BlotterEntry[];
   onToast: (msg: string) => void;
 }
 
-export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
+export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [], onToast }) => {
   const [dual, setDual] = useState<DualDematState | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -302,7 +322,7 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* 1-Line Daily Status Banner */}
+      {/* 1-Line Daily Status Banner (always visible at top of 2D workspace) */}
       <div className={`action-banner action-${actionBanner.level}`}>
         <span>{actionBanner.text}</span>
         {passedOpp && (
@@ -312,147 +332,14 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
         )}
       </div>
 
-      {/* Total Portfolio Value Hero + Visual Allocation Bar */}
-      <section className="hero-card">
-        <div className="hero-top">
-          <div>
-            <div className="card-title">TOTAL PORTFOLIO VALUE</div>
-            <div className="hero-nav" style={{ marginTop: 6 }}>
-              {inr(combined.total_nav_inr, 2)}
-            </div>
-            <div className="kpi-sub mono" style={{ marginTop: 8, flexWrap: 'wrap', gap: 8 }}>
-              <span className={`pill ${combined.total_pnl_inr >= 0 ? 'pill-shadow' : 'pill-err'}`}>
-                {combined.total_pnl_inr >= 0 ? '+' : ''}
-                {inr(combined.total_pnl_inr, 2)} ({pct(combined.total_return_pct)})
-              </span>
-              {combined.capital_in_transit_inr > 0 && (
-                <span className="pill pill-cyan">
-                  <ArrowRightLeft size={12} /> In Active Deals: {inr(combined.capital_in_transit_inr)}
-                </span>
-              )}
-              <span className="pill">
-                Next Advance Tax: {combined.advance_tax.next_due_date} ({combined.advance_tax.days_remaining}d)
-              </span>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <button className="btn" onClick={fetchDual}>
-              <RefreshCw size={13} /> Refresh
-            </button>
-            <button className="btn btn-primary" onClick={() => setShowLogForm((v) => !v)}>
-              <Plus size={13} /> {showLogForm ? 'Close Form' : 'Log Buyback Deal'}
-            </button>
-          </div>
-        </div>
-
-        {/* Visual Allocation Bar */}
-        {allocSegments.length > 0 && (
-          <div className="alloc-wrap">
-            <div className="alloc-bar">
-              {allocSegments.map((s) => (
-                <div
-                  key={s.label}
-                  className="alloc-seg"
-                  style={{ width: `${Math.max(2, (s.val / totalAlloc) * 100)}%`, background: s.color }}
-                  title={`${s.label}: ${inr(s.val)} (${((s.val / totalAlloc) * 100).toFixed(1)}%)`}
-                />
-              ))}
-            </div>
-            <div className="alloc-legend">
-              {allocSegments.map((s) => (
-                <span key={s.label} className="alloc-item">
-                  <span className="alloc-dot" style={{ background: s.color }} />
-                  <span>{s.label}</span>
-                  <strong className="mono">{((s.val / totalAlloc) * 100).toFixed(0)}%</strong>
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Two Plain-English Account Cards */}
-      <div className="dual-grid">
-        {/* Account 1: Zerodha Core */}
-        <section className="card">
-          <div className="card-header">
-            <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Layers size={14} /> Account 1 · Zerodha (Core)
-            </div>
-            <span className="badge badge-pod1">Main Account</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
-            <div className="m-row">
-              <span>Current Value</span>
-              <strong className="mono">{inr(demat1.nav_inr, 2)} ({pct(demat1.total_return_pct)})</strong>
-            </div>
-            <div className="m-row">
-              <span>Cash Ready for Buybacks</span>
-              <strong className="mono" style={{ color: 'var(--emerald)' }}>
-                {inr(demat1.available_arb_mf_inr)} ({demat1.available_arb_mf_pct}%)
-              </strong>
-            </div>
-            <div className="m-row">
-              <span>Core Stocks / Gold</span>
-              <span className="mono">
-                {inr(demat1.pod1_equity_inr)} / {inr(demat1.pod4_gold_inr)}
-              </span>
-            </div>
-            <div className="m-row">
-              <span>Monthly SIP Allocation</span>
-              <span className={`badge ${demat1.sip_window_active ? 'badge-pod2' : ''}`}>
-                {demat1.sip_window_active
-                  ? `Active · ${inr(demat1.pod2_yieldable_inr)} available`
-                  : 'Idle · Earning ~6.85% in Arbitrage MF'}
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* Account 2: Zero-AMC Buybacks */}
-        <section className="card">
-          <div className="card-header">
-            <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <ShieldCheck size={14} /> Account 2 · Zero-AMC (Buybacks)
-            </div>
-            <span className="badge badge-liq">₹0 Idle Cash</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
-            <div className="m-row">
-              <span>Money in Active Deals</span>
-              <strong className="mono">
-                {combined.capital_in_transit_inr > 0 ? inr(combined.capital_in_transit_inr) : '₹0 (Standby)'}
-              </strong>
-            </div>
-            <div className="m-row">
-              <span>Net Profit After Tax</span>
-              <strong className="mono" style={{ color: combined.radar_net_profit_inr >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
-                {inr(combined.radar_net_profit_inr, 2)}
-              </strong>
-            </div>
-            <div className="m-row">
-              <span>Estimated Tax (20.8% STCG)</span>
-              <span className="mono">{inr(combined.radar_tax_inr, 2)}</span>
-            </div>
-            <div className="m-row">
-              <span>Deals Tracked</span>
-              <span className="mono">
-                {demat2.active_deals.length} Open · {demat2.total_deals_settled} Completed
-              </span>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      {/* Interactive PAN-Level Safe Deal Logger + 3-Step Guide */}
+      {/* Interactive PAN-Level Safe Deal Logger + 3-Step Guide (accessible from Overview or Holdings) */}
       {showLogForm && (
         <section className="card" style={{ borderColor: 'var(--cyan)' }}>
           <div className="card-header">
             <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Calculator size={14} /> Log Buyback / Special-Event Deal (SEBI ₹2L PAN Guard)
             </div>
-            <span className="badge">PAPER TRACKER</span>
+            <button className="btn" onClick={() => setShowLogForm(false)}>Close</button>
           </div>
           <div className="guide-steps">
             <div className="guide-step">
@@ -472,53 +359,15 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
             </div>
           </div>
           <form onSubmit={handleLogDeal} className="dual-form-grid" style={{ marginTop: 12 }}>
-            <input
-              className="input"
-              placeholder="NSE Symbol (e.g. TCS)"
-              value={sym}
-              onChange={(e) => setSym(e.target.value)}
-              required
-            />
-            <select
-              className="input"
-              value={dealType}
-              onChange={(e) => setDealType(e.target.value as 'TENDER_BUYBACK' | 'DEMERGER_SPINOFF')}
-            >
+            <input className="input" placeholder="NSE Symbol (e.g. TCS)" value={sym} onChange={(e) => setSym(e.target.value)} required />
+            <select className="input" value={dealType} onChange={(e) => setDealType(e.target.value as 'TENDER_BUYBACK' | 'DEMERGER_SPINOFF')}>
               <option value="TENDER_BUYBACK">Tender Buyback (&lt; ₹2L Quota)</option>
               <option value="DEMERGER_SPINOFF">Demerger Spin-Off</option>
             </select>
-            <input
-              className="input"
-              type="number"
-              step="0.05"
-              placeholder="Buy Price (₹)"
-              value={buyPrice}
-              onChange={(e) => setBuyPrice(e.target.value)}
-              required
-            />
-            <input
-              className="input"
-              type="number"
-              step="0.05"
-              placeholder="Offer Price (₹, optional)"
-              value={offerPrice}
-              onChange={(e) => setOfferPrice(e.target.value)}
-            />
-            <input
-              className="input"
-              type="number"
-              placeholder={maxSafeQty > 0 ? `Qty (Max Safe: ${maxSafeQty})` : 'Quantity'}
-              value={qty}
-              onChange={(e) => setQty(e.target.value)}
-              required
-            />
-            <input
-              className="input"
-              type="date"
-              value={exDate}
-              onChange={(e) => setExDate(e.target.value)}
-              required
-            />
+            <input className="input" type="number" step="0.05" placeholder="Buy Price (₹)" value={buyPrice} onChange={(e) => setBuyPrice(e.target.value)} required />
+            <input className="input" type="number" step="0.05" placeholder="Offer Price (₹, optional)" value={offerPrice} onChange={(e) => setOfferPrice(e.target.value)} />
+            <input className="input" type="number" placeholder={maxSafeQty > 0 ? `Qty (Max Safe: ${maxSafeQty})` : 'Quantity'} value={qty} onChange={(e) => setQty(e.target.value)} required />
+            <input className="input" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} required />
             <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <div className="mono" style={{ fontSize: 12, color: demat1Overlap > 0 ? 'var(--amber)' : 'var(--text-muted)' }}>
                 {symClean
@@ -533,96 +382,11 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
         </section>
       )}
 
-      {/* What You Own — Clean Zerodha Holdings List */}
-      <section className="card">
-        <div className="card-header">
-          <div className="card-title">What You Own · Zerodha ({demat1.holdings.length} Holdings)</div>
-          <span className="badge">Core Portfolio</span>
-        </div>
-        {demat1.holdings.length === 0 ? (
-          <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>
-            No open holdings synced yet.
-          </div>
-        ) : (
-          <div className="table-wrap" style={{ marginTop: 10 }}>
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>Stock / Fund</th>
-                  <th>Role</th>
-                  <th className="num">Qty</th>
-                  <th className="num">Value</th>
-                  <th className="num">P&amp;L</th>
-                </tr>
-              </thead>
-              <tbody>
-                {demat1.holdings.map((h) => (
-                  <tr key={`${h.symbol}-${h.pod}`}>
-                    <td>
-                      <strong className="mono">{h.symbol}</strong>
-                    </td>
-                    <td>
-                      <span className="badge">{plainBucket(h.pod)}</span>
-                    </td>
-                    <td className="num mono">{h.qty}</td>
-                    <td className="num mono">{inr(h.value_inr)}</td>
-                    <td className="num mono" style={{ color: h.pnl_inr >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
-                      {h.pnl_inr >= 0 ? '+' : ''}
-                      {inr(h.pnl_inr)} ({pct(h.pnl_pct)})
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {/* Active Deals in Account 2 */}
-      {demat2.active_deals.length > 0 && (
-        <section className="card">
-          <div className="card-header">
-            <div className="card-title">Active Buyback Deals</div>
-            <span className="badge badge-pod2">Sell Unaccepted Shares Immediately on Return</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
-            {demat2.active_deals.map((d) => (
-              <div key={d.deal_id} className="m-row" style={{ flexWrap: 'wrap', gap: 10, padding: '10px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: 8 }}>
-                <div>
-                  <strong className="mono">{d.symbol}</strong>{' '}
-                  <span className="badge">{d.deal_type === 'TENDER_BUYBACK' ? 'BUYBACK' : 'DEMERGER'}</span>
-                  <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                    {d.qty} shares @ {inr(d.buy_price, 2)} = {inr(d.deployed_inr)} · Ex-Date: {d.ex_date}
-                    {d.offer_price ? ` · Offer: ${inr(d.offer_price, 2)}` : ''}
-                  </div>
-                  {d.fy_boundary_warning && (
-                    <div style={{ fontSize: 11, color: 'var(--amber)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <AlertTriangle size={12} /> Crosses March 31 tax year — sell unaccepted shares before Mar 31.
-                    </div>
-                  )}
-                </div>
-                <button
-                  className="btn btn-primary"
-                  onClick={() => {
-                    setSettlingDeal(d);
-                    setAccQty(String(Math.round(d.qty * 0.5)));
-                    setAccPrice(String(d.offer_price || d.buy_price));
-                    setUnaccPrice(String((d.buy_price * 0.95).toFixed(2)));
-                  }}
-                >
-                  <CheckCircle2 size={13} /> Settle & Return Cash
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
       {/* Settle Deal Form */}
       {settlingDeal && (
         <section className="card" style={{ borderColor: 'var(--emerald)' }}>
           <div className="card-header">
-            <div className="card-title">Settle {settlingDeal.symbol} & Return Cash to Zerodha</div>
+            <div className="card-title">Settle {settlingDeal.symbol} &amp; Return Cash to Zerodha</div>
             <button className="btn" onClick={() => setSettlingDeal(null)}>Cancel</button>
           </div>
           <form onSubmit={handleSettleDeal} className="dual-form-grid" style={{ marginTop: 12 }}>
@@ -636,49 +400,453 @@ export const DualDematCockpit: React.FC<Props> = ({ onToast }) => {
         </section>
       )}
 
-      {/* Upcoming Buyback Alerts */}
-      <section className="card">
-        <div className="card-header">
-          <div className="card-title">Upcoming Buyback Alerts</div>
-          <span className="badge">Daily 7:10 PM Scan</span>
-        </div>
-        {radar_opportunities.length === 0 ? (
-          <div style={{ padding: '16px 0', color: 'var(--text-muted)', fontSize: 13 }}>
-            No qualifying buybacks or demergers right now. Your cash stays safely invested in Zerodha until a strong opportunity appears.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-            {radar_opportunities.map((opp) => (
-              <div key={opp.key} className="m-row" style={{ flexWrap: 'wrap', gap: 8, padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-                <div>
-                  <strong className="mono">{opp.symbol}</strong>{' '}
-                  <span className={`badge ${opp.passed_gate ? 'badge-pod1' : ''}`}>
-                    {opp.passed_gate ? 'QUALIFIED' : opp.event_type}
-                  </span>
-                  <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                    Ex-Date: {opp.ex_date || '—'} · Price: {opp.ltp ? inr(opp.ltp, 2) : '—'}
-                    {opp.offer_price ? ` · Offer: ${inr(opp.offer_price, 2)}` : ''}
-                    {opp.pan_check.t2_redeem_by ? ` · Redeem Cash by ${opp.pan_check.t2_redeem_by}` : ''}
-                  </div>
+      {/* ===================== 2D VIEW 1: OVERVIEW ===================== */}
+      {activeView === 'overview' && (
+        <>
+          {/* Total Portfolio Value Hero + Visual Allocation Bar */}
+          <section className="hero-card">
+            <div className="hero-top">
+              <div>
+                <div className="card-title">TOTAL PORTFOLIO VALUE</div>
+                <div className="hero-nav" style={{ marginTop: 6 }}>
+                  {inr(combined.total_nav_inr, 2)}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div className="mono" style={{ fontSize: 12, textAlign: 'right' }}>
-                    Max Safe: <strong>{inr(opp.pan_check.max_safe_cap_inr)}</strong>
-                    {opp.pan_check.pan_overlap_detected && (
-                      <div style={{ color: 'var(--amber)', fontSize: 11 }}>
-                        Zerodha overlap: {inr(opp.pan_check.demat1_overlap_inr)}
-                      </div>
-                    )}
-                  </div>
-                  <button className="btn" onClick={() => handlePreFillFromRadar(opp)} style={{ padding: '5px 10px', fontSize: 12 }}>
-                    Pre-Fill
-                  </button>
+                <div className="kpi-sub mono" style={{ marginTop: 8, flexWrap: 'wrap', gap: 8 }}>
+                  <span className={`pill ${combined.total_pnl_inr >= 0 ? 'pill-shadow' : 'pill-err'}`}>
+                    {combined.total_pnl_inr >= 0 ? '+' : ''}
+                    {inr(combined.total_pnl_inr, 2)} ({pct(combined.total_return_pct)})
+                  </span>
+                  {combined.capital_in_transit_inr > 0 && (
+                    <span className="pill pill-cyan">
+                      <ArrowRightLeft size={12} /> In Active Deals: {inr(combined.capital_in_transit_inr)}
+                    </span>
+                  )}
+                  <span className="pill">
+                    Next Advance Tax: {combined.advance_tax.next_due_date} ({combined.advance_tax.days_remaining}d)
+                  </span>
                 </div>
               </div>
-            ))}
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button className="btn" onClick={fetchDual}>
+                  <RefreshCw size={13} /> Refresh
+                </button>
+                <button className="btn btn-primary" onClick={() => setShowLogForm((v) => !v)}>
+                  <Plus size={13} /> {showLogForm ? 'Close Form' : 'Log Buyback Deal'}
+                </button>
+              </div>
+            </div>
+
+            {allocSegments.length > 0 && (
+              <div className="alloc-wrap">
+                <div className="alloc-bar">
+                  {allocSegments.map((s) => (
+                    <div
+                      key={s.label}
+                      className="alloc-seg"
+                      style={{ width: `${Math.max(2, (s.val / totalAlloc) * 100)}%`, background: s.color }}
+                      title={`${s.label}: ${inr(s.val)} (${((s.val / totalAlloc) * 100).toFixed(1)}%)`}
+                    />
+                  ))}
+                </div>
+                <div className="alloc-legend">
+                  {allocSegments.map((s) => (
+                    <span key={s.label} className="alloc-item">
+                      <span className="alloc-dot" style={{ background: s.color }} />
+                      <span>{s.label}</span>
+                      <strong className="mono">{((s.val / totalAlloc) * 100).toFixed(0)}%</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Two Plain-English Account Cards */}
+          <div className="dual-grid">
+            <section className="card">
+              <div className="card-header">
+                <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Layers size={14} /> Account 1 · Zerodha (Core)
+                </div>
+                <span className="badge badge-pod1">Main Account</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                <div className="m-row">
+                  <span>Current Value</span>
+                  <strong className="mono">{inr(demat1.nav_inr, 2)} ({pct(demat1.total_return_pct)})</strong>
+                </div>
+                <div className="m-row">
+                  <span>Cash Ready for Buybacks</span>
+                  <strong className="mono" style={{ color: 'var(--emerald)' }}>
+                    {inr(demat1.available_arb_mf_inr)} ({demat1.available_arb_mf_pct}%)
+                  </strong>
+                </div>
+                <div className="m-row">
+                  <span>Core Stocks / Gold</span>
+                  <span className="mono">{inr(demat1.pod1_equity_inr)} / {inr(demat1.pod4_gold_inr)}</span>
+                </div>
+                <div className="m-row">
+                  <span>Monthly SIP Allocation</span>
+                  <span className={`badge ${demat1.sip_window_active ? 'badge-pod2' : ''}`}>
+                    {demat1.sip_window_active
+                      ? `Active · ${inr(demat1.pod2_yieldable_inr)} available`
+                      : 'Idle · Earning ~6.85% in Arbitrage MF'}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <ShieldCheck size={14} /> Account 2 · Zero-AMC (Buybacks)
+                </div>
+                <span className="badge badge-liq">₹0 Idle Cash</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                <div className="m-row">
+                  <span>Money in Active Deals</span>
+                  <strong className="mono">
+                    {combined.capital_in_transit_inr > 0 ? inr(combined.capital_in_transit_inr) : '₹0 (Standby)'}
+                  </strong>
+                </div>
+                <div className="m-row">
+                  <span>Net Profit After Tax</span>
+                  <strong className="mono" style={{ color: combined.radar_net_profit_inr >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
+                    {inr(combined.radar_net_profit_inr, 2)}
+                  </strong>
+                </div>
+                <div className="m-row">
+                  <span>Estimated Tax (20.8% STCG)</span>
+                  <span className="mono">{inr(combined.radar_tax_inr, 2)}</span>
+                </div>
+                <div className="m-row">
+                  <span>Deals Tracked</span>
+                  <span className="mono">{demat2.active_deals.length} Open · {demat2.total_deals_settled} Completed</span>
+                </div>
+              </div>
+            </section>
           </div>
-        )}
-      </section>
+
+          {/* Upcoming Buyback Alerts */}
+          <section className="card">
+            <div className="card-header">
+              <div className="card-title">Upcoming Buyback Alerts</div>
+              <span className="badge">Daily 7:10 PM Scan</span>
+            </div>
+            {radar_opportunities.length === 0 ? (
+              <div style={{ padding: '16px 0', color: 'var(--text-muted)', fontSize: 13 }}>
+                No qualifying buybacks or demergers right now. Your cash stays safely invested in Zerodha until a strong opportunity appears.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                {radar_opportunities.map((opp) => (
+                  <div key={opp.key} className="m-row" style={{ flexWrap: 'wrap', gap: 8, padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+                    <div>
+                      <strong className="mono">{opp.symbol}</strong>{' '}
+                      <span className={`badge ${opp.passed_gate ? 'badge-pod1' : ''}`}>
+                        {opp.passed_gate ? 'QUALIFIED' : opp.event_type}
+                      </span>
+                      <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                        Ex-Date: {opp.ex_date || '—'} · Price: {opp.ltp ? inr(opp.ltp, 2) : '—'}
+                        {opp.offer_price ? ` · Offer: ${inr(opp.offer_price, 2)}` : ''}
+                        {opp.pan_check.t2_redeem_by ? ` · Redeem Cash by ${opp.pan_check.t2_redeem_by}` : ''}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <div className="mono" style={{ fontSize: 12, textAlign: 'right' }}>
+                        Max Safe: <strong>{inr(opp.pan_check.max_safe_cap_inr)}</strong>
+                        {opp.pan_check.pan_overlap_detected && (
+                          <div style={{ color: 'var(--amber)', fontSize: 11 }}>
+                            Zerodha overlap: {inr(opp.pan_check.demat1_overlap_inr)}
+                          </div>
+                        )}
+                      </div>
+                      <button className="btn" onClick={() => handlePreFillFromRadar(opp)} style={{ padding: '5px 10px', fontSize: 12 }}>
+                        Pre-Fill
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {/* ===================== 2D VIEW 2: HOLDINGS ===================== */}
+      {activeView === 'positions' && (
+        <>
+          <section className="card">
+            <div className="card-header">
+              <div className="card-title">Account 2 · Active Buyback Deals ({demat2.active_deals.length})</div>
+              <button className="btn btn-primary" onClick={() => setShowLogForm((v) => !v)} style={{ padding: '5px 10px', fontSize: 12 }}>
+                <Plus size={13} /> Log Buyback Deal
+              </button>
+            </div>
+            {demat2.active_deals.length === 0 ? (
+              <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>
+                No active buyback deals in Account 2 right now (₹0 idle cash).
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                {demat2.active_deals.map((d) => (
+                  <div key={d.deal_id} className="m-row" style={{ flexWrap: 'wrap', gap: 10, padding: '10px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: 8 }}>
+                    <div>
+                      <strong className="mono">{d.symbol}</strong>{' '}
+                      <span className="badge">{d.deal_type === 'TENDER_BUYBACK' ? 'BUYBACK' : 'DEMERGER'}</span>
+                      <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                        {d.qty} shares @ {inr(d.buy_price, 2)} = {inr(d.deployed_inr)} · Ex-Date: {d.ex_date}
+                        {d.offer_price ? ` · Offer: ${inr(d.offer_price, 2)}` : ''}
+                      </div>
+                      {d.fy_boundary_warning && (
+                        <div style={{ fontSize: 11, color: 'var(--amber)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <AlertTriangle size={12} /> Crosses March 31 tax year — sell unaccepted shares before Mar 31.
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => {
+                        setSettlingDeal(d);
+                        setAccQty(String(Math.round(d.qty * 0.5)));
+                        setAccPrice(String(d.offer_price || d.buy_price));
+                        setUnaccPrice(String((d.buy_price * 0.95).toFixed(2)));
+                      }}
+                    >
+                      <CheckCircle2 size={13} /> Settle &amp; Return Cash
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <div className="card-title">Account 1 · Zerodha Holdings ({demat1.holdings.length})</div>
+              <span className="badge badge-pod1">Core Portfolio</span>
+            </div>
+            {demat1.holdings.length === 0 ? (
+              <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>No open holdings synced yet.</div>
+            ) : (
+              <div className="table-wrap" style={{ marginTop: 10 }}>
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Stock / Fund</th>
+                      <th>Role</th>
+                      <th className="num">Qty</th>
+                      <th className="num">Value</th>
+                      <th className="num">P&amp;L</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {demat1.holdings.map((h) => (
+                      <tr key={`${h.symbol}-${h.pod}`}>
+                        <td><strong className="mono">{h.symbol}</strong></td>
+                        <td><span className="badge">{plainBucket(h.pod)}</span></td>
+                        <td className="num mono">{h.qty}</td>
+                        <td className="num mono">{inr(h.value_inr)}</td>
+                        <td className="num mono" style={{ color: h.pnl_inr >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
+                          {h.pnl_inr >= 0 ? '+' : ''}
+                          {inr(h.pnl_inr)} ({pct(h.pnl_pct)})
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {/* ===================== 2D VIEW 3: LEDGER ===================== */}
+      {activeView === 'blotter' && (
+        <>
+          <section className="card">
+            <div className="card-header">
+              <div className="card-title">Account 2 · Completed Buybacks ({demat2.settled_deals.length})</div>
+              <span className="badge badge-liq">Net Profit: {inr(combined.radar_net_profit_inr, 2)}</span>
+            </div>
+            {demat2.settled_deals.length === 0 ? (
+              <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>
+                No completed buybacks yet. Settled deals will appear here with exact tax and cash returned to Zerodha.
+              </div>
+            ) : (
+              <div className="table-wrap" style={{ marginTop: 10 }}>
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Stock</th>
+                      <th>Settled</th>
+                      <th className="num">Accepted / Returned</th>
+                      <th className="num">Tax (20.8%)</th>
+                      <th className="num">Net Profit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {demat2.settled_deals.map((d) => (
+                      <tr key={d.deal_id}>
+                        <td><strong className="mono">{d.symbol}</strong></td>
+                        <td className="mono">{d.settled_date || '—'}</td>
+                        <td className="num mono">{d.accepted_qty ?? 0} / {d.unaccepted_qty ?? 0}</td>
+                        <td className="num mono">{inr(d.tax_inr || 0, 2)}</td>
+                        <td className="num mono" style={{ color: (d.net_post_tax_pnl_inr || 0) >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
+                          {(d.net_post_tax_pnl_inr || 0) >= 0 ? '+' : ''}
+                          {inr(d.net_post_tax_pnl_inr || 0, 2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <div className="card-title">Account 2 · SHA-256 Audit Blotter ({demat2.blotter_count} Entries)</div>
+              <span className="badge">Hash-Chained</span>
+            </div>
+            {(demat2.blotter || []).length === 0 ? (
+              <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>No Account 2 blotter entries logged yet.</div>
+            ) : (
+              <div className="table-wrap" style={{ marginTop: 10 }}>
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Action</th>
+                      <th>Stock</th>
+                      <th className="num">Amount / Net P&amp;L</th>
+                      <th className="num">SHA-256</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(demat2.blotter || []).map((b) => (
+                      <tr key={b.entry_hash}>
+                        <td className="mono">{(b.timestamp_utc || '').slice(0, 10)}</td>
+                        <td><span className="badge">{b.action === 'OPEN_DEAL' ? 'BUY' : 'SETTLE'}</span></td>
+                        <td><strong className="mono">{b.symbol}</strong></td>
+                        <td className="num mono">
+                          {b.action === 'OPEN_DEAL' ? inr(b.amount_inr || 0) : inr(b.net_post_tax_pnl_inr || 0, 2)}
+                        </td>
+                        <td className="num mono" style={{ color: 'var(--text-dim)', fontSize: 11 }}>
+                          {b.entry_hash.slice(0, 10)}…
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <div className="card-title">Account 1 · Zerodha Core Recent Trades ({v5aBlotter.length})</div>
+              <span className="badge badge-pod1">V5A Core</span>
+            </div>
+            {v5aBlotter.length === 0 ? (
+              <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>No Zerodha core trades recorded yet.</div>
+            ) : (
+              <div className="table-wrap" style={{ marginTop: 10 }}>
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Side</th>
+                      <th>Stock</th>
+                      <th className="num">Qty</th>
+                      <th className="num">Price</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {v5aBlotter.slice(0, 25).map((b, i) => (
+                      <tr key={`${b.entry_hash || i}`}>
+                        <td className="mono">{b.trade_date}</td>
+                        <td><span className="badge">{b.side}</span></td>
+                        <td><strong className="mono">{b.symbol}</strong></td>
+                        <td className="num mono">{b.qty}</td>
+                        <td className="num mono">{inr(b.fill_price_inr, 2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {/* ===================== 2D VIEW 4: TAX & RULES ===================== */}
+      {activeView === 'tax' && (
+        <>
+          <div className="dual-grid">
+            <section className="card">
+              <div className="card-header">
+                <div className="card-title">Quarterly Advance Tax</div>
+                <span className="badge badge-pod2">{combined.advance_tax.quarter_label}</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                <div className="m-row">
+                  <span>Next Due Date</span>
+                  <strong className="mono">{combined.advance_tax.next_due_date}</strong>
+                </div>
+                <div className="m-row">
+                  <span>Days Remaining</span>
+                  <strong className="mono">{combined.advance_tax.days_remaining} days</strong>
+                </div>
+                <div className="m-row">
+                  <span>Cumulative Tax Due</span>
+                  <span className="mono">{combined.advance_tax.cumulative_pct}% of FY liability</span>
+                </div>
+              </div>
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <div className="card-title">Account 2 · Buyback Tax Summary</div>
+                <span className="badge">Post-Budget 2026</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                <div className="m-row">
+                  <span>Realized Net Profit (After Tax)</span>
+                  <strong className="mono" style={{ color: combined.radar_net_profit_inr >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
+                    {inr(combined.radar_net_profit_inr, 2)}
+                  </strong>
+                </div>
+                <div className="m-row">
+                  <span>Estimated STCG Accrued (20.8%)</span>
+                  <span className="mono">{inr(combined.radar_tax_inr, 2)}</span>
+                </div>
+                <div className="m-row">
+                  <span>March 31 FY Boundary Check</span>
+                  <span className={`badge ${hasFyWarn ? 'badge-pod2' : 'badge-pod1'}`}>
+                    {hasFyWarn ? 'Warning: Active Deal Crosses Mar 31' : 'All Clear'}
+                  </span>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <section className="card">
+            <div className="card-header">
+              <div className="card-title">Dual Demat Tax &amp; Safety Guardrails</div>
+              <span className="badge">Active Rules</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10, fontSize: 13, color: 'var(--text-muted)' }}>
+              <div>1. <strong>FIFO Isolation (CBDT Circular 768):</strong> Account 1 (Zerodha) and Account 2 (Zero-AMC) maintain separate FIFO tax queues.</div>
+              <div>2. <strong>SEBI ₹2,00,000 PAN Limit:</strong> Checked automatically across both accounts before every buyback (`max safe = min(₹1.85L, ₹1.95L − Zerodha overlap)`).</div>
+              <div>3. <strong>4–5 Day Cash Lead Time:</strong> Redeem SoA Arbitrage MF 4–5 trading days before Ex-Date to cover T+2/T+3 bank transfer.</div>
+              <div>4. <strong>Immediate Unaccepted Exit:</strong> Sell 100% of returned unaccepted buyback shares immediately to offset STCG with STCL — never cross March 31.</div>
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 };

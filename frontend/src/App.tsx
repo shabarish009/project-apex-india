@@ -387,33 +387,51 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        <nav className="nav-list">
-          <div className="nav-section-label">WORKSPACES</div>
+        {/* Workspace Switcher (2D vs 1D) */}
+        <div className="ws-switcher" role="tablist" aria-label="Workspace">
           <button
-            className={`nav-btn ${appMode === 'dual' ? 'active' : ''}`}
-            onClick={() => handleModeChange('dual')}
+            className={appMode === 'dual' ? 'active' : ''}
+            onClick={() => {
+              handleModeChange('dual');
+              if (view === 'system') setView('overview');
+            }}
           >
-            <Briefcase size={17} />
-            <span>My Portfolio</span>
+            <Briefcase size={14} />
+            <span>2D Portfolio</span>
           </button>
           <button
-            className={`nav-btn ${appMode === 'single' && view !== 'system' ? 'active' : ''}`}
+            className={appMode === 'single' ? 'active' : ''}
             onClick={() => {
               handleModeChange('single');
               if (view === 'system') setView('overview');
             }}
           >
-            <Activity size={17} />
-            <span>Shadow Lab</span>
+            <Activity size={14} />
+            <span>1D Lab</span>
           </button>
+        </div>
+
+        <nav className="nav-list">
+          <div className="nav-section-label">
+            {appMode === 'dual' ? 'DUAL DEMAT (2D)' : 'SHADOW LAB (1D)'}
+          </div>
+          {navItems
+            .filter((it) => it.id !== 'system')
+            .map((it) => (
+              <button
+                key={it.id}
+                className={`nav-btn ${view === it.id ? 'active' : ''}`}
+                onClick={() => setView(it.id)}
+              >
+                {it.icon}
+                <span>{it.label}</span>
+              </button>
+            ))}
 
           <div className="nav-section-label" style={{ marginTop: 14 }}>SYSTEM</div>
           <button
-            className={`nav-btn ${appMode === 'single' && view === 'system' ? 'active' : ''}`}
-            onClick={() => {
-              handleModeChange('single');
-              setView('system');
-            }}
+            className={`nav-btn ${view === 'system' ? 'active' : ''}`}
+            onClick={() => setView('system')}
           >
             <Server size={17} />
             <span>Kite &amp; Ops</span>
@@ -445,10 +463,15 @@ export const App: React.FC = () => {
       <div className="main-col">
         <header className="topbar">
           <div className="topbar-left">
-            {appMode === 'dual' ? (
+            {view === 'system' ? (
               <div className="workspace-heading">
-                <span style={{ fontWeight: 700, fontSize: 14 }}>My Portfolio</span>
-                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Dual Demat</span>
+                <span style={{ fontWeight: 700, fontSize: 14 }}>Kite &amp; Ops</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Shared System</span>
+              </div>
+            ) : appMode === 'dual' ? (
+              <div className="workspace-heading">
+                <span style={{ fontWeight: 700, fontSize: 14 }}>Dual Demat (2D)</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Zerodha + Buybacks</span>
               </div>
             ) : (
               <div className="track-switch">
@@ -494,31 +517,18 @@ export const App: React.FC = () => {
           {toast && <div className="pill pill-cyan" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>{toast}</div>}
           {err && <div className="pill pill-err" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>Error: {err}</div>}
 
-          {appMode === 'dual' ? (
-            <DualDematCockpit onToast={showToast} />
+          {appMode === 'dual' && view !== 'system' ? (
+            <DualDematCockpit
+              activeView={view}
+              v5aBlotter={(data?.blotter || []).filter((b) => b.track === 'V5A_CORE')}
+              onToast={showToast}
+            />
           ) : !data || !activeTrack ? (
             <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
               Loading virtual broker state…
             </div>
           ) : (
             <>
-              {view !== 'system' && (
-                <div className="sub-tabs" role="tablist" aria-label="Shadow Lab Views">
-                  {navItems
-                    .filter((it) => it.id !== 'system')
-                    .map((it) => (
-                      <button
-                        key={it.id}
-                        className={view === it.id ? 'active' : ''}
-                        onClick={() => setView(it.id)}
-                      >
-                        {it.icon}
-                        <span>{it.label}</span>
-                      </button>
-                    ))}
-                </div>
-              )}
-
               {/* VIEW 1: OVERVIEW */}
               {view === 'overview' && (
                 <>

@@ -402,6 +402,7 @@ def build_dual_demat_state(
             "settled_deals": (dual.get("settled_deals") or [])[:25],
             "total_deals_settled": len(dual.get("settled_deals") or []),
             "blotter_count": len(dual.get("blotter") or []),
+            "blotter": list(reversed((dual.get("blotter") or [])[-50:])),
         },
         "radar_opportunities": radar_opps,
     }
