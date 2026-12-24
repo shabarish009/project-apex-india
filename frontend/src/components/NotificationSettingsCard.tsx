@@ -108,7 +108,7 @@ export const NotificationSettingsCard: React.FC<Props> = ({ onToast }) => {
                 <label
                   key={s.key}
                   className="m-row"
-                  style={{ cursor: 'pointer', padding: '6px 0', borderBottom: '1px solid var(--border)' }}
+                  style={{ cursor: 'pointer', padding: '8px 0', borderBottom: '1px solid var(--border)' }}
                 >
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 600 }}>{s.label}</div>
@@ -134,7 +134,7 @@ export const NotificationSettingsCard: React.FC<Props> = ({ onToast }) => {
                 <label
                   key={ev.key}
                   className="m-row"
-                  style={{ cursor: 'pointer', padding: '6px 0', borderBottom: '1px solid var(--border)' }}
+                  style={{ cursor: 'pointer', padding: '8px 0', borderBottom: '1px solid var(--border)' }}
                 >
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 600 }}>{ev.label}</div>

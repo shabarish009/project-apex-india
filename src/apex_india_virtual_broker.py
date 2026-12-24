@@ -1902,6 +1902,11 @@ def run_shadow_cycle(
                 enabled_tracks.append(tk)
 
         if enabled_tracks:
+            relevant_fills = [f for f in all_fills if f.get("track") in enabled_tracks]
+            if cycle_mode == "morning_open" and (not events.get("order_fills", True) or not relevant_fills):
+                enabled_tracks = []
+
+        if enabled_tracks:
             track_labels = {
                 "V5A_CORE": "Core + Buybacks (V5A)",
                 "APEX_LTCG_15": "LTCG-15",
@@ -1914,7 +1919,6 @@ def run_shadow_cycle(
                 if tk in summaries:
                     s = summaries[tk]
                     lines.append(f"• *{track_labels.get(tk, tk)}:* `₹{s['nav_inr']:,.0f}` (`{s['total_return_pct']:+.2f}%`)")
-            relevant_fills = [f for f in all_fills if f.get("track") in enabled_tracks]
             if events.get("order_fills", True) and relevant_fills:
                 lines.append("\n*Filled Orders:*")
                 for fl in relevant_fills[:12]:

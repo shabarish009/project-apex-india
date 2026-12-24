@@ -330,14 +330,16 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
             text: 'All clear — nothing to do today. Your Zerodha portfolio is compounding normally.',
           };
 
+  const effectiveArbPool = Math.max(0, demat1.available_arb_mf_inr - combined.capital_in_transit_inr);
+  const effectiveArbPct = demat1.nav_inr > 0 ? Math.round((effectiveArbPool / demat1.nav_inr) * 1000) / 10 : 0;
   const totalAlloc = Math.max(
     1,
-    demat1.pod1_equity_inr + demat1.pod2_sip_inr + demat1.pod4_gold_inr + demat1.available_arb_mf_inr + combined.capital_in_transit_inr,
+    demat1.pod1_equity_inr + demat1.pod2_sip_inr + demat1.pod4_gold_inr + effectiveArbPool + combined.capital_in_transit_inr,
   );
   const allocSegments = [
     { label: 'Core Stocks', val: demat1.pod1_equity_inr + demat1.pod2_sip_inr, color: '#38bdf8' },
     { label: 'Gold', val: demat1.pod4_gold_inr, color: '#f59e0b' },
-    { label: 'Cash / Arb MF', val: demat1.available_arb_mf_inr, color: '#10b981' },
+    { label: 'Cash / Arb MF', val: effectiveArbPool, color: '#10b981' },
     { label: 'Active Buybacks', val: combined.capital_in_transit_inr, color: '#a78bfa' },
   ].filter((s) => s.val > 0);
 
@@ -351,7 +353,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* 1-Line Daily Status Banner (always visible at top of 2D workspace) */}
+      {/* 1-Line Daily Status Banner */}
       <div className={`action-banner action-${actionBanner.level}`}>
         <span>{actionBanner.text}</span>
         {passedOpp && (
@@ -361,7 +363,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
         )}
       </div>
 
-      {/* Interactive PAN-Level Safe Deal Logger + 3-Step Guide (accessible from Overview or Holdings) */}
+      {/* Interactive PAN-Level Safe Deal Logger + 3-Step Guide */}
       {showLogForm && (
         <section className="card" style={{ borderColor: 'var(--cyan)' }}>
           <div className="card-header">
@@ -373,18 +375,18 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
           <div className="guide-steps">
             <div className="guide-step">
               <span className="guide-num">1</span>
-              <span>Redeem Arbitrage MF 4–5 days before Ex-Date (T+2 bank transfer).</span>
+              <span>Redeem Arbitrage MF on Coin 4–5 days before Ex-Date (T+2 bank transfer).</span>
             </div>
             <div className="guide-step">
               <span className="guide-num">2</span>
               <span>
-                Buy in Account 2 within safe PAN cap
+                Buy in Zerodha within safe PAN cap
                 {symClean && maxSafeQty > 0 ? `: up to ${maxSafeQty} shares (${inr(maxSafeCap)})` : ' (< ₹1.85L)'}.
               </span>
             </div>
             <div className="guide-step">
               <span className="guide-num">3</span>
-              <span>Tender on broker Console &amp; sell 100% of unaccepted shares immediately on return.</span>
+              <span>Tender on Zerodha Console &amp; sell 100% of unaccepted shares immediately on return.</span>
             </div>
           </div>
           <form onSubmit={handleLogDeal} className="dual-form-grid" style={{ marginTop: 12 }}>
@@ -404,7 +406,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div className="mono" style={{ fontSize: 12, color: demat1Overlap > 0 ? 'var(--amber)' : 'var(--text-muted)' }}>
                   {symClean
-                    ? `PAN Check (${symClean}): Zerodha holds ${inr(demat1Overlap)} → Max Safe Buy = ${inr(maxSafeCap)}${maxSafeQty > 0 ? ` (${maxSafeQty} shares)` : ''}`
+                    ? `Overlap Check (${symClean}): Zerodha Core holds ${inr(demat1Overlap)} → Max Safe Buy = ${inr(maxSafeCap)}${maxSafeQty > 0 ? ` (${maxSafeQty} shares)` : ''}`
                     : 'Enter symbol & buy price to check your safe ₹2L SEBI limit.'}
                 </div>
                 {symClean && !radar_opportunities.some((o) => o.symbol.toUpperCase() === symClean) && (
@@ -421,25 +423,36 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
         </section>
       )}
 
-      {/* Settle Deal Form */}
+      {/* Settle Deal Form (with explicit labels for every pre-filled field) */}
       {settlingDeal && (
         <section className="card" style={{ borderColor: 'var(--emerald)' }}>
           <div className="card-header">
-            <div className="card-title">Settle {settlingDeal.symbol} &amp; Return Cash to Zerodha</div>
+            <div className="card-title">Settle {settlingDeal.symbol} &amp; Return Cash to Core</div>
             <button className="btn" onClick={() => setSettlingDeal(null)}>Cancel</button>
           </div>
           <form onSubmit={handleSettleDeal} className="dual-form-grid" style={{ marginTop: 12 }}>
-            <input className="input" type="number" placeholder="Accepted Shares" value={accQty} onChange={(e) => setAccQty(e.target.value)} required />
-            <input className="input" type="number" step="0.05" placeholder="Accepted Offer Price (₹)" value={accPrice} onChange={(e) => setAccPrice(e.target.value)} required />
-            <input className="input" type="number" step="0.05" placeholder="Unaccepted Exit Price (₹)" value={unaccPrice} onChange={(e) => setUnaccPrice(e.target.value)} required />
-            <button className="btn btn-primary" type="submit" disabled={submitting}>
-              {submitting ? 'Settling…' : 'Confirm Settlement'}
-            </button>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Accepted Shares (of {settlingDeal.qty})</span>
+              <input className="input" type="number" min={0} max={settlingDeal.qty} value={accQty} onChange={(e) => setAccQty(e.target.value)} required />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Accepted Offer Price (₹)</span>
+              <input className="input" type="number" step="0.05" value={accPrice} onChange={(e) => setAccPrice(e.target.value)} required />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Unaccepted Exit Price (₹)</span>
+              <input className="input" type="number" step="0.05" value={unaccPrice} onChange={(e) => setUnaccPrice(e.target.value)} required />
+            </label>
+            <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
+              <button className="btn btn-primary" type="submit" disabled={submitting}>
+                {submitting ? 'Settling…' : 'Confirm Settlement'}
+              </button>
+            </div>
           </form>
         </section>
       )}
 
-      {/* ===================== 2D VIEW 1: OVERVIEW ===================== */}
+      {/* ===================== VIEW 1: OVERVIEW ===================== */}
       {activeView === 'overview' && (
         <>
           {/* Total Portfolio Value Hero + Visual Allocation Bar */}
@@ -470,9 +483,11 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                 <button className="btn" onClick={fetchDual}>
                   <RefreshCw size={13} /> Refresh
                 </button>
-                <button className="btn btn-primary" onClick={() => setShowLogForm((v) => !v)}>
-                  <Plus size={13} /> {showLogForm ? 'Close Form' : 'Log Buyback Deal'}
-                </button>
+                {radar_opportunities.length > 0 && (
+                  <button className="btn btn-primary" onClick={() => setShowLogForm((v) => !v)}>
+                    <Plus size={13} /> {showLogForm ? 'Close Form' : 'Log Buyback Deal'}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -501,14 +516,14 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
             )}
           </section>
 
-          {/* Two Plain-English Account Cards */}
+          {/* Two Plain-English Sleeve Cards */}
           <div className="dual-grid">
             <section className="card">
               <div className="card-header">
                 <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Layers size={14} /> Account 1 · Zerodha (Core)
+                  <Layers size={14} /> Zerodha Core (V5A)
                 </div>
-                <span className="badge badge-pod1">Main Account</span>
+                <span className="badge badge-pod1">Automated Core</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
                 <div className="m-row">
@@ -518,7 +533,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                 <div className="m-row">
                   <span>Cash Ready for Buybacks</span>
                   <strong className="mono" style={{ color: 'var(--emerald)' }}>
-                    {inr(demat1.available_arb_mf_inr)} ({demat1.available_arb_mf_pct}%)
+                    {inr(effectiveArbPool)} ({effectiveArbPct}%)
                   </strong>
                 </div>
                 <div className="m-row">
@@ -539,7 +554,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
             <section className="card">
               <div className="card-header">
                 <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <ShieldCheck size={14} /> Account 2 · Zero-AMC (Buybacks)
+                  <ShieldCheck size={14} /> Buyback Sleeve (Dynamic)
                 </div>
                 <span className="badge badge-liq">₹0 Idle Cash</span>
               </div>
@@ -575,8 +590,15 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
               <span className="badge">Daily 7:10 PM Scan</span>
             </div>
             {radar_opportunities.length === 0 ? (
-              <div style={{ padding: '16px 0', color: 'var(--text-muted)', fontSize: 13 }}>
-                No qualifying buybacks or demergers right now. Your cash stays safely invested in Zerodha until a strong opportunity appears.
+              <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span>No qualifying buybacks or demergers right now. Your cash stays safely invested in Zerodha until a strong opportunity appears.</span>
+                <button
+                  type="button"
+                  onClick={() => setShowLogForm((v) => !v)}
+                  style={{ background: 'none', border: 'none', color: 'var(--text-dim)', fontSize: 12, textDecoration: 'underline', cursor: 'pointer', padding: 0 }}
+                >
+                  {showLogForm ? 'Hide manual form' : 'Log manual deal'}
+                </button>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
@@ -598,7 +620,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                         Max Safe: <strong>{inr(opp.pan_check.max_safe_cap_inr)}</strong>
                         {opp.pan_check.pan_overlap_detected && (
                           <div style={{ color: 'var(--amber)', fontSize: 11 }}>
-                            Zerodha overlap: {inr(opp.pan_check.demat1_overlap_inr)}
+                            Core overlap: {inr(opp.pan_check.demat1_overlap_inr)}
                           </div>
                         )}
                       </div>
@@ -614,21 +636,15 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
         </>
       )}
 
-      {/* ===================== 2D VIEW 2: HOLDINGS ===================== */}
+      {/* ===================== VIEW 2: HOLDINGS ===================== */}
       {activeView === 'positions' && (
         <>
-          <section className="card">
-            <div className="card-header">
-              <div className="card-title">Account 2 · Active Buyback Deals ({demat2.active_deals.length})</div>
-              <button className="btn btn-primary" onClick={() => setShowLogForm((v) => !v)} style={{ padding: '5px 10px', fontSize: 12 }}>
-                <Plus size={13} /> Log Buyback Deal
-              </button>
-            </div>
-            {demat2.active_deals.length === 0 ? (
-              <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>
-                No active buyback deals in Account 2 right now (₹0 idle cash).
+          {demat2.active_deals.length > 0 && (
+            <section className="card">
+              <div className="card-header">
+                <div className="card-title">Active Buyback Deals ({demat2.active_deals.length})</div>
+                <span className="badge badge-pod2">Sell Unaccepted Shares Immediately on Return</span>
               </div>
-            ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
                 {demat2.active_deals.map((d) => (
                   <div key={d.deal_id} className="m-row" style={{ flexWrap: 'wrap', gap: 10, padding: '10px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: 8 }}>
@@ -668,13 +684,13 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                   </div>
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          )}
 
           <section className="card">
             <div className="card-header">
-              <div className="card-title">Account 1 · Zerodha Holdings ({demat1.holdings.length})</div>
-              <span className="badge badge-pod1">Core Portfolio</span>
+              <div className="card-title">Zerodha Core Holdings ({demat1.holdings.length})</div>
+              <span className="badge badge-pod1">V5A Core</span>
             </div>
             {demat1.holdings.length === 0 ? (
               <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>No open holdings synced yet.</div>
@@ -711,17 +727,17 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
         </>
       )}
 
-      {/* ===================== 2D VIEW 3: LEDGER ===================== */}
+      {/* ===================== VIEW 3: LEDGER ===================== */}
       {activeView === 'blotter' && (
         <>
           <section className="card">
             <div className="card-header">
-              <div className="card-title">Account 2 · Completed Buybacks ({demat2.settled_deals.length})</div>
+              <div className="card-title">Completed Buybacks ({demat2.settled_deals.length})</div>
               <span className="badge badge-liq">Net Profit: {inr(combined.radar_net_profit_inr, 2)}</span>
             </div>
             {demat2.settled_deals.length === 0 ? (
               <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>
-                No completed buybacks yet. Settled deals will appear here with exact tax and cash returned to Zerodha.
+                No completed buybacks yet. Settled deals will appear here with exact tax and net profit.
               </div>
             ) : (
               <div className="table-wrap" style={{ marginTop: 10 }}>
@@ -756,11 +772,11 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
 
           <section className="card">
             <div className="card-header">
-              <div className="card-title">Account 2 · SHA-256 Audit Blotter ({demat2.blotter_count} Entries)</div>
+              <div className="card-title">Buyback SHA-256 Audit Blotter ({demat2.blotter_count} Entries)</div>
               <span className="badge">Hash-Chained</span>
             </div>
             {(demat2.blotter || []).length === 0 ? (
-              <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>No Account 2 blotter entries logged yet.</div>
+              <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>No buyback blotter entries logged yet.</div>
             ) : (
               <div className="table-wrap" style={{ marginTop: 10 }}>
                 <table className="tbl">
@@ -801,7 +817,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
 
           <section className="card">
             <div className="card-header">
-              <div className="card-title">Account 1 · Zerodha Core Recent Trades ({v5aBlotter.length})</div>
+              <div className="card-title">Zerodha Core Recent Trades ({v5aBlotter.length})</div>
               <span className="badge badge-pod1">V5A Core</span>
             </div>
             {v5aBlotter.length === 0 ? (
@@ -836,7 +852,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
         </>
       )}
 
-      {/* ===================== 2D VIEW 4: TAX & RULES ===================== */}
+      {/* ===================== VIEW 4: TAX & RULES ===================== */}
       {activeView === 'tax' && (
         <>
           <div className="dual-grid">
@@ -863,7 +879,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
 
             <section className="card">
               <div className="card-header">
-                <div className="card-title">Account 2 · Buyback Tax Summary</div>
+                <div className="card-title">Buyback Tax Summary</div>
                 <span className="badge">Post-Budget 2026</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
@@ -889,13 +905,13 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
 
           <section className="card">
             <div className="card-header">
-              <div className="card-title">Dual Demat Tax &amp; Safety Guardrails</div>
+              <div className="card-title">Zerodha Tax &amp; Safety Guardrails</div>
               <span className="badge">Active Rules</span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10, fontSize: 13, color: 'var(--text-muted)' }}>
-              <div>1. <strong>FIFO Isolation (CBDT Circular 768):</strong> Account 1 (Zerodha) and Account 2 (Zero-AMC) maintain separate FIFO tax queues.</div>
-              <div>2. <strong>SEBI ₹2,00,000 PAN Limit:</strong> Checked automatically across both accounts before every buyback (`max safe = min(₹1.85L, ₹1.95L − Zerodha overlap)`).</div>
-              <div>3. <strong>4–5 Day Cash Lead Time:</strong> Redeem SoA Arbitrage MF 4–5 trading days before Ex-Date to cover T+2/T+3 bank transfer.</div>
+              <div>1. <strong>Core Overlap Guard:</strong> Before entering a buyback in a single Zerodha Demat, MaghaWon checks if your Core portfolio already holds that stock (skip overlapping deals to avoid CBDT Circular 768 FIFO mixing).</div>
+              <div>2. <strong>SEBI ₹2,00,000 PAN Limit:</strong> Safe buyback cap is automatically calculated as <code>min(₹1.85L, ₹1.95L − Core overlap)</code>.</div>
+              <div>3. <strong>4–5 Day Cash Lead Time:</strong> Redeem Arbitrage MF on Coin 4–5 trading days before Ex-Date to cover T+2/T+3 bank transfer.</div>
               <div>4. <strong>Immediate Unaccepted Exit:</strong> Sell 100% of returned unaccepted buyback shares immediately to offset STCG with STCL — never cross March 31.</div>
             </div>
           </section>

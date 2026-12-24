@@ -253,13 +253,18 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         if ks.get("connected"):
             log_operational_event("DAEMON_0845_AUTH_OK", {"date": dstr}, events_path=VP_EVENTS_PATH)
             return
-        url = get_kite_login_url()
-        send_telegram_alert(
-            f"*MaghaWon · Pre-Open Auth Reminder* (`{dstr} 08:45 IST`)\n"
-            f"Kite is still disconnected before 09:15 IST open.\n"
-            f"1. Tap to log in: {url}\n"
-            f"2. Paste the redirect URL right back here."
-        )
+        from src.notification_prefs import load_notification_prefs
+
+        prefs = load_notification_prefs()
+        any_strat = any(bool(v) for v in (prefs.get("strategies") or {}).values())
+        if any_strat and (prefs.get("events") or {}).get("critical_deadlines", True):
+            url = get_kite_login_url()
+            send_telegram_alert(
+                f"*MaghaWon · Pre-Open Auth Reminder* (`{dstr} 08:45 IST`)\n"
+                f"Kite is still disconnected before 09:15 IST open.\n"
+                f"1. Tap to log in: {url}\n"
+                f"2. Paste the redirect URL right back here."
+            )
         log_operational_event("DAEMON_MORNING_AUTH_REMINDER", {"date": dstr}, events_path=VP_EVENTS_PATH)
         return
 
@@ -271,7 +276,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         if has_open_p3:
             log_operational_event("DAEMON_0915_DEFERRED_FOR_POD3_EXIT", {"date": dstr}, events_path=VP_EVENTS_PATH)
             return
-        ok, out = run_broker_subprocess(["--cycle-mode", "morning_open", "--execution-date", dstr])
+        ok, out = run_broker_subprocess(["--cycle-mode", "morning_open", "--send-telegram", "--execution-date", dstr])
         if not ok:
             log_operational_event("DAEMON_0915_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
             send_telegram_alert(f"*APEX-INDIA 09:15 IST Morning Open Error:* `{out[:250]}`")
@@ -283,8 +288,12 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         ok, out = run_broker_subprocess(["--cycle-mode", "pod3_exit", "--execution-date", dstr])
         if ok:
             try:
+                from src.notification_prefs import should_notify
+
                 j = json.loads(out.splitlines()[-1])
-                if int(j.get("fills_count", 0)) > 0:
+                if int(j.get("fills_count", 0)) > 0 and (
+                    should_notify("V4_4POD", "order_fills") or should_notify("V3_FROZEN", "order_fills")
+                ):
                     send_telegram_alert(
                         f"*APEX-INDIA 09:20 IST Pod 3 Exit* (`{dstr}`)\n"
                         f"Closed `{j['fills_count']}` overnight MTF leg(s) at live 09:20 LTP."
@@ -292,7 +301,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
             except Exception:
                 pass
             if had_open_p3:
-                ok_m, out_m = run_broker_subprocess(["--cycle-mode", "morning_open", "--execution-date", dstr])
+                ok_m, out_m = run_broker_subprocess(["--cycle-mode", "morning_open", "--send-telegram", "--execution-date", dstr])
                 if not ok_m:
                     log_operational_event("DAEMON_0921_MORNING_OPEN_ERROR", {"date": dstr, "error": out_m}, severity="ERROR", events_path=VP_EVENTS_PATH)
                     send_telegram_alert(f"*APEX-INDIA 09:21 IST Post-Pod3 Morning Open Error:* `{out_m[:250]}`")
@@ -351,6 +360,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                     "virtual_blotter_passive_80_20.jsonl",
                     "virtual_nav_history.jsonl",
                     "dual_demat_2d_state.json",
+                    "notification_prefs.json",
                     f"daily_snapshots/{ym}/{dstr}_eod_snapshot.json",
                 ]
                 vp_files = []
