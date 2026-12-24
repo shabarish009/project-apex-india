@@ -242,6 +242,13 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         return
 
     if slot_id == "09:15":
+        # If any track holds an overnight Pod 3 MTF position, defer morning_open until immediately after
+        # 09:20 pod3_exit so blocked_mtf_margin_inr is released BEFORE Pod 1 buys execute!
+        st_cur = load_broker_state()
+        has_open_p3 = any(t.get("pod3_overnight") is not None for t in st_cur.get("tracks", {}).values())
+        if has_open_p3:
+            log_operational_event("DAEMON_0915_DEFERRED_FOR_POD3_EXIT", {"date": dstr}, events_path=VP_EVENTS_PATH)
+            return
         ok, out = run_broker_subprocess(["--cycle-mode", "morning_open", "--execution-date", dstr])
         if not ok:
             log_operational_event("DAEMON_0915_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
@@ -249,6 +256,8 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         return
 
     if slot_id == "09:20":
+        st_pre = load_broker_state()
+        had_open_p3 = any(t.get("pod3_overnight") is not None for t in st_pre.get("tracks", {}).values())
         ok, out = run_broker_subprocess(["--cycle-mode", "pod3_exit", "--execution-date", dstr])
         if ok:
             try:
@@ -260,6 +269,11 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                     )
             except Exception:
                 pass
+            if had_open_p3:
+                ok_m, out_m = run_broker_subprocess(["--cycle-mode", "morning_open", "--execution-date", dstr])
+                if not ok_m:
+                    log_operational_event("DAEMON_0921_MORNING_OPEN_ERROR", {"date": dstr, "error": out_m}, severity="ERROR", events_path=VP_EVENTS_PATH)
+                    send_telegram_alert(f"*APEX-INDIA 09:21 IST Post-Pod3 Morning Open Error:* `{out_m[:250]}`")
         else:
             log_operational_event("DAEMON_0920_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
             send_telegram_alert(f"*APEX-INDIA 09:20 IST Pod 3 Exit Error:* `{out[:250]}`")

@@ -79,7 +79,7 @@ DEFAULT_EXTERNAL_SECRETS = Path(
 MODE = "PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS"
 STOCK_ONE_WAY_COST = 0.00175
 ETF_ONE_WAY_COST = 0.0005
-DP_CHARGE_INR = 15.93
+DP_CHARGE_INR = 15.34           # Zerodha live CDSL DP charge: ₹13 + 18% GST per ISIN sold
 MTF_BROK_PER_SIDE_INR = 20.0
 MTF_PLEDGE_CHARGE_INR = 17.70   # Zerodha CDSL MTF pledge fee: ₹15 + 18% GST per ISIN
 MTF_UNPLEDGE_DP_INR = 17.70     # Zerodha CDSL MTF unpledge fee: ₹15 + 18% GST per ISIN (verified live)
@@ -865,7 +865,9 @@ def exit_pod3_overnight(
         track["cash_inr"] = round(track["cash_inr"] + immediate_cash, 2)
         if unsettled_profit > 0.0:
             track["unsettled_cash_inr"] = round(float(track.get("unsettled_cash_inr", 0.0)) + unsettled_profit, 2)
-            track["unsettled_cash_date"] = exit_date
+            settle_dt = str(next_nse_trading_day(exit_date).date())
+            prev_settle = track.get("unsettled_settlement_date")
+            track["unsettled_settlement_date"] = max(str(prev_settle), settle_dt) if prev_settle else settle_dt
         track["blocked_mtf_margin_inr"] = round(max(0.0, float(track.get("blocked_mtf_margin_inr", 0.0)) - mgn_used), 2)
         track["total_charges_inr"] = round(track["total_charges_inr"] + exit_charges, 2)
         track["total_dp_inr"] = round(track["total_dp_inr"] + unpledge_dp, 2)
@@ -1429,6 +1431,7 @@ def run_shadow_cycle(
                             p1_targets.pop("GOLDBEES", None)
                 else:
                     # Direct 56% NAV sizing (0.70 * 0.80 * nav == 0.56 * nav) -> eliminates double-truncation cash drag!
+                    had_prior_state = tr.get("shadow_state") is not None
                     rec_v4, new_sh_state = compute_stateful_shadow_signal(
                         panel=panel,
                         nifty=nifty,
@@ -1441,21 +1444,33 @@ def run_shadow_cycle(
                         max_staleness_days=10,
                     )
                     tr["shadow_state"] = new_sh_state
-                    tr["pod1_gold_qty"] = 0
-                    for sym, info in rec_v4["pod1_ex_top30_orders"].items():
-                        px = float(prices.get(sym, info["ref_price_inr"]))
-                        qty = int(info["qty"])
-                        if qty > 0:
-                            is_eq = sym != "GOLDBEES"
-                            p1_targets[sym] = {
-                                "qty": qty,
-                                "price": px,
-                                "pod": "POD1",
-                                "is_equity_stt": is_eq,
-                                "tax_asset_class": infer_tax_asset_class(sym, is_equity_stt=is_eq),
-                            }
-                            if sym == "GOLDBEES":
-                                tr["pod1_gold_qty"] = qty
+                    cadence = rec_v4.get("cadence") or {}
+                    p1_is_rebal = (not had_prior_state) or bool(cadence.get("monthly_pick_refresh")) or bool(cadence.get("weekly_shield_refresh"))
+                    if p1_is_rebal:
+                        tr["pod1_gold_qty"] = 0
+                        for sym, info in rec_v4["pod1_ex_top30_orders"].items():
+                            px = float(prices.get(sym, info["ref_price_inr"]))
+                            qty = int(info["qty"])
+                            if qty > 0:
+                                is_eq = sym != "GOLDBEES"
+                                p1_targets[sym] = {
+                                    "qty": qty,
+                                    "price": px,
+                                    "pod": "POD1",
+                                    "is_equity_stt": is_eq,
+                                    "tax_asset_class": infer_tax_asset_class(sym, is_equity_stt=is_eq),
+                                }
+                                if sym == "GOLDBEES":
+                                    tr["pod1_gold_qty"] = qty
+                    else:
+                        # Non-rebalance day (Tue-Fri): carry existing Pod 1 integer shares unchanged (zero DP/STCG micro-churn!)
+                        p1_targets = _preserve_positions_as_targets(tr, prices, include_pods={"POD1"})
+                        if "GOLDBEES" in p1_targets and tr.get("pod1_gold_qty") is not None:
+                            p1_g_q = int(tr.get("pod1_gold_qty", 0))
+                            if p1_g_q > 0:
+                                p1_targets["GOLDBEES"]["qty"] = p1_g_q
+                            else:
+                                p1_targets.pop("GOLDBEES", None)
 
                 # Compute Pod 1 invested value STRICTLY BEFORE merging Pod 4 Gold (fixes Gold double-count bug!)
                 p1_tgt_val = sum(v["qty"] * v["price"] for v in p1_targets.values())
@@ -1488,31 +1503,38 @@ def run_shadow_cycle(
                             }
                 else:
                     # Dedicated V4 Pod 2 target generator (T-2 15:20 -> T+5 15:20)
+                    # Preserve existing integer shares while inside the same SIP window (zero daily ±1 share churn!)
                     p2_v4 = compute_v4_pod2_target(exec_dt, cal, nav, float(prices["JUNIORBEES"]), weight=0.24)
+                    if "JUNIORBEES" in p2_v4:
+                        existing_jb = tr.get("positions", {}).get("JUNIORBEES")
+                        if existing_jb and str(existing_jb.get("pod", "")) == "POD2" and int(existing_jb.get("qty", 0)) > 0:
+                            p2_v4["JUNIORBEES"]["qty"] = int(existing_jb["qty"])
                     targets.update(p2_v4)
 
-                    # Pod 4 monthly refresh
+                    # Pod 4 monthly refresh (recompute integer shares ONLY on monthly boundary; carry unchanged mid-month!)
                     prev_p4_dt = pd.Timestamp(tr["pod4_rebalance_date"]) if tr.get("pod4_rebalance_date") else None
-                    if prev_p4_dt is None or (exec_dt.year, exec_dt.month) != (prev_p4_dt.year, prev_p4_dt.month):
+                    p4_is_rebal = prev_p4_dt is None or (exec_dt.year, exec_dt.month) != (prev_p4_dt.year, prev_p4_dt.month)
+                    if p4_is_rebal:
                         tr["pod4_gold_active"] = bool(gold_diag_up)
                         tr["pod4_rebalance_date"] = trade_date
+                        tr["pod4_gold_qty"] = 0
+                        if tr["pod4_gold_active"]:
+                            g_px = float(prices["GOLDBEES"])
+                            tr["pod4_gold_qty"] = int(math.floor((nav * 0.20) / g_px))
 
-                    tr["pod4_gold_qty"] = 0
-                    if tr["pod4_gold_active"]:
+                    g_q = int(tr.get("pod4_gold_qty", 0)) if tr.get("pod4_gold_active") else 0
+                    if g_q > 0 and "GOLDBEES" in prices:
                         g_px = float(prices["GOLDBEES"])
-                        g_q = int(math.floor((nav * 0.20) / g_px))
-                        if g_q > 0:
-                            tr["pod4_gold_qty"] = g_q
-                            if "GOLDBEES" in targets:
-                                targets["GOLDBEES"]["qty"] += g_q
-                            else:
-                                targets["GOLDBEES"] = {
-                                    "qty": g_q,
-                                    "price": g_px,
-                                    "pod": "POD4_GOLD",
-                                    "is_equity_stt": False,
-                                    "tax_asset_class": "GOLD_ETF",
-                                }
+                        if "GOLDBEES" in targets:
+                            targets["GOLDBEES"]["qty"] += g_q
+                        else:
+                            targets["GOLDBEES"] = {
+                                "qty": g_q,
+                                "price": g_px,
+                                "pod": "POD4_GOLD",
+                                "is_equity_stt": False,
+                                "tax_asset_class": "GOLD_ETF",
+                            }
 
                     # Unified idle-cash sweep disabled by default (live-verified Zerodha Reality: 0% sweep
                     # beats LIQUIDCASE Post-Tax 18.22% vs 18.11% due to Sec 50AA 31.2% tax + ETF spread/DP churn).

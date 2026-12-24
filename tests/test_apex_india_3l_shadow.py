@@ -1794,3 +1794,94 @@ def test_54_v4_unified_default_zero_sweep_preserves_mtf_free_cash(tmp_path, monk
     v4 = vb.load_broker_state(state_path)["tracks"]["V4_4POD"]
     assert "LIQUIDCASE" not in v4["positions"]
     assert v4["cash_inr"] > 100_000.0
+
+
+def test_55_pod3_positive_profit_settles_on_next_trading_day(tmp_path):
+    """Proves exit_pod3_overnight sets unsettled_settlement_date so positive profit settles cleanly on T+1."""
+    import src.apex_india_virtual_broker as vb
+
+    blotter = tmp_path / "b_p3_settle.jsonl"
+    tr = vb._new_track("V4_4POD", 300_000.0)
+    p3_eval = {
+        "niftybees_notional_inr": 100_000.0,
+        "bankbees_notional_inr": 0.0,
+        "total_overlay_notional_inr": 100_000.0,
+        "broker_mtf_snapshot": vb.default_zerodha_mtf_snapshot(),
+    }
+    vb.enter_pod3_overnight(tr, p3_eval, {"NIFTYBEES": 250.0}, "2026-12-21", blotter)
+    vb.exit_pod3_overnight(tr, {"NIFTYBEES": 255.0}, "2026-12-22", blotter)
+    assert tr["unsettled_cash_inr"] > 0.0
+    assert tr["unsettled_settlement_date"] == "2026-12-23"
+
+    # Same-day settle_pending_cash MUST NOT settle early
+    assert vb.settle_pending_cash(tr, "2026-12-22") == 0.0
+    assert tr["unsettled_cash_inr"] > 0.0
+
+    # Next NSE trading day (2026-12-23) MUST settle 100% into cash_inr
+    cash_before = tr["cash_inr"]
+    unsettled_before = tr["unsettled_cash_inr"]
+    settled = vb.settle_pending_cash(tr, "2026-12-23")
+    assert abs(settled - unsettled_before) < 0.01
+    assert tr["unsettled_cash_inr"] == 0.0
+    assert tr["unsettled_settlement_date"] is None
+    assert abs(tr["cash_inr"] - (cash_before + unsettled_before)) < 0.01
+
+
+def test_56_v4_no_daily_micro_rebalancing_on_non_rebalance_days(tmp_path, monkeypatch):
+    """Proves V4_4POD executes ZERO micro-rebalance trades on mid-week non-rebalance days despite price drift."""
+    import src.apex_india_virtual_broker as vb
+
+    panel_d1, nifty_d1 = _make_synthetic_panel("2026-12-21")  # Monday (bootstrap)
+    panel_d2, nifty_d2 = _make_synthetic_panel("2026-12-22")  # Tuesday (same week, same month)
+    # Perturb Tuesday prices by +1.5% so naive daily sizing would have triggered +-1 share churn
+    panel_d2["raw_c"] = panel_d2["raw_c"] * 1.015
+    panel_d2["raw_o"] = panel_d2["raw_o"] * 1.015
+    active = {"panel": panel_d1, "nifty": nifty_d1}
+
+    monkeypatch.setattr(vb, "load_complete_bhavcopy_panel", lambda *a, **kw: active["panel"])
+    monkeypatch.setattr(vb, "load_nifty50_official", lambda *a, **kw: active["nifty"])
+    monkeypatch.setattr(vb, "fetch_kite_ltps", lambda syms, *a, **kw: {"NIFTYBEES": 300.0, "BANKBEES": 650.0})
+
+    state_path = tmp_path / "st_nochurn.json"
+    nav_path = tmp_path / "nav.jsonl"
+
+    # Day 1 (Monday): initial bootstrap fills
+    r1 = vb.run_shadow_cycle(
+        state_path=state_path, blotter_dir=tmp_path, nav_path=nav_path, execution_date="2026-12-22", cycle_mode="full"
+    )
+    assert r1["fills_count"] > 0
+    v4_d1_pos = {s: p["qty"] for s, p in vb.load_broker_state(state_path)["tracks"]["V4_4POD"]["positions"].items()}
+
+    # Day 2 (Wednesday, same ISO week & month): MUST produce ZERO V4_4POD trades!
+    active.update(panel=panel_d2, nifty=nifty_d2)
+    r2_m = vb.run_shadow_cycle(
+        state_path=state_path, blotter_dir=tmp_path, nav_path=nav_path, execution_date="2026-12-23", cycle_mode="morning_open"
+    )
+    r2_c = vb.run_shadow_cycle(
+        state_path=state_path, blotter_dir=tmp_path, nav_path=nav_path, execution_date="2026-12-23", cycle_mode="intraday_close"
+    )
+    v4_d2_pos = {s: p["qty"] for s, p in vb.load_broker_state(state_path)["tracks"]["V4_4POD"]["positions"].items()}
+    assert v4_d2_pos == v4_d1_pos
+    assert r2_m["summaries"]["V4_4POD"]["total_dp_inr"] == r1["summaries"]["V4_4POD"]["total_dp_inr"]
+    assert r2_c["summaries"]["V4_4POD"]["total_dp_inr"] == r1["summaries"]["V4_4POD"]["total_dp_inr"]
+
+
+def test_57_daemon_defers_0915_morning_open_until_after_0920_pod3_exit(tmp_path, monkeypatch):
+    """Proves daemon defers 09:15 morning_open when pod3_overnight is active, then runs pod3_exit BEFORE morning_open at 09:20."""
+    import src.apex_india_daemon as dm
+
+    calls: list[list[str]] = []
+    fake_state = {"tracks": {"V4_4POD": {"pod3_overnight": {"entry_date": "2026-12-22", "legs": {"NIFTYBEES": {"qty": 10}}}}}}
+
+    monkeypatch.setattr(dm, "load_broker_state", lambda *a, **kw: fake_state)
+    monkeypatch.setattr(dm, "log_operational_event", lambda *a, **kw: None)
+    monkeypatch.setattr(dm, "send_telegram_alert", lambda *a, **kw: None)
+    monkeypatch.setattr(dm, "run_broker_subprocess", lambda args, **kw: (calls.append(list(args)) or True, '{"fills_count": 1}'))
+
+    dm._execute_slot("09:15", "2026-12-23")
+    assert calls == []  # 09:15 deferred cleanly while Pod 3 is open!
+
+    dm._execute_slot("09:20", "2026-12-23")
+    assert len(calls) == 2
+    assert "--cycle-mode" in calls[0] and "pod3_exit" in calls[0]
+    assert "--cycle-mode" in calls[1] and "morning_open" in calls[1]

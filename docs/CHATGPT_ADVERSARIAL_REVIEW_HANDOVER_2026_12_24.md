@@ -114,3 +114,24 @@ All Unified rows below enforce **all 6 Zerodha Reality rules simultaneously** (`
 2. **Pod 3 Bear-Market Fragility:** Under live-verified Zerodha Reality, Pod 3 accounts for almost all of V4's Post-Tax alpha over Nifty (`12.79%` Core vs `18.22%` Unified). What specific prospective shadow kill-switch criteria (e.g., rolling trade expectancy, drawdown threshold, or regime-conditional slippage) should govern Pod 3 before real INR deployment?
 3. **`₹3,00,000` `TRUNC` Integer-Sizing Drag:** Is the gap between continuous-weight backtests and `₹3L` `TRUNC` integer sizing (`~₹21k`/stock in V4 Pod 1) large enough to warrant an explicit integer-share historical simulation before live deployment?
 4. **Capital-Scaling Roadmap (`₹15L–₹20L+`):** Is our proposed institutional unlock at `₹15L–₹20L+`—pledging `V5A` Equity Arbitrage MF (`90%` cash-equivalent collateral) to run Pod 3 on **1 lot of NSE `NIFTY` Futures (`~₹18L`)** instead of MTF ETFs—sound under SEBI's current F&O collateral and margin rules?
+
+---
+
+## 7. Addendum — Independent Adversarial Audit Remediations Verified (`HEAD`)
+
+Every valid finding from the independent adversarial audit was implemented and verified (`57/57` pytest PASS, `0.00e+00` full-input causality drift across `r_cc`, `nifty`, `kite_gold`, and `k5m`):
+
+1. **Live Broker & Daemon Bugs Fixed (`src/apex_india_virtual_broker.py`, `src/apex_india_daemon.py`):**
+   - Fixed `unsettled_cash_date` → `unsettled_settlement_date = next_nse_trading_day(exit_date)` in `exit_pod3_overnight()` (`test_55`).
+   - Eliminated Tue–Fri daily micro-rebalancing DP/STCG churn in Pod 1, Pod 2, and Pod 4 on non-rebalance days (`test_56`).
+   - Deferred `09:15` `morning_open` until immediately after `09:20` `pod3_exit` whenever `pod3_overnight` is active (`test_57`).
+   - Aligned `DP_CHARGE_INR = 15.34` (`₹13 + 18% GST`).
+2. **CBDT Circular 768 Single-ISIN `GOLDBEES` FIFO + Exact `k5m` Exit Alignment + Full-Input Causality (`research/run_india_zerodha_reality_audit.py`):**
+   - Unified `"GOLDBEES_P1"`/`"GOLDBEES_P4"` into single-ISIN `"GOLDBEES"` FIFO, aligned `k5m` exits to exact `next_k5m_dt` dates (fixing Diwali Muhurat `shift(-1)`), and verified `0.00e+00` full-input causality drift.
+3. **Corrected Apples-to-Apples 6y Ranking (`results/india_zerodha_reality_audit.csv`, Single-ISIN `GOLDBEES`):**
+   - **#1 `6y V5A Core (0× Lev, Coin Arb MF)`:** **`18.72%` Post-Tax, `0.86` Post ExSh, `-15.30%` Post MDD (`₹8.19L`, `P(>V4_Uni) = 80.9%`)**.
+   - **#1B `6y V5D Core (0× Lev, LIQUIDCASE Kite ETF, 0d lag)`:** **`17.78%` Post-Tax, `0.80` Post ExSh, `-15.78%` Post MDD (`₹7.82L`, `P(>V4_Uni) = 59.6%`)**.
+   - **#2 `6y V4 Unified (+Pod 3 MTF, All Days, 0% sweep)`:** **`17.68%` Post-Tax, `0.78` Post ExSh, `-16.18%` Post MDD (`₹7.78L`)**.
+   - **#3 `6y V3 Unified (+Pod 3 MTF, All Days, 0% fake RF)`:** **`19.51%` Post-Tax, `0.79` Post ExSh, `-17.20%` Post MDD (`₹8.51L`)**.
+   - **Empirical Check on Weekday-Only Pod 3 (`skip Fri/Hol nights >= 2`):** **KILLED** (`V4: 16.88%` vs `17.68%`, `P=30.4%`; `V3: 18.18%` vs `19.51%`, `P=19.8%`) — NOT added to production.
+4. **SEBI 50:50 Collateral Correction (`₹15L–₹20L+`):** Updated roadmap to require **50% `LIQUIDCASE`/T-Bills (Cash-Equivalent) + 50% `V5A` Arbitrage MF/Equities (Non-Cash)** + `~₹50k` MTM cash buffer for 1-lot `NIFTY` Futures. **Research is now permanently frozen.**

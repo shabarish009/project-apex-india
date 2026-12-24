@@ -1,6 +1,6 @@
 # Project APEX-India — Systematic ₹3,00,000 INR Multi-Pod Alpha Engine
 
-> **Research Status:** Formally Frozen (**Rounds 1–20 + V5.0 + Brutal Reality Audit Complete** · `52/52` pytest invariants PASS · `0.00e+00` causality drift)  
+> **Research Status:** Formally Frozen (**Rounds 1–20 + V5.0 + Live-Verified Zerodha Reality Audit Complete** · `57/57` pytest invariants PASS · `0.00e+00` full-input causality drift)  
 > **Live Paper Terminal:** **MaghaWon Institutional Terminal v2.1** (React 19 + TypeScript + 3s SSE Stream · `https://shabarish009.github.io/MaghaWon/`)  
 > **Governance:** Strict Prospective Shadow / Paper Only · Zero Live Orders · Zero Committed Credentials · Zero Edits to Frozen V3.0 or Canonical V4.0  
 > **100% Lossless Local Data Sync (`origin/data-cache`, `105 MB`, SHA-256 Verified):** `5,080,982` complete official NSE EQ Bhavcopy rows (`3,908` listed & delisted symbols, `2015–2026`) + `442,433` Kite 5m ETF/Index bars (`2021–2026`) + `1,054,672` Kite 5m 29-stock intraday bars (`2025–2026`) + Split-Adjusted Kite Daily ETFs + Official Nifty 50 Index History.
@@ -22,18 +22,19 @@
 
 ---
 
-## Final Shortlist — Live-Verified Zerodha Reality (`₹3,00,000` Start)
+## Final Shortlist — Live-Verified Zerodha Reality (`₹3,00,000` Start, Single-ISIN `GOLDBEES` FIFO)
 
-Every Unified figure below enforces **100% live-verified Zerodha rules simultaneously** (`0%` fake RF, `0.04%/day` × exact calendar days incl. weekends/holidays, `₹35.40`/leg CDSL pledge+unpledge, `₹40` RT brok, `0.015%` stamp, `0.005%` sell STT/GST, `80%` CNC→MTF EPI, same-day MTF sell/buy block + T+1 MTF proceeds lock, daily weight drift, and Sec 70–74 FIFO Indian tax; `0.00e+00` causality drift):
+Every row below enforces **100% live-verified Zerodha & CBDT Circular 768 rules simultaneously** (`0%` fake RF, single-ISIN `GOLDBEES` FIFO across Pod 1 + Pod 4, `0.04%/day` × exact calendar days incl. weekends/holidays, `₹35.40`/leg CDSL pledge+unpledge, `₹40` RT brok, `0.015%` stamp, `0.005%` sell STT/GST, `80%` CNC→MTF EPI, same-day MTF sell/buy block + T+1 MTF proceeds lock, daily weight drift, Sec 70–74 FIFO Indian tax; **`0.00e+00` full-input causality drift** across `r_cc`, `nifty`, `kite_gold`, and `k5m`):
 
-| Final Shortlist | Horizon | Pre CAGR | Vol | Pre ExSh | **Post CAGR** | **Post ExSh** | **Post MDD** | **Post `₹3L→`** | Role / Status |
+| Final Shortlist (Apples-to-Apples `6y 2021–26` + `10.5y`) | Lev | Pre CAGR | Vol | Pre ExSh | **Post CAGR** | **Post ExSh** | **Post MDD** | **Post `₹3L→`** | Role / Status |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **#1 · `V4 Unified` (`56/24/20 + P3 MTF`, `0%` sweep)** | 6y (`21–26`) | 23.28% | **13.76%** | **1.14** | **18.22%** | **0.82** | **-14.56%** | **₹7.99L** *(2.1× Nifty)* | **PRIMARY ALL-WEATHER CHAMPION** *(best Sharpe & lowest DD)* |
-| **#2 · `V3 Unified` (`70/30 + P3 MTF`, `0%` fake RF)** | 6y (`21–26`) | **24.76%** | 16.04% | 1.07 | **19.50%** | 0.79 | -17.20% | **₹8.51L** *(2.4× Nifty)* | **MAX-CAGR ALTERNATIVE** *(higher vol/DD, no Gold)* |
-| **#3 · `V5A Core` (`56/24/20 + Arb MF`, `0×` Lev, NO P3)** | 10.5y (`16–26`) | 18.30% | 12.74% | 0.89 | **14.74%** | 0.65 | **-20.21%** | **₹13.10L** *(vs ₹9.42L Nifty)* | **ZERO-LEVERAGE ONLY** *(half Nifty MDD; `V5D` Kite ETF = `13.83%`)* |
-| *Benchmark · `Nifty 50` (`NIFTYBEES` B&H)* | 6y / 10.5y | 10.83% / 12.09% | 14.16% / 16.11% | 0.36 / 0.40 | 10.27% / 11.27% | — | -17.23% / -38.44% | ₹5.32L / ₹9.42L | Passive reference (13% deferred LTCG) |
+| **#1 · `V5A Core` (`56/24/20 + Arb MF 6.85%`, NO P3)** | **`0×`** | **23.78%** *(10.5y: 18.27%)* | **13.39%** *(12.72%)* | **1.19** *(0.89)* | **18.72%** *(10.5y: 14.37%)* | **0.86** *(0.62)* | **-15.30%** *(-20.13%)* | **₹8.19L** *(10.5y: ₹12.66L)* | **#1 RISK-ADJUSTED CHAMP** *(Beats V4 Unified at `0×` Lev, `P=80.9%`; Coin T+2 lag caveat)* |
+| **#1B · `V5D Core` (`56/24/20 + LIQUIDCASE`, NO P3)** | **`0×`** | 23.10% *(10.5y: 17.60%)* | **13.39%** *(12.72%)* | 1.15 *(0.85)* | **17.78%** *(10.5y: 13.44%)* | **0.80** *(0.55)* | **-15.78%** *(-21.42%)* | **₹7.82L** *(10.5y: ₹11.59L)* | **#1B 0-DAY-LAG KITE CHAMP** *(Instant 80% EPI on Kite, still beats V4 Unified `P=59.6%`)* |
+| **#2 · `V4 Unified` (`56/24/20 + P3 MTF`, `0%` sweep)** | `2.5×` | 23.28% | 13.76% | 1.14 | **17.68%** | 0.78 | -16.18% | ₹7.78L | **4-POD MTF TRACK** *(Shadow benchmark vs `0×` Core; Pod 3 adds `+0.91%/yr` over 6y V4 Core `16.77%`)* |
+| **#3 · `V3 Unified` (`70/30 + P3 MTF`, `0%` fake RF)** | `2.5×` | **24.77%** | 16.04% | 1.07 | **19.51%** | 0.79 | -17.20% | **₹8.51L** | **MAX-CAGR AGGRESSIVE** *(Highest raw CAGR, highest vol/DD, no Gold)* |
+| *Benchmark · `Nifty 50` (`NIFTYBEES` B&H)* | `1×` | 10.83% *(10.5y: 12.09%)* | 14.16% *(16.11%)* | 0.36 *(0.40)* | 10.27% *(10.5y: 11.27%)* | — | -17.23% *(-38.44%)* | ₹5.32L *(10.5y: ₹9.42L)* | Passive reference (13% deferred LTCG) |
 
-*Permanently eliminated in Unified at `₹3L` (all lost Post-Tax under live-verified Zerodha rules): Unified `LIQUIDCASE` `40%` Res (`18.11%`), JIT `LIQUIDCASE` (`17.93%`), Coin Arbitrage MF (`T+2/T+3` lag), Pod 2 `1.5×`/`2.0×` MTF (`P=0.2%–29.3%`), Dual Metals `SILVERBEES` (`P=31.7%`), and all 37 NSE intraday variants.*
+*Permanently eliminated in Unified at `₹3L` (all lost Post-Tax under live-verified Zerodha rules): Unified `LIQUIDCASE` `40%` Res (`17.58%`), JIT `LIQUIDCASE` (`17.42%`), Weekday-Only Pod 3 (`16.88%` V4 / `18.18%` V3), Pod 2 `1.5×`/`2.0×` MTF, Dual Metals `SILVERBEES`, and all 37 NSE intraday variants. At `₹15L–₹20L+`, SEBI 50:50 compliant F&O collateral (**50% `LIQUIDCASE`/T-Bills Cash-Equiv + 50% `V5A`/Equities Non-Cash**) unlocks 1-lot `NIFTY` Futures (`₹18L`) with zero MTF interest.*
 
 ---
 
