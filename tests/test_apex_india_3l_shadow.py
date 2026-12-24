@@ -2017,3 +2017,86 @@ def test_60_v5a_core_and_passive_80_20_shadow_tracks_zero_pod3_mtf(tmp_path, mon
     pas_d2 = vb.load_broker_state(state_path)["tracks"]["PASSIVE_80_20"]
     assert {s: p["qty"] for s, p in pas_d2["positions"].items()} == pas_qty_d1
     assert r1["nav_entry"]["ltcg15_nav_inr"] > 0 and r1["nav_entry"]["v5a_nav_inr"] > 0 and r1["nav_entry"]["passive_nav_inr"] > 0
+
+
+def test_61_special_situations_radar_buyback_gate_and_demerger_detection():
+    """Proves Post-Budget 2026 Buyback Tender gate rejects open-market/low-premium deals and computes exact <₹1.85L cap & p_BE."""
+    import src.special_situations_radar as ssr
+
+    # 1. Open-Market buyback MUST be rejected
+    rej_om = ssr.evaluate_buyback_opportunity("TCS", "Buyback of shares through Open Market route at Rs. 4,500", "2026-08-15", ltp=3600.0)
+    assert rej_om["passed_gate"] is False
+    assert rej_om["reason"] == "REJECTED_OPEN_MARKET_NO_RETAIL_QUOTA"
+
+    # 2. Low-premium (<12%) Tender Offer MUST be rejected
+    rej_low = ssr.evaluate_buyback_opportunity("INFY", "Buyback of Equity Shares via Tender Offer at Rs. 1,620/-", "2026-08-15", ltp=1500.0)
+    assert rej_low["passed_gate"] is False
+    assert "PREMIUM_BELOW_12PCT" in rej_low["reason"]
+
+    # 3. Qualifying Fixed-Price Tender Buyback (+20% premium, 60% acceptance) MUST pass with safe <₹1.85L qty cap
+    ok_bb = ssr.evaluate_buyback_opportunity(
+        "WIPRO",
+        "Buyback of Equity Shares via Tender Offer at Rs. 1,200/-",
+        "2026-09-10",
+        ltp=1000.0,
+        est_acceptance=0.60,
+    )
+    assert ok_bb["passed_gate"] is True
+    assert ok_bb["premium_pct"] == 20.0
+    assert ok_bb["safe_max_qty"] == 185  # floor(185,000 / 1,000)
+    assert ok_bb["safe_notional_inr"] <= 185_000.0
+    assert ok_bb["breakeven_acceptance_pct"] < 30.0
+    assert ok_bb["est_post_tax_ret_pct"] > 5.0
+    card = ssr.format_deal_card_telegram(ok_bb)
+    assert "WIPRO" in card and "Zerodha Console" in card
+
+    # 4. Demerger detection MUST warn against buying parent on Ex-Date
+    dem = ssr.evaluate_demerger_opportunity("ITC", "Demerger of Hotels Business under Scheme of Arrangement", "2026-09-20")
+    assert dem["passed_gate"] is True
+    dem_card = ssr.format_deal_card_telegram(dem)
+    assert "DO NOT BUY PARENT ON EX-DATE" in dem_card
+
+
+def test_62_special_situations_radar_dedup_and_daemon_slot_1910(tmp_path, monkeypatch):
+    """Proves Special-Situations Radar deduplicates alerts across runs and integrates with daemon 19:10 IST slot."""
+    import src.apex_india_daemon as dm
+    import src.special_situations_radar as ssr
+
+    sent: list[str] = []
+    monkeypatch.setattr(ssr, "send_telegram_alert", lambda msg: sent.append(msg))
+
+    fake_records = [
+        {"symbol": "WIPRO", "subject": "Buyback of Equity Shares via Tender Offer at Rs. 1,200/-", "exDate": "2026-09-10"},
+        {"symbol": "TCS", "subject": "Buyback through Open Market at Rs. 4,800/-", "exDate": "2026-09-11"},
+        {"symbol": "ITC", "subject": "Demerger of Hotels Business", "exDate": "2026-09-20"},
+    ]
+    seen_path = tmp_path / "seen.json"
+    events_path = tmp_path / "events.jsonl"
+
+    r1 = ssr.run_special_situations_scan(
+        send_telegram=True,
+        seen_path=seen_path,
+        events_path=events_path,
+        records_override=fake_records,
+        ltps_override={"WIPRO": 1000.0, "TCS": 3600.0},
+    )
+    assert r1["candidates_found"] == 2  # WIPRO tender + ITC demerger (TCS open market rejected)
+    assert r1["new_alerts_sent"] == 2
+    assert len(sent) == 2
+
+    # Second run with same records MUST send 0 duplicate alerts
+    r2 = ssr.run_special_situations_scan(
+        send_telegram=True,
+        seen_path=seen_path,
+        events_path=events_path,
+        records_override=fake_records,
+        ltps_override={"WIPRO": 1000.0, "TCS": 3600.0},
+    )
+    assert r2["new_alerts_sent"] == 0
+    assert len(sent) == 2
+
+    # Daemon 19:10 IST slot calls run_special_situations_scan cleanly
+    called: list[bool] = []
+    monkeypatch.setattr(dm, "run_special_situations_scan", lambda **kw: called.append(True) or {"new_alerts_sent": 0})
+    dm._execute_slot("19:10", "2026-12-24")
+    assert called == [True]

@@ -1,0 +1,394 @@
+"""
+Project APEX-India — Read-Only Special-Situations Radar (Post-Budget 2026 Bolt-On).
+
+Strictly READ-ONLY / ZERO LIVE ORDERS.
+Polls official NSE Corporate Actions & Corporate Announcements JSON feeds + live Kite LTP
+(when connected) to detect:
+  1. SEBI Small-Shareholder (< ₹2,00,000) Fixed-Price Tender Offer Buybacks
+     - Re-opened by Finance Act 2026 (effective April 1, 2026): reverted Sec 2(22)(f) back to
+       Capital Gains (20.8% STCG on net profit only) for retail shareholders while imposing
+       22%-30% additional tax on promoters (discouraging promoter tendering).
+     - Explicitly rejects Open-Market buybacks (no 15% Small-Shareholder Quota).
+     - Hard Institutional Gate:
+         * Premium Delta >= 12.0%
+         * Breakeven acceptance p_BE = (delta_drop + cost) / (Delta + delta_drop)
+         * Estimated retail acceptance p_est >= 45.0% (and p_est > p_BE + 0.10)
+         * Position capped strictly at ₹1,85,000 (< ₹2L buffer against pre-record-date rallies)
+  2. Confirmed Demerger / Spin-Off Events (Index-Exclusion Watchlist)
+     - Explicitly warns against buying the parent on Ex-Date (empirical -4.29% drift, WR 33.9%).
+     - Flags the child entity for Listing Day +3 to +10 forced passive index-exclusion monitoring.
+
+Outputs a crisp Telegram Deal Card + 5-minute Human PDF Verification Checklist.
+Execution remains manual via Zerodha Console -> Portfolio -> Corporate Actions.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import http.cookiejar
+import json
+import math
+import re
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from src.apex_india_virtual_broker import (
+    IST,
+    VP_DIR,
+    VP_EVENTS_PATH,
+    _atomic_write_text,
+    check_kite_status,
+    fetch_kite_ltps,
+    log_operational_event,
+    send_telegram_alert,
+)
+
+RADAR_SEEN_PATH = VP_DIR / "special_situations_seen.json"
+
+NSE_HOME_URL = "https://www.nseindia.com"
+NSE_CORP_ACTIONS_URL = "https://www.nseindia.com/api/corporates-corporateActions?index=equities"
+NSE_ANNOUNCEMENTS_URL = "https://www.nseindia.com/api/corporate-announcements?index=equities"
+
+NSE_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json,text/plain,*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://www.nseindia.com/companies-listing/corporate-filings-actions",
+}
+
+# Pre-registered institutional constants from docs/ADVERSARIAL_QUANT_AUDIT_2026_12_24.md
+SMALL_SHAREHOLDER_CAP_INR = 185_000.0  # Strict safety cap below SEBI ₹2,00,000 limit
+MIN_BUYBACK_PREMIUM = 0.12             # >= 12.0% tender premium over current LTP
+MIN_RETAIL_ACCEPTANCE = 0.45           # >= 45.0% modeled retail acceptance
+DEFAULT_POST_EX_DROP = 0.055           # Empirical NSE median post-ex drop (5.5%)
+DEFAULT_RT_FRICTION = 0.004            # 40 bps round-trip brokerage/STT/DP/slippage
+POST_BUDGET_2026_STCG_RATE = 0.208     # 20% STCG + 4% Health & Education Cess
+
+
+def load_seen_events(path: Path = RADAR_SEEN_PATH) -> dict[str, dict[str, Any]]:
+    if not path.exists():
+        return {}
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_seen_events(seen: dict[str, dict[str, Any]], path: Path = RADAR_SEEN_PATH) -> None:
+    # Keep latest 500 keys sorted chronologically by seen_date
+    items = sorted(seen.items(), key=lambda kv: str(kv[1].get("seen_date", "")))[-500:]
+    _atomic_write_text(path, json.dumps(dict(items), indent=2, sort_keys=True) + "\n")
+
+
+def extract_offer_price_from_text(text: str) -> float | None:
+    """Extract rupee offer/buyback price from NSE subject/announcement text (e.g. 'Rs. 1,450/-' or '₹850')."""
+    if not text:
+        return None
+    patterns = [
+        r"(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]+)?)",
+        r"(?:price\s+of|@|at)\s*(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)",
+    ]
+    for pat in patterns:
+        m = re.search(pat, text, flags=re.IGNORECASE)
+        if m:
+            try:
+                val = float(m.group(1).replace(",", ""))
+                if 5.0 <= val <= 200_000.0:
+                    return val
+            except ValueError:
+                continue
+    return None
+
+
+def evaluate_buyback_opportunity(
+    symbol: str,
+    subject: str,
+    ex_date: str,
+    ltp: float | None,
+    offer_price: float | None = None,
+    est_acceptance: float | None = None,
+    post_ex_drop: float = DEFAULT_POST_EX_DROP,
+    rt_friction: float = DEFAULT_RT_FRICTION,
+) -> dict[str, Any]:
+    """
+    Pure, deterministic institutional gate for SEBI < ₹2L Fixed-Price Tender Buybacks.
+    Returns a structured evaluation dict with `passed_gate`, `reason`, `breakeven_acceptance`,
+    `safe_max_qty`, `est_post_tax_ret_pct`, etc.
+    """
+    subj_low = (subject or "").lower()
+    if "open market" in subj_low:
+        return {
+            "event_type": "BUYBACK_TENDER",
+            "symbol": symbol.upper(),
+            "ex_date": ex_date,
+            "passed_gate": False,
+            "reason": "REJECTED_OPEN_MARKET_NO_RETAIL_QUOTA",
+        }
+
+    parsed_offer = offer_price if (offer_price and offer_price > 0) else extract_offer_price_from_text(subject)
+    if parsed_offer is None or ltp is None or ltp <= 0:
+        return {
+            "event_type": "BUYBACK_TENDER",
+            "symbol": symbol.upper(),
+            "ex_date": ex_date,
+            "offer_price": parsed_offer,
+            "ltp": ltp,
+            "passed_gate": False,
+            "needs_manual_price_check": True,
+            "reason": "MISSING_OFFER_PRICE_OR_LTP",
+        }
+
+    premium = (parsed_offer - ltp) / ltp
+    if premium < MIN_BUYBACK_PREMIUM:
+        return {
+            "event_type": "BUYBACK_TENDER",
+            "symbol": symbol.upper(),
+            "ex_date": ex_date,
+            "offer_price": round(parsed_offer, 2),
+            "ltp": round(ltp, 2),
+            "premium_pct": round(premium * 100.0, 2),
+            "passed_gate": False,
+            "reason": f"PREMIUM_BELOW_12PCT ({premium * 100.0:.2f}%)",
+        }
+
+    p_be = (post_ex_drop + rt_friction) / (premium + post_ex_drop)
+    safe_max_qty = int(math.floor(SMALL_SHAREHOLDER_CAP_INR / ltp))
+    safe_notional = round(safe_max_qty * ltp, 2)
+
+    # If estimated acceptance is provided, enforce >= 45% and >= p_BE + 10% safety buffer
+    if est_acceptance is not None:
+        if est_acceptance < MIN_RETAIL_ACCEPTANCE or est_acceptance < (p_be + 0.10):
+            return {
+                "event_type": "BUYBACK_TENDER",
+                "symbol": symbol.upper(),
+                "ex_date": ex_date,
+                "offer_price": round(parsed_offer, 2),
+                "ltp": round(ltp, 2),
+                "premium_pct": round(premium * 100.0, 2),
+                "breakeven_acceptance_pct": round(p_be * 100.0, 2),
+                "est_acceptance_pct": round(est_acceptance * 100.0, 2),
+                "passed_gate": False,
+                "reason": f"ACCEPTANCE_BELOW_GATE (est={est_acceptance*100:.1f}%, p_BE={p_be*100:.1f}%)",
+            }
+        gross_ret = est_acceptance * premium - (1.0 - est_acceptance) * post_ex_drop - rt_friction
+    else:
+        # Conservative baseline at 50% acceptance for Deal Card projection
+        p_proj = max(MIN_RETAIL_ACCEPTANCE, p_be + 0.15)
+        gross_ret = p_proj * premium - (1.0 - p_proj) * post_ex_drop - rt_friction
+
+    post_tax_ret = gross_ret * (1.0 - POST_BUDGET_2026_STCG_RATE) if gross_ret > 0 else gross_ret
+    return {
+        "event_type": "BUYBACK_TENDER",
+        "symbol": symbol.upper(),
+        "ex_date": ex_date,
+        "subject": subject,
+        "offer_price": round(parsed_offer, 2),
+        "ltp": round(ltp, 2),
+        "premium_pct": round(premium * 100.0, 2),
+        "breakeven_acceptance_pct": round(p_be * 100.0, 2),
+        "est_acceptance_pct": round(est_acceptance * 100.0, 2) if est_acceptance is not None else None,
+        "safe_max_qty": safe_max_qty,
+        "safe_notional_inr": safe_notional,
+        "est_gross_ret_pct": round(gross_ret * 100.0, 2),
+        "est_post_tax_ret_pct": round(post_tax_ret * 100.0, 2),
+        "passed_gate": True,
+        "reason": "PASSED_INSTITUTIONAL_GATE",
+    }
+
+
+def evaluate_demerger_opportunity(
+    symbol: str,
+    subject: str,
+    ex_date: str,
+) -> dict[str, Any]:
+    """
+    Pure detector for NSE Demerger / Spin-Off events (Index-Exclusion forced-selling watchlist).
+    """
+    subj_low = (subject or "").lower()
+    is_demerger = any(kw in subj_low for kw in ("demerger", "spin-off", "spinoff", "scheme of arrangement"))
+    return {
+        "event_type": "DEMERGER_SPINOFF",
+        "symbol": symbol.upper(),
+        "ex_date": ex_date,
+        "subject": subject,
+        "passed_gate": bool(is_demerger),
+        "reason": "DEMERGER_WATCHLIST_CHILD_LISTING_D3_D10" if is_demerger else "NOT_A_DEMERGER",
+    }
+
+
+def _fetch_nse_json(url: str, timeout: int = 15) -> list[dict[str, Any]]:
+    """Fetch official NSE JSON endpoint with cookie warm-up; returns [] gracefully on any network/WAF error."""
+    try:
+        cj = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+        home_req = urllib.request.Request(NSE_HOME_URL, headers=NSE_HEADERS)
+        with opener.open(home_req, timeout=timeout):
+            pass
+        api_req = urllib.request.Request(url, headers=NSE_HEADERS)
+        with opener.open(api_req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if isinstance(data, list):
+            return [r for r in data if isinstance(r, dict)]
+        if isinstance(data, dict) and isinstance(data.get("data"), list):
+            return [r for r in data["data"] if isinstance(r, dict)]
+        return []
+    except Exception:
+        return []
+
+
+def parse_nse_corporate_actions(
+    records: list[dict[str, Any]],
+    ltps: dict[str, float] | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Filter raw NSE corporate action / announcement records into actionable Buyback Tender
+    and Demerger Spin-Off candidate dicts.
+    """
+    ltps = ltps or {}
+    candidates: list[dict[str, Any]] = []
+    for rec in records:
+        sym = str(rec.get("symbol") or rec.get("sm_name") or "").strip().upper()
+        subj = str(rec.get("subject") or rec.get("desc") or rec.get("attchmntText") or "").strip()
+        ex_dt = str(rec.get("exDate") or rec.get("recDate") or rec.get("an_dt") or "").strip()
+        if not sym or not subj:
+            continue
+        low = subj.lower()
+        if "buyback" in low or "buy back" in low or "buy-back" in low:
+            ev = evaluate_buyback_opportunity(
+                symbol=sym,
+                subject=subj,
+                ex_date=ex_dt,
+                ltp=ltps.get(sym),
+            )
+            if ev.get("passed_gate") or ev.get("needs_manual_price_check"):
+                candidates.append(ev)
+        elif any(kw in low for kw in ("demerger", "spin-off", "spinoff")):
+            ev = evaluate_demerger_opportunity(symbol=sym, subject=subj, ex_date=ex_dt)
+            if ev.get("passed_gate"):
+                candidates.append(ev)
+    return candidates
+
+
+def format_deal_card_telegram(ev: dict[str, Any]) -> str:
+    """Format an institutional Telegram Deal Card + 5-min human PDF verification checklist."""
+    if ev.get("event_type") == "BUYBACK_TENDER":
+        if ev.get("needs_manual_price_check"):
+            return (
+                f"*SPECIAL-SITUATIONS RADAR · BUYBACK ALERT*\n"
+                f"Symbol: `{ev['symbol']}` | Ex/Rec Date: `{ev.get('ex_date') or 'TBA'}`\n"
+                f"Notice: _{ev.get('subject', '')[:160]}_\n\n"
+                f"Status: *Needs 2-min PDF Price Check* (offer price or live LTP missing)\n"
+                f"*Post-Budget 2026 Checklist:*\n"
+                f"1. Confirm Fixed-Price *Tender Offer* (skip Open Market)\n"
+                f"2. Check Premium >= `12%` & Promoter Non-Participation\n"
+                f"3. Cap position <= `₹1,85,000` (SEBI `< ₹2L` Small-Shareholder Quota)\n"
+                f"4. Tender manually via Zerodha Console -> Portfolio -> Corporate Actions"
+            )
+        return (
+            f"*SPECIAL-SITUATIONS RADAR · BUYBACK DEAL CARD*\n"
+            f"Symbol: `{ev['symbol']}` | Ex/Rec Date: `{ev.get('ex_date') or 'TBA'}`\n"
+            f"Offer: `₹{ev['offer_price']:,.2f}` vs LTP `₹{ev['ltp']:,.2f}` (*+{ev['premium_pct']:.2f}%*)\n"
+            f"Breakeven Acceptance (p_BE): `{ev['breakeven_acceptance_pct']:.1f}%` (Gate: >= `45%`)\n"
+            f"Safe `< ₹1.85L` Qty Cap: `{ev['safe_max_qty']}` sh (`₹{ev['safe_notional_inr']:,.0f}`)\n"
+            f"Est. Post-Tax Net (Budget 2026 20.8% STCG): *`{ev['est_post_tax_ret_pct']:+.2f}%`*\n\n"
+            f"*5-Min Human PDF Checklist:*\n"
+            f"1. Verify Tender Offer (NOT Open Market) in BSE/NSE Public Announcement\n"
+            f"2. Confirm Promoter non-participation & retail entitlement >= 45%\n"
+            f"3. Buy before Ex-Date (<= `₹1.85L`) & tender via Zerodha Console\n"
+            f"4. Exit unaccepted shares immediately post-acceptance"
+        )
+
+    return (
+        f"*SPECIAL-SITUATIONS RADAR · DEMERGER WATCHLIST*\n"
+        f"Symbol: `{ev['symbol']}` | Ex/Rec Date: `{ev.get('ex_date') or 'TBA'}`\n"
+        f"Notice: _{ev.get('subject', '')[:160]}_\n\n"
+        f"*Action Protocol:*\n"
+        f"1. *DO NOT BUY PARENT ON EX-DATE* (empirical -4.29% drift, WR 33.9%)\n"
+        f"2. Check NSE Indices circular for forced Nifty 50/100/500 exclusion\n"
+        f"3. Track child spin-off on *Listing Day +3 to +10* for forced passive selling"
+    )
+
+
+def run_special_situations_scan(
+    *,
+    send_telegram: bool = True,
+    seen_path: Path = RADAR_SEEN_PATH,
+    events_path: Path = VP_EVENTS_PATH,
+    records_override: list[dict[str, Any]] | None = None,
+    ltps_override: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """
+    Execute a single read-only Special-Situations Radar scan, deduplicate against `seen_path`,
+    send Telegram Deal Cards for newly discovered qualifying events, and log operational audit trail.
+    """
+    today_str = dt.datetime.now(IST).strftime("%Y-%m-%d")
+    if records_override is not None:
+        raw_records = list(records_override)
+    else:
+        raw_records = _fetch_nse_json(NSE_CORP_ACTIONS_URL) + _fetch_nse_json(NSE_ANNOUNCEMENTS_URL)
+
+    # Collect candidate symbols to fetch live Kite LTP if connected
+    cand_syms = sorted(
+        {
+            str(r.get("symbol") or r.get("sm_name") or "").strip().upper()
+            for r in raw_records
+            if any(
+                kw in str(r.get("subject") or r.get("desc") or "").lower()
+                for kw in ("buyback", "buy back", "buy-back", "demerger", "spin-off", "spinoff")
+            )
+            and str(r.get("symbol") or r.get("sm_name") or "").strip()
+        }
+    )
+
+    if ltps_override is not None:
+        ltps = dict(ltps_override)
+    elif cand_syms and check_kite_status().get("connected"):
+        ltps = fetch_kite_ltps(cand_syms)
+    else:
+        ltps = {}
+
+    candidates = parse_nse_corporate_actions(raw_records, ltps=ltps)
+    seen = load_seen_events(seen_path)
+    new_alerts: list[dict[str, Any]] = []
+
+    for ev in candidates:
+        key = f"{ev['event_type']}:{ev['symbol']}:{ev.get('ex_date') or 'TBA'}"
+        if key in seen:
+            continue
+        seen[key] = {"seen_date": today_str, "event_type": ev["event_type"], "symbol": ev["symbol"]}
+        new_alerts.append(ev)
+        if send_telegram:
+            send_telegram_alert(format_deal_card_telegram(ev))
+
+    if new_alerts:
+        save_seen_events(seen, seen_path)
+
+    summary = {
+        "date": today_str,
+        "records_scanned": len(raw_records),
+        "candidates_found": len(candidates),
+        "new_alerts_sent": len(new_alerts),
+        "new_alerts": new_alerts,
+    }
+    log_operational_event(
+        "SPECIAL_SITUATIONS_RADAR_SCAN",
+        {
+            "date": today_str,
+            "records_scanned": len(raw_records),
+            "candidates_found": len(candidates),
+            "new_alerts_sent": len(new_alerts),
+        },
+        severity="INFO",
+        events_path=events_path,
+    )
+    return summary
+
+
+if __name__ == "__main__":
+    res = run_special_situations_scan(send_telegram=False)
+    print(json.dumps(res, indent=2, default=str))

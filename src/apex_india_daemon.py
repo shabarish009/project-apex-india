@@ -54,6 +54,7 @@ from src.apex_india_virtual_broker import (
     send_telegram_alert,
 )
 from src.nse_holidays import is_nse_trading_day
+from src.special_situations_radar import run_special_situations_scan
 
 SCHEDULE_STATE_PATH = VP_DIR / "daemon_schedule_state.json"
 
@@ -65,6 +66,7 @@ SCHEDULE_WINDOWS: tuple[tuple[str, str, str], ...] = (
     ("09:20", "09:20", "09:30"),
     ("15:20", "15:20", "15:28"),
     ("19:00", "19:00", "19:30"),
+    ("19:10", "19:10", "19:40"),
 )
 
 
@@ -183,10 +185,20 @@ def handle_telegram_message(text: str) -> None:
         as_of = state.get("last_bhavcopy_date") or dt.datetime.now(IST).strftime("%Y-%m-%d")
         v4 = compute_track_valuation(state["tracks"]["V4_4POD"], ltps, as_of)
         v3 = compute_track_valuation(state["tracks"]["V3_FROZEN"], ltps, as_of)
+        extra_lines: list[str] = []
+        for tk_key, tk_lbl in (
+            ("APEX_LTCG_15", "#1 APEX-LTCG-15 (0×)"),
+            ("V5A_CORE", "#2 V5A Core (0× Arb)"),
+            ("PASSIVE_80_20", "Passive 80/20 B&H"),
+        ):
+            if tk_key in state["tracks"]:
+                val = compute_track_valuation(state["tracks"][tk_key], ltps, as_of)
+                extra_lines.append(f"*{tk_lbl}:* `₹{val['nav_inr']:,.0f}` (`{val['total_return_pct']:+.2f}%`)")
+        extra_block = ("\n" + "\n".join(extra_lines)) if extra_lines else ""
         k_txt = f"LIVE (`NIFTY {ks.get('nifty50_ltp')}`)" if ks.get("connected") else "EXPIRED (send `/login`)"
         send_telegram_alert(
             f"*APEX-INDIA LIVE STATUS* (`{as_of}`)\n"
-            f"Kite API: {k_txt}\n\n"
+            f"Kite API: {k_txt}{extra_block}\n\n"
             f"*4-Pod v4.0:* `₹{v4['nav_inr']:,.0f}` (`{v4['total_return_pct']:+.2f}%`)\n"
             f"  • Settled Cash: `₹{v4['free_cash_inr']:,.0f}` | T+1 Unsettled: `₹{v4['unsettled_cash_inr']:,.0f}`\n"
             f"  • Blocked MTF: `₹{v4['blocked_mtf_margin_inr']:,.0f}`\n"
@@ -194,6 +206,16 @@ def handle_telegram_message(text: str) -> None:
             + ", ".join(f"{h['symbol']}({h['qty']})" for h in v4["holdings"][:10])
             + f"\n\n*Frozen v3.0:* `₹{v3['nav_inr']:,.0f}` (`{v3['total_return_pct']:+.2f}%`)"
         )
+        return
+
+    # 3b. On-demand /radar Special-Situations scan
+    if low.startswith("/radar"):
+        res = run_special_situations_scan(send_telegram=True)
+        if res["new_alerts_sent"] == 0:
+            send_telegram_alert(
+                f"*Special-Situations Radar* (`{res['date']}`)\n"
+                f"Scanned `{res['records_scanned']}` NSE corporate notices — `0` new qualifying Tender Buyback or Demerger alerts."
+            )
         return
 
     # 4. On-demand /dashboard 1-tap 5-min single-use login link for phone / remote browser
@@ -321,9 +343,13 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                     "results/virtual_platform/virtual_broker_state.json",
                     "results/virtual_platform/virtual_blotter_v3.jsonl",
                     "results/virtual_platform/virtual_blotter_v4.jsonl",
+                    "results/virtual_platform/virtual_blotter_apex_ltcg_15.jsonl",
+                    "results/virtual_platform/virtual_blotter_v5a_core.jsonl",
+                    "results/virtual_platform/virtual_blotter_passive_80_20.jsonl",
                     "results/virtual_platform/virtual_nav_history.jsonl",
                     f"results/virtual_platform/daily_snapshots/{ym}/{dstr}_eod_snapshot.json",
                 ]
+                vp_files = [f for f in vp_files if (REPO / f).exists()]
                 subprocess.run(["git", "add", *vp_files], cwd=str(REPO), capture_output=True, text=True, timeout=30)
                 st = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=str(REPO), timeout=15)
                 if st.returncode != 0:
@@ -341,6 +367,13 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                         log_operational_event("EOD_GITHUB_BACKUP_FAIL", {"date": dstr, "error": (push.stderr or "")[-200:]}, severity="WARNING", events_path=VP_EVENTS_PATH)
             except Exception as e:
                 log_operational_event("EOD_GITHUB_BACKUP_ERROR", {"date": dstr, "error": str(e)[:200]}, severity="WARNING", events_path=VP_EVENTS_PATH)
+        return
+
+    if slot_id == "19:10":
+        try:
+            run_special_situations_scan(send_telegram=True)
+        except Exception as e:
+            log_operational_event("DAEMON_1910_RADAR_ERROR", {"date": dstr, "error": str(e)[:200]}, severity="WARNING", events_path=VP_EVENTS_PATH)
         return
 
 
