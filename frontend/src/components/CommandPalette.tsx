@@ -21,7 +21,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onNavigate, onT
   if (!open) return null;
 
   const actions = [
-    { label: 'Switch Portfolio -> Core + Buybacks (2 Demats)', hint: '2D', run: () => onMode('dual') },
+    { label: 'Switch Portfolio -> Core + Buybacks (Zerodha)', hint: 'PLAN', run: () => onMode('dual') },
     { label: 'Switch Portfolio -> LTCG-15 (1 Demat)', hint: '1D', run: () => onTrack('APEX_LTCG_15') },
     { label: 'Switch Portfolio -> V5A Only (1 Demat)', hint: '1D', run: () => onTrack('V5A_CORE') },
     { label: 'Switch Portfolio -> V4 MTF (1 Demat)', hint: '1D', run: () => onTrack('V4_4POD') },

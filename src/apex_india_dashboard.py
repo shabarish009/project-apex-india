@@ -2689,6 +2689,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(build_dual_demat_state(snap))
             return
 
+        if path == "/api/notifications/prefs":
+            if not self._is_authenticated():
+                self._send_json({"ok": False, "error": "Authentication required"}, code=401)
+                return
+            from src.notification_prefs import load_notification_prefs
+
+            self._send_json({"ok": True, "prefs": load_notification_prefs()})
+            return
+
         if path == "/api/webauthn/passkeys":
             if not self._is_authenticated():
                 self._send_json({"ok": False, "error": "Authentication required"}, code=401)
@@ -2885,6 +2894,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(exchange_kite_request_token(str(body.get("request_token", ""))))
         elif path == "/api/dual_demat/deal":
             from src.dual_demat_2d import build_dual_demat_state, record_dual_demat_deal
+            from src.notification_prefs import should_notify
 
             try:
                 snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=5.0)
@@ -2900,11 +2910,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     funding_source=str(body.get("funding_source", "DEMAT1_ARB_MF")),
                     demat1_holdings=v5a_holdings,
                 )
+                if should_notify("DUAL_2D", "order_fills"):
+                    try:
+                        send_telegram_alert(
+                            f"*APEX-INDIA Buyback Logged*\n"
+                            f"Stock: `{deal['symbol']}` · `{deal['qty']}` sh @ `₹{deal['buy_price']:,.2f}` "
+                            f"(`₹{deal['deployed_inr']:,.0f}`)\nEx-Date: `{deal['ex_date']}`"
+                        )
+                    except Exception:
+                        pass
                 self._send_json({"ok": True, "deal": deal, "dual_state": build_dual_demat_state(snap)})
             except (ValueError, TypeError) as exc:
                 self._send_json({"ok": False, "error": str(exc)}, code=400)
         elif path == "/api/dual_demat/settle":
             from src.dual_demat_2d import build_dual_demat_state, settle_dual_demat_deal
+            from src.notification_prefs import should_notify
 
             try:
                 settled = settle_dual_demat_deal(
@@ -2914,10 +2934,39 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     unaccepted_exit_price=float(body.get("unaccepted_exit_price", 0.0)),
                     charges_inr=float(body.get("charges_inr", 120.0)),
                 )
+                if should_notify("DUAL_2D", "order_fills"):
+                    try:
+                        send_telegram_alert(
+                            f"*APEX-INDIA Buyback Settled*\n"
+                            f"Stock: `{settled['symbol']}` · Accepted `{settled['accepted_qty']}` / Returned `{settled['unaccepted_qty']}`\n"
+                            f"Net Profit (After 20.8% Tax): `₹{settled['net_post_tax_pnl_inr']:+,.2f}`"
+                        )
+                    except Exception:
+                        pass
                 snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=5.0)
                 self._send_json({"ok": True, "settled": settled, "dual_state": build_dual_demat_state(snap)})
             except (ValueError, TypeError) as exc:
                 self._send_json({"ok": False, "error": str(exc)}, code=400)
+        elif path == "/api/notifications/prefs":
+            from src.notification_prefs import save_notification_prefs
+
+            prefs = save_notification_prefs(body if isinstance(body, dict) else {})
+            self._send_json({"ok": True, "prefs": prefs})
+        elif path == "/api/notifications/test":
+            from src.notification_prefs import load_notification_prefs
+
+            prefs = load_notification_prefs()
+            enabled_strats = [k for k, v in prefs["strategies"].items() if v]
+            ok = send_telegram_alert(
+                f"*APEX-INDIA Test Notification*\n"
+                f"Notifications are active for: `{', '.join(enabled_strats) or 'None'}`."
+            )
+            self._send_json(
+                {
+                    "ok": bool(ok),
+                    "message": "Test notification sent to Telegram!" if ok else "Telegram credentials not configured on server.",
+                }
+            )
         elif path == "/api/run_cycle":
             # Default to safe read-only eod_sync so UI taps can NEVER trigger accidental off-schedule trades
             req_mode = str(body.get("cycle_mode") or "eod_sync")

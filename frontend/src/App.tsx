@@ -18,6 +18,7 @@ import { PositionDrawer } from './components/PositionDrawer';
 import { SessionTimeline } from './components/SessionTimeline';
 import { Pod3Radar } from './components/Pod3Radar';
 import { DualDematCockpit } from './components/DualDematCockpit';
+import { NotificationSettingsCard } from './components/NotificationSettingsCard';
 
 const inr = (v: number, digits = 0) =>
   '₹' + Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -407,14 +408,14 @@ export const App: React.FC = () => {
             }}
           >
             <optgroup label="MY PLAN">
-              <option value="DUAL_2D">Core + Buybacks (2 Demats)</option>
+              <option value="DUAL_2D">Core + Buybacks (Zerodha)</option>
             </optgroup>
             <optgroup label="SHADOW BENCHMARKS">
-              <option value="APEX_LTCG_15">LTCG-15 (1 Demat)</option>
-              <option value="V5A_CORE">V5A Only (1 Demat)</option>
-              <option value="V4_4POD">V4 MTF (1 Demat)</option>
-              <option value="V3_FROZEN">V3 Frozen (1 Demat)</option>
-              <option value="PASSIVE_80_20">80/20 Passive (1 Demat)</option>
+              <option value="APEX_LTCG_15">LTCG-15 (Shadow)</option>
+              <option value="V5A_CORE">V5A Only (Shadow)</option>
+              <option value="V4_4POD">V4 MTF (Shadow)</option>
+              <option value="V3_FROZEN">V3 Frozen (Shadow)</option>
+              <option value="PASSIVE_80_20">80/20 Passive (Shadow)</option>
             </optgroup>
           </select>
         </div>
@@ -490,7 +491,7 @@ export const App: React.FC = () => {
                               : '80/20 Passive'}
                   </span>
                   <span className={`pill ${appMode === 'dual' ? 'pill-cyan' : ''}`}>
-                    {appMode === 'dual' ? '2 Demats' : '1 Demat'}
+                    {appMode === 'dual' ? 'Zerodha Plan' : 'Shadow'}
                   </span>
                 </div>
                 <select
@@ -508,14 +509,14 @@ export const App: React.FC = () => {
                   }}
                 >
                   <optgroup label="MY PLAN">
-                    <option value="DUAL_2D">Core + Buybacks (2 Demats)</option>
+                    <option value="DUAL_2D">Core + Buybacks (Zerodha)</option>
                   </optgroup>
                   <optgroup label="SHADOW BENCHMARKS">
-                    <option value="APEX_LTCG_15">LTCG-15 (1 Demat)</option>
-                    <option value="V5A_CORE">V5A Only (1 Demat)</option>
-                    <option value="V4_4POD">V4 MTF (1 Demat)</option>
-                    <option value="V3_FROZEN">V3 Frozen (1 Demat)</option>
-                    <option value="PASSIVE_80_20">80/20 Passive (1 Demat)</option>
+                    <option value="APEX_LTCG_15">LTCG-15 (Shadow)</option>
+                    <option value="V5A_CORE">V5A Only (Shadow)</option>
+                    <option value="V4_4POD">V4 MTF (Shadow)</option>
+                    <option value="V3_FROZEN">V3 Frozen (Shadow)</option>
+                    <option value="PASSIVE_80_20">80/20 Passive (Shadow)</option>
                   </optgroup>
                 </select>
               </>
@@ -1069,6 +1070,8 @@ export const App: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                <NotificationSettingsCard onToast={showToast} />
 
                 {data.auth_enabled && (
                   <div className="card">

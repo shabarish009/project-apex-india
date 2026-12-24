@@ -383,7 +383,9 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
 
     if slot_id == "19:10":
         try:
-            run_special_situations_scan(send_telegram=True)
+            from src.notification_prefs import should_notify
+
+            run_special_situations_scan(send_telegram=should_notify("DUAL_2D", "buyback_alerts"))
         except Exception as e:
             log_operational_event("DAEMON_1910_RADAR_ERROR", {"date": dstr, "error": str(e)[:200]}, severity="WARNING", events_path=VP_EVENTS_PATH)
         return
