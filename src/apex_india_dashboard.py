@@ -2957,14 +2957,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             prefs = load_notification_prefs()
             enabled_strats = [k for k, v in prefs["strategies"].items() if v]
-            ok = send_telegram_alert(
+            tg_res = send_telegram_alert(
                 f"*APEX-INDIA Test Notification*\n"
                 f"Notifications are active for: `{', '.join(enabled_strats) or 'None'}`."
             )
+            sent_ok = bool(isinstance(tg_res, dict) and tg_res.get("ok"))
+            err_msg = (tg_res.get("error") if isinstance(tg_res, dict) else None) or "Telegram credentials not configured on server."
             self._send_json(
                 {
-                    "ok": bool(ok),
-                    "message": "Test notification sent to Telegram!" if ok else "Telegram credentials not configured on server.",
+                    "ok": sent_ok,
+                    "message": "Test notification sent to Telegram!" if sent_ok else f"Telegram error: {err_msg}",
                 }
             )
         elif path == "/api/run_cycle":

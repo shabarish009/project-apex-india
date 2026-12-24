@@ -1889,21 +1889,40 @@ def run_shadow_cycle(
 
     tg_res = None
     if send_telegram:
-        v4 = summaries["V4_4POD"]
-        v3 = summaries["V3_FROZEN"]
-        reg = (v4.get("regime") or {}).get("label", "N/A")
-        msg = (
-            f"*APEX-INDIA VIRTUAL PLATFORM* (`{trade_date}` · `{cycle_mode}`)\n"
-            f"_Mode: PAPER SHADOW ONLY (Zero Live Orders)_\n\n"
-            f"*4-Pod v4.0:* `₹{v4['nav_inr']:,.0f}` (`{v4['total_return_pct']:+.2f}%`)\n"
-            f"  • Settled Cash: `₹{v4['free_cash_inr']:,.0f}` | T+1 Unsettled: `₹{v4['unsettled_cash_inr']:,.0f}`\n"
-            f"  • Invested: `₹{v4['core_invested_inr']:,.0f}` | Blocked MTF: `₹{v4['blocked_mtf_margin_inr']:,.0f}`\n"
-            f"  • Pod 3 MTF Notional: `₹{v4['pod3_overnight_notional_inr']:,.0f}` | Lev: `{v4['combined_leverage']:.2f}x`\n"
-            f"  • Regime: `{reg}` | Pod 4 Gold: `{'ON' if v4['pod4_gold_active'] else 'TIER-2 LIQUIDCASE'}`\n"
-            f"*Frozen v3.0:* `₹{v3['nav_inr']:,.0f}` (`{v3['total_return_pct']:+.2f}%`)\n"
-            f"*Nifty 50:* `{n50_last:,.1f}` (`{nav_entry['nifty50_ret_pct']:+.2f}%`) | *Fills:* `{len(all_fills)}`"
-        )
-        tg_res = send_telegram_alert(msg, secrets_path)
+        from src.notification_prefs import load_notification_prefs
+
+        prefs = load_notification_prefs()
+        strats = prefs.get("strategies") or {}
+        events = prefs.get("events") or {}
+        enabled_tracks: list[str] = []
+        if strats.get("DUAL_2D") or strats.get("V5A_CORE"):
+            enabled_tracks.append("V5A_CORE")
+        for tk in ("APEX_LTCG_15", "V4_4POD", "V3_FROZEN", "PASSIVE_80_20"):
+            if strats.get(tk):
+                enabled_tracks.append(tk)
+
+        if enabled_tracks:
+            track_labels = {
+                "V5A_CORE": "Core + Buybacks (V5A)",
+                "APEX_LTCG_15": "LTCG-15",
+                "V4_4POD": "V4 MTF",
+                "V3_FROZEN": "V3 Frozen",
+                "PASSIVE_80_20": "80/20 Passive",
+            }
+            lines = [f"*APEX-INDIA* (`{trade_date}` · `{cycle_mode}`)"]
+            for tk in enabled_tracks:
+                if tk in summaries:
+                    s = summaries[tk]
+                    lines.append(f"• *{track_labels.get(tk, tk)}:* `₹{s['nav_inr']:,.0f}` (`{s['total_return_pct']:+.2f}%`)")
+            relevant_fills = [f for f in all_fills if f.get("track") in enabled_tracks]
+            if events.get("order_fills", True) and relevant_fills:
+                lines.append("\n*Filled Orders:*")
+                for fl in relevant_fills[:12]:
+                    lines.append(
+                        f"  • `{fl.get('side')}` `{fl.get('qty')}` `{fl.get('symbol')}` @ `₹{float(fl.get('fill_price_inr') or 0):,.2f}`"
+                    )
+            lines.append(f"\n*Nifty 50:* `{n50_last:,.1f}` (`{nav_entry['nifty50_ret_pct']:+.2f}%`)")
+            tg_res = send_telegram_alert("\n".join(lines), secrets_path)
 
     return {
         "trade_date": trade_date,

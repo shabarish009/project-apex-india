@@ -158,3 +158,19 @@ def test_67_nse_holidays_override_auto_loaded(tmp_path):
     ov.write_text(json.dumps(["2027-03-22"]), encoding="utf-8")
     hols = get_nse_holidays(override_path=ov)
     assert any(str(d.date()) == "2027-03-22" for d in hols)
+
+
+def test_68_notification_prefs_defaults_and_persistence(tmp_path):
+    """Per-strategy notification preferences default safely and persist atomically."""
+    from src.notification_prefs import load_notification_prefs, save_notification_prefs, should_notify
+
+    p = tmp_path / "notification_prefs.json"
+    prefs = load_notification_prefs(p)
+    assert prefs["strategies"]["DUAL_2D"] is True
+    assert prefs["strategies"]["V4_4POD"] is False
+    assert should_notify("DUAL_2D", "order_fills", p) is True
+    assert should_notify("V4_4POD", "order_fills", p) is False
+
+    save_notification_prefs({"strategies": {"V4_4POD": True}, "events": {"order_fills": False}}, p)
+    assert should_notify("V4_4POD", "order_fills", p) is False
+    assert should_notify("V4_4POD", "buyback_alerts", p) is True
