@@ -1155,15 +1155,16 @@ export const App: React.FC = () => {
       <CommandPalette
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
-        onNavigate={(v) => {
-          handleModeChange('single');
-          setView(v);
-        }}
+        onNavigate={(v) => setView(v)}
         onTrack={(t) => {
           handleModeChange('single');
           setTrack(t);
+          if (view === 'system') setView('overview');
         }}
-        onMode={handleModeChange}
+        onMode={(m) => {
+          handleModeChange(m);
+          if (view === 'system') setView('overview');
+        }}
         onSyncEod={handleSyncEod}
       />
 

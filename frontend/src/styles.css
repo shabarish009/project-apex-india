@@ -107,9 +107,10 @@ html, body {
 }
 .mobile-only-picker {
   display: none;
-  max-width: 210px;
-  padding: 6px 8px;
-  font-size: 12px;
+  width: 100%;
+  max-width: 100%;
+  padding: 8px 10px;
+  font-size: 16px;
 }
 @media (max-width: 900px) {
   .desktop-only-heading {
@@ -117,6 +118,9 @@ html, body {
   }
   .mobile-only-picker {
     display: block;
+  }
+  .input {
+    font-size: 16px;
   }
 }
 
