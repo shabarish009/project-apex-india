@@ -1189,11 +1189,12 @@ def _execute_virtual_rebalance(
             px = float(targets[sym]["price"]) if sym in targets else float(
                 (market_prices or {}).get(sym, pos[sym].get("last_price", pos[sym]["avg_price"]))
             )
+            is_arb_mf = sym == "ARB_FUND_V5"
             is_etf = sym in ("GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "MON100", "LIQUIDCASE", "LIQUIDBEES")
-            rate = ETF_ONE_WAY_COST if is_etf else STOCK_ONE_WAY_COST
+            rate = 0.0 if is_arb_mf else (ETF_ONE_WAY_COST if is_etf else STOCK_ONE_WAY_COST)
             gross = sell_q * px
             txn_cost = gross * rate
-            dp = DP_CHARGE_INR
+            dp = 0.0 if is_arb_mf else DP_CHARGE_INR
             net_proceeds = round(gross - txn_cost - dp, 2)
 
             if enforce_t1_settlement:
@@ -1599,6 +1600,7 @@ def run_shadow_cycle(
                     # V3 Core (Pod 1 & Pod 2) is NEXT_OPEN only — carry holdings unchanged at 15:20!
                     targets = _preserve_positions_as_targets(tr, prices)
                 else:
+                    had_prior_v3 = tr.get("shadow_state") is not None
                     rec, new_sh_state = compute_stateful_shadow_signal(
                         panel=panel,
                         nifty=nifty,
@@ -1611,25 +1613,42 @@ def run_shadow_cycle(
                         max_staleness_days=10,
                     )
                     tr["shadow_state"] = new_sh_state
-                    for sym, info in rec["pod1_ex_top30_orders"].items():
-                        px = float(prices.get(sym, info["ref_price_inr"]))
-                        is_eq = sym != "GOLDBEES"
-                        targets[sym] = {
-                            "qty": int(info["qty"]),
-                            "price": px,
-                            "pod": "POD1",
-                            "is_equity_stt": is_eq,
-                            "tax_asset_class": infer_tax_asset_class(sym, is_equity_stt=is_eq),
-                        }
-                    for sym, info in rec["pod2_sip_orders"].items():
-                        px = float(prices.get(sym, info["ref_price_inr"]))
-                        targets[sym] = {
-                            "qty": int(info["qty"]),
-                            "price": px,
-                            "pod": "POD2",
-                            "is_equity_stt": True,
-                            "tax_asset_class": "EQUITY_STT",
-                        }
+                    v3_cad = rec.get("cadence") or {}
+                    v3_p1_rebal = (
+                        (not had_prior_v3)
+                        or bool(v3_cad.get("monthly_pick_refresh"))
+                        or bool(v3_cad.get("weekly_regime_refresh"))
+                        or bool(v3_cad.get("weekly_shield_refresh"))
+                    )
+                    if v3_p1_rebal:
+                        for sym, info in rec["pod1_ex_top30_orders"].items():
+                            px = float(prices.get(sym, info["ref_price_inr"]))
+                            is_eq = sym != "GOLDBEES"
+                            targets[sym] = {
+                                "qty": int(info["qty"]),
+                                "price": px,
+                                "pod": "POD1",
+                                "is_equity_stt": is_eq,
+                                "tax_asset_class": infer_tax_asset_class(sym, is_equity_stt=is_eq),
+                            }
+                    else:
+                        targets.update(_preserve_positions_as_targets(tr, prices, include_pods={"POD1"}))
+
+                    v3_p2_rebal = (not had_prior_v3) or bool(v3_cad.get("sip_entry")) or bool(v3_cad.get("sip_exit")) or (
+                        bool(rec["pod2_sip_orders"]) != any(p.get("pod") == "POD2" for p in tr["positions"].values())
+                    )
+                    if v3_p2_rebal:
+                        for sym, info in rec["pod2_sip_orders"].items():
+                            px = float(prices.get(sym, info["ref_price_inr"]))
+                            targets[sym] = {
+                                "qty": int(info["qty"]),
+                                "price": px,
+                                "pod": "POD2",
+                                "is_equity_stt": True,
+                                "tax_asset_class": "EQUITY_STT",
+                            }
+                    else:
+                        targets.update(_preserve_positions_as_targets(tr, prices, include_pods={"POD2"}))
             else:
                 # V4_4POD: 56% Pod 1 (NEXT_OPEN) + 24% Pod 2 (T-2 15:20) + 20% Pod 4 (15:20) + Tier-2 LIQUIDCASE
                 p1_targets: dict[str, dict[str, Any]] = {}
@@ -1658,7 +1677,12 @@ def run_shadow_cycle(
                     )
                     tr["shadow_state"] = new_sh_state
                     cadence = rec_v4.get("cadence") or {}
-                    p1_is_rebal = (not had_prior_state) or bool(cadence.get("monthly_pick_refresh")) or bool(cadence.get("weekly_shield_refresh"))
+                    p1_is_rebal = (
+                        (not had_prior_state)
+                        or bool(cadence.get("monthly_pick_refresh"))
+                        or bool(cadence.get("weekly_regime_refresh"))
+                        or bool(cadence.get("weekly_shield_refresh"))
+                    )
                     if p1_is_rebal:
                         tr["pod1_gold_qty"] = 0
                         for sym, info in rec_v4["pod1_ex_top30_orders"].items():
@@ -1757,8 +1781,16 @@ def run_shadow_cycle(
                         )
                         arb_budget = max(0.0, nav - core_inv)
                         arb_px = float(prices["ARB_FUND_V5"])
-                        if arb_budget >= 5_000.0 and arb_px > 0:
-                            aq = int(math.floor(arb_budget / arb_px))
+                        cur_arb_q = int(tr["positions"].get("ARB_FUND_V5", {}).get("qty", 0))
+                        cur_arb_val = cur_arb_q * arb_px
+                        if arb_px > 0:
+                            if arb_budget < 5_000.0:
+                                aq = 0
+                            elif abs(arb_budget - cur_arb_val) < 5_000.0 and cur_arb_q > 0:
+                                # Hysteresis band: prevent daily ±1 unit micro-churn on NAV drift
+                                aq = cur_arb_q
+                            else:
+                                aq = int(math.floor(arb_budget / arb_px))
                             if aq > 0:
                                 targets["ARB_FUND_V5"] = {
                                     "qty": aq,

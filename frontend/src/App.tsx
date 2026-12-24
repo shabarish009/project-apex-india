@@ -17,6 +17,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { PositionDrawer } from './components/PositionDrawer';
 import { SessionTimeline } from './components/SessionTimeline';
 import { Pod3Radar } from './components/Pod3Radar';
+import { DualDematCockpit } from './components/DualDematCockpit';
 
 const inr = (v: number, digits = 0) =>
   '₹' + Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -51,6 +52,21 @@ const podBadgeClass = (pod: string) => {
 export const App: React.FC = () => {
   const [data, setData] = useState<ApiState | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [appMode, setAppMode] = useState<'single' | 'dual'>(() => {
+    try {
+      return localStorage.getItem('maghawon_app_mode') === 'dual' ? 'dual' : 'single';
+    } catch {
+      return 'single';
+    }
+  });
+  const handleModeChange = (m: 'single' | 'dual') => {
+    setAppMode(m);
+    try {
+      localStorage.setItem('maghawon_app_mode', m);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [track, setTrack] = useState<TrackKey>('APEX_LTCG_15');
   const [clockNow, setClockNow] = useState(() => new Date());
   const [view, setView] = useState<ViewKey>('overview');
@@ -372,7 +388,14 @@ export const App: React.FC = () => {
 
         <nav className="nav-list">
           {navItems.map((it) => (
-            <button key={it.id} className={`nav-btn ${view === it.id ? 'active' : ''}`} onClick={() => setView(it.id)}>
+            <button
+              key={it.id}
+              className={`nav-btn ${appMode === 'single' && view === it.id ? 'active' : ''}`}
+              onClick={() => {
+                handleModeChange('single');
+                setView(it.id);
+              }}
+            >
               {it.icon}
               <span>{it.label}</span>
             </button>
@@ -404,23 +427,39 @@ export const App: React.FC = () => {
       <div className="main-col">
         <header className="topbar">
           <div className="topbar-left">
-            <div className="track-switch">
-              <button className={track === 'APEX_LTCG_15' ? 'active-ltcg' : ''} onClick={() => setTrack('APEX_LTCG_15')}>
-                LTCG-15
+            <div className="mode-switch" role="tablist" aria-label="Demat Architecture Mode">
+              <button
+                className={appMode === 'single' ? 'active' : ''}
+                onClick={() => handleModeChange('single')}
+              >
+                Single Demat
               </button>
-              <button className={track === 'V5A_CORE' ? 'active-v5a' : ''} onClick={() => setTrack('V5A_CORE')}>
-                V5A
-              </button>
-              <button className={track === 'V4_4POD' ? 'active-v4' : ''} onClick={() => setTrack('V4_4POD')}>
-                V4
-              </button>
-              <button className={track === 'V3_FROZEN' ? 'active-v3' : ''} onClick={() => setTrack('V3_FROZEN')}>
-                V3
-              </button>
-              <button className={track === 'PASSIVE_80_20' ? 'active-pas' : ''} onClick={() => setTrack('PASSIVE_80_20')}>
-                80/20
+              <button
+                className={appMode === 'dual' ? 'active-dual' : ''}
+                onClick={() => handleModeChange('dual')}
+              >
+                Dual Demat 2D
               </button>
             </div>
+            {appMode === 'single' && (
+              <div className="track-switch">
+                <button className={track === 'APEX_LTCG_15' ? 'active-ltcg' : ''} onClick={() => setTrack('APEX_LTCG_15')}>
+                  LTCG-15
+                </button>
+                <button className={track === 'V5A_CORE' ? 'active-v5a' : ''} onClick={() => setTrack('V5A_CORE')}>
+                  V5A
+                </button>
+                <button className={track === 'V4_4POD' ? 'active-v4' : ''} onClick={() => setTrack('V4_4POD')}>
+                  V4
+                </button>
+                <button className={track === 'V3_FROZEN' ? 'active-v3' : ''} onClick={() => setTrack('V3_FROZEN')}>
+                  V3
+                </button>
+                <button className={track === 'PASSIVE_80_20' ? 'active-pas' : ''} onClick={() => setTrack('PASSIVE_80_20')}>
+                  80/20
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="topbar-right">
@@ -446,7 +485,9 @@ export const App: React.FC = () => {
           {toast && <div className="pill pill-cyan" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>{toast}</div>}
           {err && <div className="pill pill-err" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>Error: {err}</div>}
 
-          {!data || !activeTrack ? (
+          {appMode === 'dual' ? (
+            <DualDematCockpit onToast={showToast} />
+          ) : !data || !activeTrack ? (
             <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
               Loading virtual broker state…
             </div>
@@ -1036,7 +1077,14 @@ export const App: React.FC = () => {
       {/* Mobile Bottom Nav */}
       <nav className="mobile-nav">
         {navItems.map((it) => (
-          <button key={it.id} className={view === it.id ? 'active' : ''} onClick={() => setView(it.id)}>
+          <button
+            key={it.id}
+            className={appMode === 'single' && view === it.id ? 'active' : ''}
+            onClick={() => {
+              handleModeChange('single');
+              setView(it.id);
+            }}
+          >
             {it.icon}
             <span>{it.mobileLabel}</span>
           </button>
@@ -1046,8 +1094,15 @@ export const App: React.FC = () => {
       <CommandPalette
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
-        onNavigate={setView}
-        onTrack={setTrack}
+        onNavigate={(v) => {
+          handleModeChange('single');
+          setView(v);
+        }}
+        onTrack={(t) => {
+          handleModeChange('single');
+          setTrack(t);
+        }}
+        onMode={handleModeChange}
         onSyncEod={handleSyncEod}
       />
 

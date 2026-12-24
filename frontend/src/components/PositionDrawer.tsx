@@ -13,10 +13,10 @@ const inr = (v: number, digits = 2) =>
   '₹' + Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 const podBadgeClass = (pod: string) => {
-  if (pod.includes('POD1')) return 'badge badge-pod1';
+  if (pod.includes('POD1') || pod.includes('PASSIVE_EQ')) return 'badge badge-pod1';
   if (pod.includes('POD2')) return 'badge badge-pod2';
   if (pod.includes('POD4') || pod.includes('GOLD')) return 'badge badge-pod4';
-  if (pod.includes('LIQUID')) return 'badge badge-liq';
+  if (pod.includes('LIQUID') || pod.includes('ARB')) return 'badge badge-liq';
   return 'badge';
 };
 

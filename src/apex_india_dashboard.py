@@ -2679,6 +2679,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(build_api_state(auth_enabled=auth_enabled))
             return
 
+        if path == "/api/dual_demat/state":
+            if not self._is_authenticated():
+                self._send_json({"ok": False, "error": "Authentication required"}, code=401)
+                return
+            from src.dual_demat_2d import build_dual_demat_state
+
+            snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=5.0)
+            self._send_json(build_dual_demat_state(snap))
+            return
+
         if path == "/api/webauthn/passkeys":
             if not self._is_authenticated():
                 self._send_json({"ok": False, "error": "Authentication required"}, code=401)
@@ -2873,6 +2883,41 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         if path == "/api/kite_token":
             self._send_json(exchange_kite_request_token(str(body.get("request_token", ""))))
+        elif path == "/api/dual_demat/deal":
+            from src.dual_demat_2d import build_dual_demat_state, record_dual_demat_deal
+
+            try:
+                snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=5.0)
+                v5a_holdings = ((snap.get("tracks") or {}).get("V5A_CORE") or {}).get("holdings") or []
+                deal = record_dual_demat_deal(
+                    symbol=str(body.get("symbol", "")),
+                    deal_type=str(body.get("deal_type", "TENDER_BUYBACK")),
+                    qty=int(body.get("qty", 0)),
+                    buy_price=float(body.get("buy_price", 0.0)),
+                    ex_date=str(body.get("ex_date", "")),
+                    offer_price=float(body["offer_price"]) if body.get("offer_price") else None,
+                    est_acceptance=float(body["est_acceptance"]) if body.get("est_acceptance") else None,
+                    funding_source=str(body.get("funding_source", "DEMAT1_ARB_MF")),
+                    demat1_holdings=v5a_holdings,
+                )
+                self._send_json({"ok": True, "deal": deal, "dual_state": build_dual_demat_state(snap)})
+            except (ValueError, TypeError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, code=400)
+        elif path == "/api/dual_demat/settle":
+            from src.dual_demat_2d import build_dual_demat_state, settle_dual_demat_deal
+
+            try:
+                settled = settle_dual_demat_deal(
+                    deal_id=str(body.get("deal_id", "")),
+                    accepted_qty=int(body.get("accepted_qty", 0)),
+                    accepted_price=float(body.get("accepted_price", 0.0)),
+                    unaccepted_exit_price=float(body.get("unaccepted_exit_price", 0.0)),
+                    charges_inr=float(body.get("charges_inr", 120.0)),
+                )
+                snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=5.0)
+                self._send_json({"ok": True, "settled": settled, "dual_state": build_dual_demat_state(snap)})
+            except (ValueError, TypeError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, code=400)
         elif path == "/api/run_cycle":
             # Default to safe read-only eod_sync so UI taps can NEVER trigger accidental off-schedule trades
             req_mode = str(body.get("cycle_mode") or "eod_sync")

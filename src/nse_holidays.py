@@ -69,7 +69,8 @@ def get_nse_holidays(override_path: Path | None = None) -> frozenset[pd.Timestam
     """Return all known NSE trading holidays as normalized pandas Timestamps."""
     raw = set(NSE_HOLIDAYS_ISO)
     env_p = os.environ.get("APEX_NSE_HOLIDAYS_PATH", "").strip()
-    path = override_path or (Path(env_p) if env_p else None)
+    default_ov = Path(__file__).resolve().parent.parent / "results" / "virtual_platform" / "nse_holidays_override.json"
+    path = override_path or (Path(env_p) if env_p else default_ov)
     if path and path.exists():
         try:
             extra = json.loads(path.read_text(encoding="utf-8"))

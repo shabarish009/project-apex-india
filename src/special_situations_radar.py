@@ -360,7 +360,16 @@ def run_special_situations_scan(
         key = f"{ev['event_type']}:{ev['symbol']}:{ev.get('ex_date') or 'TBA'}"
         if key in seen:
             continue
-        seen[key] = {"seen_date": today_str, "event_type": ev["event_type"], "symbol": ev["symbol"]}
+        seen[key] = {
+            "seen_date": today_str,
+            "event_type": ev["event_type"],
+            "symbol": ev["symbol"],
+            "ex_date": ev.get("ex_date") or "",
+            "ltp": ev.get("ltp"),
+            "offer_price": ev.get("offer_price"),
+            "passed_gate": bool(ev.get("passed_gate", False)),
+            "subject": ev.get("subject") or "",
+        }
         new_alerts.append(ev)
         if send_telegram:
             send_telegram_alert(format_deal_card_telegram(ev))

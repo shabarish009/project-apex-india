@@ -339,17 +339,29 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                 }
                 _atomic_write_text(snap_file, json.dumps(snap_payload, indent=2, sort_keys=True) + "\n")
 
-                vp_files = [
-                    "results/virtual_platform/virtual_broker_state.json",
-                    "results/virtual_platform/virtual_blotter_v3.jsonl",
-                    "results/virtual_platform/virtual_blotter_v4.jsonl",
-                    "results/virtual_platform/virtual_blotter_apex_ltcg_15.jsonl",
-                    "results/virtual_platform/virtual_blotter_v5a_core.jsonl",
-                    "results/virtual_platform/virtual_blotter_passive_80_20.jsonl",
-                    "results/virtual_platform/virtual_nav_history.jsonl",
-                    f"results/virtual_platform/daily_snapshots/{ym}/{dstr}_eod_snapshot.json",
+                import shutil as _shutil
+
+                repo_vp = REPO / "results" / "virtual_platform"
+                rel_names = [
+                    "virtual_broker_state.json",
+                    "virtual_blotter_v3.jsonl",
+                    "virtual_blotter_v4.jsonl",
+                    "virtual_blotter_apex_ltcg_15.jsonl",
+                    "virtual_blotter_v5a_core.jsonl",
+                    "virtual_blotter_passive_80_20.jsonl",
+                    "virtual_nav_history.jsonl",
+                    "dual_demat_2d_state.json",
+                    f"daily_snapshots/{ym}/{dstr}_eod_snapshot.json",
                 ]
-                vp_files = [f for f in vp_files if (REPO / f).exists()]
+                vp_files = []
+                for rel in rel_names:
+                    src_f = VP_DIR / rel
+                    dst_f = repo_vp / rel
+                    if src_f.exists():
+                        if src_f.resolve() != dst_f.resolve():
+                            dst_f.parent.mkdir(parents=True, exist_ok=True)
+                            _shutil.copy2(src_f, dst_f)
+                        vp_files.append(f"results/virtual_platform/{rel}")
                 subprocess.run(["git", "add", *vp_files], cwd=str(REPO), capture_output=True, text=True, timeout=30)
                 st = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=str(REPO), timeout=15)
                 if st.returncode != 0:
