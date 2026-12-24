@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  Briefcase,
   Command,
   ExternalLink,
   FileCheck2,
@@ -387,34 +386,40 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* Workspace Switcher (2D vs 1D) */}
-        <div className="ws-switcher" role="tablist" aria-label="Workspace">
-          <button
-            className={appMode === 'dual' ? 'active' : ''}
-            onClick={() => {
-              handleModeChange('dual');
+        {/* Single Portfolio Picker */}
+        <div className="portfolio-picker">
+          <label className="nav-section-label" htmlFor="portfolio-select" style={{ paddingLeft: 2 }}>
+            PORTFOLIO
+          </label>
+          <select
+            id="portfolio-select"
+            className="input portfolio-select"
+            value={appMode === 'dual' ? 'DUAL_2D' : track}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === 'DUAL_2D') {
+                handleModeChange('dual');
+              } else {
+                handleModeChange('single');
+                setTrack(val as TrackKey);
+              }
               if (view === 'system') setView('overview');
             }}
           >
-            <Briefcase size={14} />
-            <span>2D Portfolio</span>
-          </button>
-          <button
-            className={appMode === 'single' ? 'active' : ''}
-            onClick={() => {
-              handleModeChange('single');
-              if (view === 'system') setView('overview');
-            }}
-          >
-            <Activity size={14} />
-            <span>1D Lab</span>
-          </button>
+            <optgroup label="MY PLAN">
+              <option value="DUAL_2D">Core + Buybacks (2 Demats)</option>
+            </optgroup>
+            <optgroup label="SHADOW BENCHMARKS">
+              <option value="APEX_LTCG_15">LTCG-15 (1 Demat)</option>
+              <option value="V5A_CORE">V5A Only (1 Demat)</option>
+              <option value="V4_4POD">V4 MTF (1 Demat)</option>
+              <option value="V3_FROZEN">V3 Frozen (1 Demat)</option>
+              <option value="PASSIVE_80_20">80/20 Passive (1 Demat)</option>
+            </optgroup>
+          </select>
         </div>
 
         <nav className="nav-list">
-          <div className="nav-section-label">
-            {appMode === 'dual' ? 'DUAL DEMAT (2D)' : 'SHADOW LAB (1D)'}
-          </div>
           {navItems
             .filter((it) => it.id !== 'system')
             .map((it) => (
@@ -466,30 +471,26 @@ export const App: React.FC = () => {
             {view === 'system' ? (
               <div className="workspace-heading">
                 <span style={{ fontWeight: 700, fontSize: 14 }}>Kite &amp; Ops</span>
-                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Shared System</span>
-              </div>
-            ) : appMode === 'dual' ? (
-              <div className="workspace-heading">
-                <span style={{ fontWeight: 700, fontSize: 14 }}>Dual Demat (2D)</span>
-                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Zerodha + Buybacks</span>
+                <span className="pill">Shared System</span>
               </div>
             ) : (
-              <div className="track-switch">
-                <button className={track === 'APEX_LTCG_15' ? 'active-ltcg' : ''} onClick={() => setTrack('APEX_LTCG_15')}>
-                  LTCG-15
-                </button>
-                <button className={track === 'V5A_CORE' ? 'active-v5a' : ''} onClick={() => setTrack('V5A_CORE')}>
-                  V5A
-                </button>
-                <button className={track === 'V4_4POD' ? 'active-v4' : ''} onClick={() => setTrack('V4_4POD')}>
-                  V4
-                </button>
-                <button className={track === 'V3_FROZEN' ? 'active-v3' : ''} onClick={() => setTrack('V3_FROZEN')}>
-                  V3
-                </button>
-                <button className={track === 'PASSIVE_80_20' ? 'active-pas' : ''} onClick={() => setTrack('PASSIVE_80_20')}>
-                  80/20
-                </button>
+              <div className="workspace-heading">
+                <span style={{ fontWeight: 700, fontSize: 14 }}>
+                  {appMode === 'dual'
+                    ? 'Core + Buybacks'
+                    : track === 'APEX_LTCG_15'
+                      ? 'LTCG-15'
+                      : track === 'V5A_CORE'
+                        ? 'V5A Only'
+                        : track === 'V4_4POD'
+                          ? 'V4 MTF'
+                          : track === 'V3_FROZEN'
+                            ? 'V3 Frozen'
+                            : '80/20 Passive'}
+                </span>
+                <span className={`pill ${appMode === 'dual' ? 'pill-cyan' : ''}`}>
+                  {appMode === 'dual' ? '2 Demats' : '1 Demat'}
+                </span>
               </div>
             )}
           </div>
@@ -1112,28 +1113,16 @@ export const App: React.FC = () => {
 
       {/* Mobile Bottom Nav */}
       <nav className="mobile-nav">
-        <button
-          className={appMode === 'dual' ? 'active' : ''}
-          onClick={() => handleModeChange('dual')}
-        >
-          <Briefcase size={17} />
-          <span>Portfolio</span>
-        </button>
-        {navItems
-          .filter((it) => it.id !== 'tax')
-          .map((it) => (
-            <button
-              key={it.id}
-              className={appMode === 'single' && view === it.id ? 'active' : ''}
-              onClick={() => {
-                handleModeChange('single');
-                setView(it.id);
-              }}
-            >
-              {it.icon}
-              <span>{it.mobileLabel}</span>
-            </button>
-          ))}
+        {navItems.map((it) => (
+          <button
+            key={it.id}
+            className={view === it.id ? 'active' : ''}
+            onClick={() => setView(it.id)}
+          >
+            {it.icon}
+            <span>{it.id === 'overview' ? 'Overview' : it.mobileLabel}</span>
+          </button>
+        ))}
       </nav>
 
       <CommandPalette

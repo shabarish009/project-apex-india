@@ -85,37 +85,25 @@ html, body {
 .brand-title { font-weight: 700; font-size: 14px; letter-spacing: 0.04em; }
 .brand-sub { font-size: 11px; color: var(--text-muted); }
 
-.ws-switcher {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+.portfolio-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
-.ws-switcher button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 12px;
+.portfolio-select {
+  width: 100%;
+  font-size: 12.5px;
   font-weight: 600;
-  padding: 7px 6px;
-  border-radius: 7px;
-  cursor: pointer;
-  transition: all 0.14s ease;
-  white-space: nowrap;
-}
-.ws-switcher button:hover {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid rgba(56, 189, 248, 0.28);
   color: var(--text);
+  cursor: pointer;
 }
-.ws-switcher button.active {
-  background: rgba(56, 189, 248, 0.16);
-  color: var(--cyan);
+.portfolio-select:focus {
+  outline: none;
+  border-color: var(--cyan);
 }
 
 .nav-list { display: flex; flex-direction: column; gap: 4px; }
