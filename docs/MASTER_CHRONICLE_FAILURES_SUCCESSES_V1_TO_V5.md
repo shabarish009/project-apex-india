@@ -1,7 +1,7 @@
 # Project APEX-India — Master Chronicle of Every Failure, Success & Forensic Audit (`V1 → V5.0`)
 
-> **Purpose:** Complete, brutally honest, chronologically organized record of every single strategy tested, every prop-firm and intraday failure across all prior repositories, every swing/overnight victory (`V3 → V4 → V5.0`), every bug caught by adversarial ChatGPT & forensic audits, and the exact verified "Brutal Reality" performance on `₹3,00,000` INR (Zerodha India).  
-> **Governance:** Zero edits to Frozen v3.0 or Canonical v4.0 · Zero committed credentials, API keys, or PII · `52/52` automated pytest invariants passing · `0.00e+00` causality perturbation drift.
+> **Purpose:** Complete, brutally honest, chronologically organized record of every single strategy tested, every prop-firm and intraday failure across all prior repositories, every swing/overnight victory (`V3 → V4 → V5.0 → APEX-LTCG-15 + Special-Situations Radar`), every quant, tax, settlement, and UI/UX bug caught by adversarial audits, and the exact verified performance on `₹3,00,000` INR (Zerodha India).  
+> **Governance:** Zero edits to Frozen v3.0 or Canonical v4.0 · Zero committed credentials, API keys, or PII · **`62/62` automated pytest invariants passing** · `0.00e+00` full-input causality perturbation drift (`r_cc`, `raw_c`, `nifty`, `k5m`).
 
 ---
 
@@ -122,5 +122,47 @@ Following live verification against official Zerodha MTF & settlement policies (
 ### Final Shortlist (`₹3,00,000` Zerodha India, Live-Verified Zerodha Reality)
 1. **#1 `V4 Unified (56/24/20 + Pod 3 MTF, 0% sweep)`:** **`23.28%` Pre / `18.22%` Post-Tax**, `13.76%` Vol, **`1.14` Pre / `0.82` Post ExSh**, **`-14.56%` Post MDD**, `₹3L → ₹7.99L` in 6y (**2.1× Nifty's net profit**). *All-weather champion; default in `apex_india_virtual_broker.py` (`enable_unified_liquidcase_sweep=False`).*
 2. **#2 `V3 Unified (70/30 + Pod 3 MTF, 0% fake RF)`:** **`24.76%` Pre / `19.50%` Post-Tax**, `16.04%` Vol, `1.07` Pre / `0.79` Post ExSh, `-17.20%` Post MDD, `₹3L → ₹8.51L` in 6y (**2.4× Nifty's net profit**). *Max-CAGR aggressive alternative.*
-3. **#3 `V5A Core (56/24/20 + Arbitrage MF, 0× Lev, NO Pod 3)`:** **`18.30%` Pre / `14.74%` Post-Tax** (10.5y), `0.65` Post ExSh, **`-20.21%` Post MDD**, `₹3L → ₹13.10L` (vs Nifty `₹9.42L`, half the drawdown). *Zero-leverage alternative only; at `₹15L–₹20L+`, pledge `V5A` as 90% cash-equivalent collateral to run Pod 3 on 1 lot of `NIFTY` Futures (`₹18L`).*
+3. **#3 `V5A Core (56/24/20 + Arbitrage MF, 0× Lev, NO Pod 3)`:** **`18.30%` Pre / `14.74%` Post-Tax** (10.5y), `0.65` Post ExSh, **`-20.21%` Post MDD**, `₹3L → ₹13.10L` (vs Nifty `₹9.42L`, half the drawdown). *Note: Superseded by Phase 5 below — Arbitrage MFs are Non-Cash Collateral under SEBI's 50:50 rule.*
+
+---
+
+## Phase 5 — Independent Institutional Adversarial Audit, Shortlist Reversal, `APEX-LTCG-15`, Special-Situations Radar & Full Production Deployment (2026-12-24)
+
+An independent institutional adversarial audit (`docs/ADVERSARIAL_QUANT_AUDIT_2026_12_24.md`, `research/run_india_adversarial_ltcg_and_events_audit.py`) tore apart Phase 4's assumptions and uncovered **15 additional quant, tax, execution, and UI/UX flaws** — every single one of which was verified empirically on the lossless cache and resolved in production.
+
+### A. Quant & Tax Mistakes Caught in Phase 4 (Zero Concealment)
+
+| # | Flaw Discovered in Phase 4 | Empirical Evidence / Impact | Resolution |
+| :---: | :--- | :--- | :--- |
+| 15 | **Apples-to-Oranges Horizon Error** (`10.5y` Core vs `6y` Unified) inverted `#1` vs `#3` | On the **exact same 6y window (`2021–2026`)**, `V5A Core` (`19.30%` / `18.72%` single-ISIN, `0×` lev, `-12.8%` to `-15.3%` MDD) **strictly beat `V4 Unified` (`18.22%` / `17.68%` single-ISIN, `P = 80.9%`)**. Pod 3 MTF only added `+0.78%–0.91%/yr` while forfeiting `~1.86%/yr` of `V5A` carry. | Demoted `V4 Unified` to shadow-only control; promoted `APEX-LTCG-15` (`#1`) and `V5A Core` (`#2`). |
+| 16 | **Illegal Split-ISIN `GOLDBEES` FIFO Cheat** (`GOLDBEES_P1` / `GOLDBEES_P4`) | Violated CBDT Circular 768 (strict FIFO per ISIN per Demat). Real unified single-ISIN `GOLDBEES` FIFO cost **`₹16,440` extra tax (`-0.49%/yr` Post-Tax, `18.24% → 17.75%`, MDD `-14.16% → -16.17%`)**. | Fixed in `research/run_india_zerodha_reality_audit.py` (`4ca2334`). |
+| 17 | **Pod 1 `Top-8` Knife-Edge Cliff & Benchmark Illusion** | `Top-8` (`18.63%`) sat on a `+4.5%–5.1%/yr` isolated cliff vs `Top-5` (`13.50%`), `Top-12` (`14.17%`), `Top-15` (`13.70%`). Plain Equal Weight (`20.07%`) beat `1/down_vol60`. Over 10.5y, `V4 Core` (`12.45%` Post) **lost** to zero-code `80% JUNIORBEES + 20% GOLDBEES` B&H (`13.36%` Post). | Added `PASSIVE_80_20` as a live hurdle track in MaghaWon; designed cliff-free `APEX-LTCG-15` (`Top-12/15/20` flat plateau). |
+| 18 | **Pod 2 Decay (`2024–2026`), Pod 4 Tax Destruction & Pod 3 Concentration** | Pod 2 SIP spread collapsed to `+3.48%/yr` (`t = 0.16, p = 0.87`) in `2024–2026`. Pod 4 `SMA126` (32 switches → 31.2% slab tax) delivered `11.65%` vs `GOLDBEES` B&H `13.54%` (`-1.89%/yr`). Pod 3 (`N=272`) had `t = 1.44 (p = 0.15)` with `83.8%` of 6y P&L in 2021 alone. | Documented hard prospective shadow kill-switches; stopped further signal tuning (DSR protection). |
+| 19 | **SEBI 50:50 Cash-Collateral Rule Violation** (Phase 4 `₹15L–₹20L` note) | Arbitrage MFs (`>= 65%` equity) are **Non-Cash Collateral** on NSE Clearing/Zerodha — pledging only `V5A` for 1 lot `NIFTY` Futures incurs ~18% DPC. | Corrected roadmap: requires **50% Liquid Fund/`LIQUIDCASE`/T-Bills (Cash-Equiv) + 50% Arb MF/Equity (Non-Cash)** + MTM cash buffer. |
+| 20 | **Incomplete Causality Gate & `k5m` Diwali Muhurat Alignment** | Audit script only perturbed `kite_gold`; `p_c920.shift(-1)` before `.reindex(cal)` caused 4 multi-day exit jumps on missing Diwali Muhurat dates. | Fixed `k5m` alignment and verified **`0.00e+00`** full-input causality drift across `r_cc`, `raw_c`, `nifty`, and `k5m` (`4ca2334`). |
+
+### B. Live-Broker, Daemon & MaghaWon UI/UX Bugs Caught & Fixed (`4ca2334 → 5e48585`)
+
+| # | Bug Caught in Production Code / UI | Impact | Fix & Regression Test |
+| :---: | :--- | :--- | :--- |
+| 21 | **Stranded-Cash Key Typo** in `exit_pod3_overnight()` | Wrote `unsettled_cash_date` instead of `unsettled_settlement_date`; positive Pod 3 profits were stranded in `unsettled_cash_inr` permanently. | Fixed in `src/apex_india_virtual_broker.py` (`4ca2334`, `test_55`). |
+| 22 | **Daily Micro-Rebalancing DP/STCG Churn** on non-rebalance days | Recomputed integer target shares daily on Tue–Fri; **literally caught firing live on old VPS commit `e4fc512` on `2026-12-24`** (`SELL 2 PNB` & `SELL 4 TFCILTD`, paying `₹31.86` DP for `₹17.68` gain!). | Fixed in `src/apex_india_virtual_broker.py` (`4ca2334`, `test_56`). |
+| 23 | **`09:15 morning_open` vs `09:20 pod3_exit` Margin Deadlock** | Pod 1 buys at `09:15` ran while Pod 3 still held `~35%` NAV in `blocked_mtf_margin_inr`. | Fixed in `src/apex_india_daemon.py`: defers `09:15` when Pod 3 is open and runs `pod3_exit` before `morning_open` at `09:20` (`4ca2334`, `test_57`). |
+| 24 | **Virtual Broker Never Debited Realized FY Taxes from `cash_inr`** | `total_tax_accrued_inr` was display-only, artificially compounding untaxed capital by ~4–5%/yr. | Added idempotent `settle_fy_tax_if_due()` on April 1 FY rollover (`a37ac65`, `test_58`) + exposed `total_tax_paid_inr` in MaghaWon Tax & Costs. |
+| 25 | **Desktop `.m-row` CSS Missing Outside `@media (max-width: 900px)`** | Key-value rows across Desktop Tax & Costs, Events, Pod 3 Radar, and Shadow Arena lacked `display: flex; justify-content: space-between`. | Moved `.m-row` to global scope in `frontend/src/styles.css` (`5e48585`). |
+| 26 | **Mobile (`390px`) 5-Track Topbar Overflow + UI Polish Flaws** | 5 track buttons + Kite pill + Sync overflowed `390px`; `Pod3Radar` showed on `0×` tracks; default track was still `V4_4POD`; `19:10 IST` slot missing from `SessionTimeline`; bright native scrollbars; `TREASURY_LIQUIDCASE` wrapped mobile P&L; Windows `http.server` 403 CSRF TCP RST race. | Converted mobile topbar to 2-tier sticky header, defaulted to `#1 APEX_LTCG_15`, gated `Pod3Radar` to `V4`/`V3`, added 5-col `.arena-grid`, 7-slot `SessionTimeline`, dark scrollbars, `humanPod()` badges, and 403 body drain (`5e48585`). Verified `0` console errors & `0` horizontal overflow on live `1440×900` & `390×844` browser audit. |
+
+### C. Finalized Shortlist (`results/india_adversarial_audit_final_shortlist_2026_12_24.csv`)
+
+1. **`#1 · APEX-LTCG-15` (`0×` Lev, 4×/yr Quarterly Pre-Open):** `80%` Top-15 EW 12-1 Momentum (`Rank 31–200`) + `20%` Passive `GOLDBEES`, strict `366d` LTCG winner lock (`0` STCG sells; exploits `₹1.25L/yr` `0%` Sec 112A shield) + immediate STCL loser harvest. **`16.55%` (10.5y) / `24.92%` (6y) Post-Tax**, `₹81k` / `₹37k` tax, flat `Top-12/15/20` plateau, Realistic OOS **`14.5%–18.0%`**, MDD `-30% to -38%`.
+2. **`#2 · V5A Core` (`0×` Lev, NO Pod 3, Arb MF `6.85%`):** **`14.37%` (10.5y) / `18.72%` (6y) Post-Tax** (real single-ISIN `GOLDBEES` FIFO; `14.74%` / `19.30%` split-ISIN), `0.86` 6y ExSh, Realistic OOS **`11.5%–14.0%`**, MDD `-18% to -23%`.
+3. **`#3 · Special-Situations Radar` (Post-Budget 2026 Bolt-On):** Finance Act 2026 (effective Apr 1, 2026) reversed Sec 2(22)(f) back to `20.8%` STCG on net profit for retail while penalizing promoters (`22%–30%`). Built strictly read-only in `src/special_situations_radar.py` (`eb4b8cf`, `test_61`–`test_62`) and wired into `src/apex_india_daemon.py` (`19:10 IST` daily scan + `/radar` Telegram command) for `< ₹1.85L` Fixed-Price Tender Buybacks (`Delta >= 12%`, `p_est >= 45%`) + Demerger spin-off watchlist.
+4. **Shadow Controls (Running Live in Parallel):** `PASSIVE_80_20` (`80% JUNIORBEES + 20% GOLDBEES` B&H: `13.36%` 10.5y / `14.53%` 6y Post-Tax), `V4_4POD` (`17.68%` 6y single-ISIN), and `V3_FROZEN` (`19.51%` 6y).
+5. **Additional Killed Variants:** `Weekday-Only Pod 3 MTF` (`16.88%` V4 / `18.18%` V3, `P = 19.8%–30.4%`), `Micro-Cap Price-Only Momentum Rank 201–500` (`8.98%` 10.5y Post, `-45.98%` MDD), `APEX-LTCG-15 + Quarterly Nifty>SMA200 Bear Gate` (`10.74%` 10.5y Post).
+
+### D. Live Production Deployment & Exact Parallel Shadow Sync (`2026-12-24`)
+- Deployed `main` (`5e48585`) to Oracle Cloud VPS (`132.226.191.11`, `/home/ubuntu/apex_live_state`, backup at `/home/ubuntu/apex_live_state_backup_20261224`).
+- Backfilled `APEX_LTCG_15` (`16` pos), `V5A_CORE` (`9` pos), and `PASSIVE_80_20` (`2` pos) strictly on the **exact same `2026-12-22` NSE Bhavcopy cutoff** as untouched live `V4_4POD` and `V3_FROZEN`, with 100% verified SHA-256 hash-chained blotters across all 5 tracks and synchronized `virtual_nav_history.jsonl` (`2026-12-22` → `2026-12-23` → `2026-12-24`).
+- **Commit History (`main`):** `f043ff0` (Sec 70–74 tax fix + Chronicle) → `94aa985` (Zerodha MTF rules + 0% sweep) → `3ffed23` (Reality Audit + Handover) → `4ca2334` (4 broker/audit bug fixes, `57/57`) → `028eac0` (Adversarial Audit + `APEX-LTCG-15` + Final Shortlist) → `a37ac65` (FY tax cash debit + 5-track broker & MaghaWon UI, `60/60`) → `eb4b8cf` (Special-Situations Radar + `19:10 IST` / `/radar`, `62/62`) → `5e48585` (Desktop + Mobile UI/UX audit & polish).
+
 
