@@ -463,29 +463,42 @@ def test_16_historical_time_varying_india_tax_rates():
 
 
 def test_17_tier2_liquidcase_treasury_tranching():
-    """Proves Tier-2 LIQUIDCASE deploys only Pod 1 Bear-Shield + Pod 4 off-trend cash while preserving Pod 2 24% MTF cash."""
+    """Proves V5D Tier-2 LIQUIDCASE strictly preserves 40% MTF free cash and sweeps ONLY excess idle cash."""
     from src.apex_india_virtual_broker import compute_tier2_liquidcase_target
 
-    # Case A: Pod 1 fully invested (₹1.68L), Pod 4 Gold OFF -> deploys ONLY Pod 4's ₹60,000 into LIQUIDCASE!
+    # Case A: Pod 1 fully invested (₹1.68L), Pod 2 OFF, Pod 4 Gold OFF -> total idle ₹1.32L;
+    # retaining 40% (₹1.20L) MTF reserve sweeps ONLY ₹12,000 into LIQUIDCASE!
     t_a = compute_tier2_liquidcase_target(
         nav_inr=300_000.0, pod1_invested_target_inr=168_000.0, pod4_gold_active=False, liquidcase_price=117.56
     )
     assert "LIQUIDCASE" in t_a
-    assert t_a["LIQUIDCASE"]["qty"] == int(60_000.0 // 117.56)
+    assert t_a["LIQUIDCASE"]["qty"] == int(12_000.0 // 117.56)
     assert t_a["LIQUIDCASE"]["pod"] == "TREASURY_LIQUIDCASE"
     assert t_a["LIQUIDCASE"]["is_equity_stt"] is False
 
-    # Case B: Pod 1 fully invested AND Pod 4 Gold ON -> ZERO LIQUIDCASE (Pod 2's ₹72k stays 100% raw MTF cash!)
+    # Case B: Pod 1 fully invested AND Pod 4 Gold ON -> total idle ₹72k (< ₹1.20L 40% MTF reserve) -> ZERO LIQUIDCASE!
     t_b = compute_tier2_liquidcase_target(
         nav_inr=300_000.0, pod1_invested_target_inr=168_000.0, pod4_gold_active=True, liquidcase_price=117.56
     )
     assert t_b == {}
 
-    # Case C: Pod 1 in BEAR_SHIELD (₹0 equity) + Pod 4 Gold OFF -> deploys ₹1.68L + ₹60k = ₹2.28L into LIQUIDCASE
+    # Case C: Pod 1 in BEAR_SHIELD (₹0 equity) + Pod 2 OFF + Pod 4 Gold OFF -> total idle ₹3.00L;
+    # retaining 40% (₹1.20L) MTF reserve sweeps ₹1.80L into LIQUIDCASE!
     t_c = compute_tier2_liquidcase_target(
         nav_inr=300_000.0, pod1_invested_target_inr=0.0, pod4_gold_active=False, liquidcase_price=117.56
     )
-    assert t_c["LIQUIDCASE"]["qty"] == int(228_000.0 // 117.56)
+    assert t_c["LIQUIDCASE"]["qty"] == int(180_000.0 // 117.56)
+
+    # Case D: Pod 1 in BEAR_SHIELD (₹0) + Pod 2 ACTIVE (₹72k) + Pod 4 OFF -> total idle ₹2.28L;
+    # retaining 40% (₹1.20L) MTF reserve sweeps ₹1.08L (NEVER leaves 0% MTF cash during SIP window!).
+    t_d = compute_tier2_liquidcase_target(
+        nav_inr=300_000.0,
+        pod1_invested_target_inr=0.0,
+        pod2_invested_target_inr=72_000.0,
+        pod4_gold_active=False,
+        liquidcase_price=117.56,
+    )
+    assert t_d["LIQUIDCASE"]["qty"] == int(108_000.0 // 117.56)
 
 
 def test_18_pod3_margin_cash_blocking_and_no_double_use(tmp_path):
@@ -527,12 +540,14 @@ def test_18_pod3_margin_cash_blocking_and_no_double_use(tmp_path):
     assert tr["blocked_mtf_margin_inr"] == blocked
     assert tr["cash_inr"] >= 0.0
 
-    # Next morning 09:20 exit -> blocked margin restored cleanly to 0.0 and added back to cash_inr
+    # Next morning 09:20 exit -> blocked margin restored cleanly to cash_inr, positive BTST/MTF profit routed to T+1 unsettled_cash_inr
     cash_before_exit = tr["cash_inr"]
     exit_pod3_overnight(tr, prices={"NIFTYBEES": 303.0}, exit_date="2026-12-23", blotter_path=blotter)
     assert tr["blocked_mtf_margin_inr"] == 0.0
     assert tr["pod3_overnight"] is None
-    assert tr["cash_inr"] > cash_before_exit + blocked
+    assert abs(tr["cash_inr"] - (cash_before_exit + blocked)) < 0.02
+    assert tr["unsettled_cash_inr"] > 0.0
+    assert tr["cash_inr"] + tr["unsettled_cash_inr"] > cash_before_exit + blocked
 
 
 def test_19_liquidcase_section50aa_tax_classification():
@@ -715,11 +730,15 @@ def test_22_pod3_1520_to_1900_same_day_cycle_preserves_blocked_margin_and_0920_s
     exp_interest = round(leg["funded_inr"] * vb.MTF_DAILY_RATE * 1, 2)
     exp_stt_gst = round(leg["qty"] * 303.0 * (vb.MTF_ETF_SELL_STT_RATE + vb.MTF_EXCHANGE_SEBI_GST_RATE), 2)
     exp_exit_chg = round(vb.MTF_BROK_PER_SIDE_INR + leg["qty"] * 303.0 * vb.ETF_POD3_HALF_SPREAD + exp_stt_gst + vb.MTF_UNPLEDGE_DP_INR, 2)
-    exp_cash = round(
-        cash_before_exit + float(v4_1900.get("unsettled_cash_inr", 0.0)) + blocked_1520 + round(exp_gross_pnl - exp_exit_chg - exp_interest, 2),
+    exp_net_pnl = round(exp_gross_pnl - exp_exit_chg - exp_interest, 2)
+    exp_settled_cash = round(
+        cash_before_exit + float(v4_1900.get("unsettled_cash_inr", 0.0)) + blocked_1520 + min(0.0, exp_net_pnl),
         2,
     )
-    assert abs(v4_0920["cash_inr"] - exp_cash) < 0.02
+    exp_unsettled_profit = max(0.0, exp_net_pnl)
+    assert abs(v4_0920["cash_inr"] - exp_settled_cash) < 0.02
+    assert abs(v4_0920["unsettled_cash_inr"] - exp_unsettled_profit) < 0.02
+    assert abs((v4_0920["cash_inr"] + v4_0920["unsettled_cash_inr"]) - (exp_settled_cash + exp_unsettled_profit)) < 0.02
 
     # Second 09:20 exit call MUST be a strict no-op (never releases margin twice!)
     ex2 = vb.run_pod3_morning_exit_all(
@@ -1674,3 +1693,49 @@ def test_50_webauthn_passkey_registration_and_faceid_login(tmp_path):
     removed, rem_cnt = auth.revoke_passkey(cred_id)
     assert removed is True and rem_cnt == 0
     assert auth.create_passkey_login_options(rp_id)["has_passkeys"] is False
+
+
+def test_51_tax_ledger_stcl_offsets_slab_and_gold_ltcl_carryforward():
+    """Proves Sec 70-74 compliance: equity STCL offsets positive SLAB_NON_EQUITY & GOLD_LTCG, and Gold LTCL carries forward."""
+    tl = IndiaFIFOTaxLedger(use_historical_rates=True)
+    # FY2025-26: Equity STCL (-₹10,000) + LIQUIDCASE Sec 50AA gain (+₹6,000) + Gold LTCG loss (-₹8,000)
+    tl.record_buy("RELIANCE", pd.Timestamp("2025-04-10"), 100, 1000.0, is_equity_stt=True)
+    tl.record_sell("RELIANCE", pd.Timestamp("2025-06-10"), 100, 900.0)  # -₹10,000 STCL
+    tl.record_buy("LIQUIDCASE", pd.Timestamp("2025-04-10"), 1000, 100.0, is_equity_stt=False, tax_asset_class="SPECIFIED_DEBT_MF_50AA")
+    tl.record_sell("LIQUIDCASE", pd.Timestamp("2025-08-10"), 1000, 106.0)  # +₹6,000 SLAB_NON_EQUITY
+    tl.record_buy("GOLDBEES", pd.Timestamp("2024-04-01"), 100, 100.0, is_equity_stt=False, tax_asset_class="GOLD_ETF")
+    tl.record_sell("GOLDBEES", pd.Timestamp("2025-09-01"), 100, 20.0)  # -₹8,000 GOLD_LTCG_125 loss
+
+    # FY2026-27: Gold LTCG gain (+₹12,000) -> must be offset by ₹8,000 cf_ltcl AND ₹4,000 cf_stcl -> ₹0 tax!
+    tl.record_buy("GOLDBEES", pd.Timestamp("2025-04-01"), 100, 100.0, is_equity_stt=False, tax_asset_class="GOLD_ETF")
+    tl.record_sell("GOLDBEES", pd.Timestamp("2026-06-01"), 100, 220.0)  # +₹12,000 GOLD_LTCG_125 gain
+
+    sched = {r["fy"]: r for r in tl.compute_fy_tax_schedule()}
+    assert sched["FY2025-26"]["total_tax_inr"] == 0.0
+    assert abs(sched["FY2025-26"]["cf_stcl_eoy_inr"] - 4_000.0) < 0.01
+    assert abs(sched["FY2025-26"]["cf_ltcl_eoy_inr"] - 8_000.0) < 0.01
+    assert sched["FY2026-27"]["total_tax_inr"] == 0.0
+    assert sched["FY2026-27"]["cf_stcl_eoy_inr"] == 0.0
+    assert sched["FY2026-27"]["cf_ltcl_eoy_inr"] == 0.0
+
+
+def test_52_p3_exit_loss_deducts_immediately_while_profit_settles_t1(tmp_path):
+    """Proves Pod 3 exit debits realised losses immediately from cash_inr while routing profits to T+1 unsettled_cash_inr."""
+    import src.apex_india_virtual_broker as vb
+
+    blotter = tmp_path / "b_p3_t1.jsonl"
+    tr = vb._new_track("V4_4POD", 300_000.0)
+    p3_eval = {
+        "niftybees_notional_inr": 100_000.0,
+        "bankbees_notional_inr": 0.0,
+        "total_overlay_notional_inr": 100_000.0,
+        "broker_mtf_snapshot": vb.default_zerodha_mtf_snapshot(),
+    }
+    vb.enter_pod3_overnight(tr, p3_eval, {"NIFTYBEES": 250.0}, "2026-12-21", blotter)
+    blocked = tr["blocked_mtf_margin_inr"]
+    cash_mid = tr["cash_inr"]
+    # Losing exit (-2% overnight gap down) -> loss debited immediately, unsettled_cash stays 0.0
+    vb.exit_pod3_overnight(tr, {"NIFTYBEES": 245.0}, "2026-12-22", blotter)
+    assert tr["blocked_mtf_margin_inr"] == 0.0
+    assert tr["unsettled_cash_inr"] == 0.0
+    assert tr["cash_inr"] < cash_mid + blocked

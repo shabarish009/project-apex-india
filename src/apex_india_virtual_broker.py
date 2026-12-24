@@ -425,22 +425,27 @@ def compute_tier2_liquidcase_target(
     liquidcase_price: float,
     pod1_weight: float = 0.56,
     pod4_weight: float = 0.20,
+    pod2_invested_target_inr: float = 0.0,
+    mtf_reserve_weight: float = 0.40,
+    min_trade_inr: float = 5_000.0,
 ) -> dict[str, dict[str, Any]]:
     """
-    Two-Tier Zerodha Treasury Tranching (V4_4POD):
-      - Tier 1 (Pod 2 24% idle cash): strictly preserved as 0.0% settled Zerodha free MTF cash.
-      - Tier 2 (Structural multi-week idle cash from Pod 1 Bear Shield + Pod 4 off-trend Gold):
-        invested in actual integer shares of unpledged NSE:LIQUIDCASE (growth-NAV TREPS ETF,
-        non-equity slab tax, 5 bps ETF cost, ₹15.93 DP on sell).
+    Canonical V5D Two-Tier Zerodha Treasury Tranching (`LIQUIDCASE` ETF on Kite):
+      - Strictly preserves `mtf_reserve_weight` (default 40% of NAV, above the 38.75% analytical
+        dual-trigger 1.5x Pod 3 MTF margin + 10% RMS buffer floor) as 0.0% settled free cash so
+        ZERO dual-trigger Pod 3 rip days are ever scaled down by treasury sweeps.
+      - Sweeps ONLY true excess structural idle cash above the 40% MTF reserve (minimum ₹5,000
+        to avoid dust churn) into integer shares of unpledged NSE:LIQUIDCASE (instant 80% EPI
+        CNC buying power on Kite, ₹0 exit load, Sec 50AA slab tax).
     """
     if not np.isfinite(liquidcase_price) or liquidcase_price <= 0.0:
         raise IndiaShadowDataError(f"Invalid LIQUIDCASE price: {liquidcase_price}")
-    pod1_idle = max(0.0, nav_inr * pod1_weight - pod1_invested_target_inr)
-    # Only deploy Pod 1 idle cash if Bear Shield actually freed >= 10% of Pod 1 (avoid tiny truncation noise)
-    if pod1_idle < nav_inr * 0.05:
-        pod1_idle = 0.0
-    pod4_idle = (nav_inr * pod4_weight) if not pod4_gold_active else 0.0
-    budget = pod1_idle + pod4_idle
+    pod4_invested = (nav_inr * pod4_weight) if pod4_gold_active else 0.0
+    core_invested = max(0.0, float(pod1_invested_target_inr)) + max(0.0, float(pod2_invested_target_inr)) + pod4_invested
+    total_idle = max(0.0, float(nav_inr) - core_invested)
+    budget = max(0.0, total_idle - float(nav_inr) * float(mtf_reserve_weight))
+    if budget < float(min_trade_inr):
+        return {}
     qty = int(math.floor(budget / liquidcase_price))
     if qty <= 0:
         return {}
@@ -849,8 +854,14 @@ def exit_pod3_overnight(
         mgn_used = float(leg["margin_used_inr"])
         net_pnl = round(gross_pnl - exit_charges - mtf_interest, 2)
 
-        # Release blocked MTF margin back to free cash + apply net realised P&L
-        track["cash_inr"] = round(track["cash_inr"] + mgn_used + net_pnl, 2)
+        # Release blocked MTF margin immediately to settled free cash (net of any realised loss),
+        # while routing positive BTST/MTF profit into T+1 `unsettled_cash_inr` (matches real Zerodha!).
+        immediate_cash = mgn_used + min(0.0, net_pnl)
+        unsettled_profit = max(0.0, net_pnl)
+        track["cash_inr"] = round(track["cash_inr"] + immediate_cash, 2)
+        if unsettled_profit > 0.0:
+            track["unsettled_cash_inr"] = round(float(track.get("unsettled_cash_inr", 0.0)) + unsettled_profit, 2)
+            track["unsettled_cash_date"] = exit_date
         track["blocked_mtf_margin_inr"] = round(max(0.0, float(track.get("blocked_mtf_margin_inr", 0.0)) - mgn_used), 2)
         track["total_charges_inr"] = round(track["total_charges_inr"] + exit_charges, 2)
         track["total_dp_inr"] = round(track["total_dp_inr"] + unpledge_dp, 2)
@@ -1496,13 +1507,16 @@ def run_shadow_cycle(
                                     "tax_asset_class": "GOLD_ETF",
                                 }
 
-                    # Tier-2 Treasury Tranching using TRUE p1_tgt_val (zero Pod 4 Gold double-count!)
+                    # Canonical V5D 40% MTF-reserve LIQUIDCASE sweep (zero Pod 4 Gold double-count, aware of Pod 2!)
                     if "LIQUIDCASE" in prices:
+                        p2_tgt_val = sum(float(v["qty"]) * float(v["price"]) for v in p2_v4.values())
                         lc_tgt = compute_tier2_liquidcase_target(
                             nav_inr=nav,
                             pod1_invested_target_inr=p1_tgt_val,
+                            pod2_invested_target_inr=p2_tgt_val,
                             pod4_gold_active=bool(tr["pod4_gold_active"]),
                             liquidcase_price=float(prices["LIQUIDCASE"]),
+                            mtf_reserve_weight=0.40,
                         )
                         targets.update(lc_tgt)
 

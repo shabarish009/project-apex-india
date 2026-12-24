@@ -65,6 +65,12 @@ ARB_STAMP_DUTY_RATE = 0.00005   # 0.005% Indian MF purchase stamp duty
 ARB_EXIT_LOAD_RATE = 0.0025     # 0.25% exit load for short-term redemptions
 ARB_MIN_TRADE_INR = 5_000.0     # Avoid dust churn below ₹5,000
 
+# Real Zerodha MTF statutory & CDSL charges (matching src/apex_india_virtual_broker.py)
+MTF_PLEDGE_CHARGE_INR = 17.70   # CDSL MTF pledge fee: ₹15 + 18% GST per ISIN
+MTF_UNPLEDGE_DP_INR = 15.93     # CDSL MTF unpledge / DP charge on exit
+MTF_STAMP_DUTY_RATE = 0.00015   # 0.015% Indian stamp duty on MTF buy notional
+MTF_EXIT_STATUTORY_RATE = 0.00005  # 0.001% ETF sell STT + 0.004% NSE/SEBI/GST
+
 
 def simulate_unified_account_v5(
     panel: dict[str, Any],
@@ -80,6 +86,9 @@ def simulate_unified_account_v5(
     arb_stamp_duty_rate: float = ARB_STAMP_DUTY_RATE,
     arb_is_equity_tax: bool = True,
     mtf_reserve_w: float = 0.0,
+    realistic_mtf_costs: bool = False,
+    enforce_t1_mtf_settlement: bool = False,
+    simulate_weight_drift: bool = False,
 ) -> dict[str, Any]:
     """
     SINGLE UNIFIED ACCOUNT-LEVEL SIMULATION OF 4-POD v5.0:
@@ -322,6 +331,7 @@ def simulate_unified_account_v5(
         arb_day_ret = 0.0
         arb_cost_pre = 0.0
         arb_cost_post = 0.0
+        arb_sell_w_t0 = 0.0
         if arb_annual_yield > 0.0:
             arb_daily_r = arb_annual_yield / 252.0
             arb_prev_val_pre = arb_qty_held * arb_nav
@@ -336,16 +346,19 @@ def simulate_unified_account_v5(
             if abs(delta_qty * arb_nav) >= ARB_MIN_TRADE_INR:
                 if delta_qty > 0.0:
                     buy_val = delta_qty * arb_nav
-                    stamp = buy_val * arb_stamp_duty_rate
-                    arb_stamp_inr += stamp
-                    arb_cost_pre += stamp / max(eq_pre, 1.0)
-                    arb_cost_post += stamp / max(eq_post, 1.0)
+                    # LIQUIDCASE is an NSE-listed ETF (5 bps one-way); Arbitrage MF is 0.005% MF stamp duty
+                    buy_fee = buy_val * (arb_stamp_duty_rate if arb_is_equity_tax else ETF_ONE_WAY_COST)
+                    arb_stamp_inr += buy_fee
+                    arb_cost_pre += buy_fee / max(eq_pre, 1.0)
+                    arb_cost_post += buy_fee / max(eq_post, 1.0)
                     arb_lots.append([dt_i, delta_qty])
                     q_post = delta_qty * (eq_post / max(eq_pre, 1.0))
                     ledger.record_buy(arb_sym, dt_i, q_post, arb_nav, is_equity_stt=arb_is_equity_tax)
                     arb_qty_held = tgt_arb_qty
                 else:
                     sell_qty = -delta_qty
+                    sell_val = sell_qty * arb_nav
+                    arb_sell_w_t0 = sell_val / max(eq_pre, 1.0)
                     rem = sell_qty
                     load_inr = 0.0
                     while rem > 1e-9 and arb_lots:
@@ -359,6 +372,9 @@ def simulate_unified_account_v5(
                         else:
                             arb_lots[0][1] = b_q - take
                         rem -= take
+                    if not arb_is_equity_tax:
+                        # LIQUIDCASE ETF sell: 5 bps ETF cost + ₹15.93 DP charge (₹0 exit load)
+                        load_inr += sell_val * ETF_ONE_WAY_COST + DP_CHARGE_INR
                     arb_exit_load_inr += load_inr
                     arb_cost_pre += load_inr / max(eq_pre, 1.0)
                     arb_cost_post += load_inr / max(eq_post, 1.0)
@@ -370,6 +386,17 @@ def simulate_unified_account_v5(
         arb_w_sum += actual_arb_w
         # Strict Zerodha Free-Cash-Only MTF: ONLY un-swept liquid cash can fund Pod 3 MTF!
         liquid_free_cash_w = max(0.0, free_cash_w - actual_arb_w)
+        if enforce_t1_mtf_settlement:
+            # SEBI T+1 settlement: T+0 CNC sale proceeds from Pod 1/2/4/LIQUIDCASE cannot fund same-day 15:20 MTF!
+            t0_cnc_sells_w = (
+                float(np.maximum(0.0, -dW1).sum())
+                + max(0.0, -dw2)
+                + max(0.0, -dw4)
+                + arb_sell_w_t0
+            )
+            settled_free_cash_w = max(0.0, liquid_free_cash_w - t0_cnc_sells_w)
+        else:
+            settled_free_cash_w = liquid_free_cash_w
 
         # 4. Optional Frozen 09:20 Real-ETF Pod 3 under Exact Zerodha Free-Cash MTF
         r_p3_pre = 0.0
@@ -378,7 +405,7 @@ def simulate_unified_account_v5(
             res = evaluate_pod3_ind_on_rip(
                 float(n_id.iloc[i]),
                 float(b_id.iloc[i]),
-                free_cash_inr=eq_pre * liquid_free_cash_w,
+                free_cash_inr=eq_pre * settled_free_cash_w,
                 core_invested_inr=eq_pre * core_inv_w,
                 capital_inr=eq_pre,
                 overlay_x=1.50,
@@ -412,9 +439,19 @@ def simulate_unified_account_v5(
                         ledger.record_buy("BANKBEES_P3", dt_i, q_post, ep, is_equity_stt=True)
                         ledger.record_sell("BANKBEES_P3", next_dt, q_post, xp)
 
-                    cost_inr = tot_not * ETF_POD3_SPREAD_RT + funded * MTF_DAILY_RATE + n_legs * MTF_BROK_RT_INR
-                    r_p3_pre = (pnl_pre - cost_inr) / max(eq_pre, 50_000.0)
-                    r_p3_post = r_p3_pre
+                    if realistic_mtf_costs:
+                        nights = max(1, int((next_dt - dt_i).days))
+                        fixed_leg_inr = n_legs * (MTF_BROK_RT_INR + MTF_PLEDGE_CHARGE_INR + MTF_UNPLEDGE_DP_INR)
+                        prop_cost_pre = (
+                            tot_not * (ETF_POD3_SPREAD_RT + MTF_STAMP_DUTY_RATE + MTF_EXIT_STATUTORY_RATE)
+                            + funded * MTF_DAILY_RATE * nights
+                        )
+                        r_p3_pre = (pnl_pre - prop_cost_pre - fixed_leg_inr) / max(eq_pre, 50_000.0)
+                        r_p3_post = (pnl_pre - prop_cost_pre) / max(eq_pre, 50_000.0) - fixed_leg_inr / max(eq_post, 50_000.0)
+                    else:
+                        cost_inr = tot_not * ETF_POD3_SPREAD_RT + funded * MTF_DAILY_RATE + n_legs * MTF_BROK_RT_INR
+                        r_p3_pre = (pnl_pre - cost_inr) / max(eq_pre, 50_000.0)
+                        r_p3_post = r_p3_pre
                 else:
                     p3_stats["rejected"] += 1
 
@@ -430,9 +467,23 @@ def simulate_unified_account_v5(
         eq_pre *= (1.0 + r_tot_pre)
         eq_post *= (1.0 + r_tot_post_raw)
 
-        W_p1_prev = W_p1_new
-        w_p2_prev = w_p2_new
-        w_p4_prev = w_p4_new
+        if simulate_weight_drift:
+            denom = max(0.25, 1.0 + r_tot_pre)
+            rebal_p1 = bool(m_chg[i] or wk_chg[i] or i == start_i)
+            W_p1_drifted = W_p1_new.copy()
+            if rebal_p1:
+                W_p1_drifted[:-1] = W_p1_new[:-1] * (1.0 + oc_mat[i]) / denom
+                W_p1_drifted[-1] = W_p1_new[-1] * (1.0 + gold_oc[i]) / denom
+            else:
+                W_p1_drifted[:-1] = W_p1_new[:-1] * (1.0 + co_mat[i]) * (1.0 + oc_mat[i]) / denom
+                W_p1_drifted[-1] = W_p1_new[-1] * (1.0 + gold_co[i]) * (1.0 + gold_oc[i]) / denom
+            W_p1_prev = W_p1_drifted
+            w_p2_prev = (w_p2_new * (1.0 + float(jb_cc[i])) / denom) if (w_p2_new > 0 and abs(dw2) <= 1e-6) else w_p2_new
+            w_p4_prev = (w_p4_new * (1.0 + float(gold_cc[i])) / denom) if (w_p4_new > 0 and abs(dw4) <= 1e-6) else w_p4_new
+        else:
+            W_p1_prev = W_p1_new
+            w_p2_prev = w_p2_new
+            w_p4_prev = w_p4_new
 
     # Final FY accrual settlement
     last_fy = indian_fy(cal[-1])
@@ -650,23 +701,51 @@ def main() -> None:
     }
 
     if k5m is not None:
-        print("4. Running 6y Unified (+ Pod 3 MTF, 25% free-cash reserve): V4 & V5...", flush=True)
+        print("4. Running 6y Unified (+ Pod 3 MTF): V4, Canonical V5D LIQUIDCASE 40%Res, V5A comparison & Brutal Reality...", flush=True)
         n50_6 = n50_r.loc["2021-01-01":]
         v4_uni = simulate_unified_account_v5(
             panel, nifty, kite_gold, k5m=k5m, include_pod3=True, start_date="2021-01-01",
             arb_annual_yield=0.0, mtf_reserve_w=0.0,
         )
-        v5a_uni = simulate_unified_account_v5(
+        v5d_uni_40 = simulate_unified_account_v5(
+            panel, nifty, kite_gold, k5m=k5m, include_pod3=True, start_date="2021-01-01",
+            arb_annual_yield=0.0625, arb_exit_load_days=0, arb_is_equity_tax=False, mtf_reserve_w=0.40,
+        )
+        v5a_uni_40 = simulate_unified_account_v5(
+            panel, nifty, kite_gold, k5m=k5m, include_pod3=True, start_date="2021-01-01",
+            arb_annual_yield=0.0685, arb_exit_load_days=15, arb_is_equity_tax=True, mtf_reserve_w=0.40,
+        )
+        v5a_uni_25 = simulate_unified_account_v5(
             panel, nifty, kite_gold, k5m=k5m, include_pod3=True, start_date="2021-01-01",
             arb_annual_yield=0.0685, arb_exit_load_days=15, arb_is_equity_tax=True, mtf_reserve_w=0.25,
         )
-        v5b_uni = simulate_unified_account_v5(
+        # Brutal Reality Audit: ALL 5 Zerodha MTF charges (pledge/unpledge/stamp/STT/weekend nights) + T+1 settlement + weight drift
+        v4_uni_real = simulate_unified_account_v5(
             panel, nifty, kite_gold, k5m=k5m, include_pod3=True, start_date="2021-01-01",
-            arb_annual_yield=0.0625, arb_exit_load_days=15, arb_is_equity_tax=True, mtf_reserve_w=0.25,
+            arb_annual_yield=0.0, mtf_reserve_w=0.0,
+            realistic_mtf_costs=True, enforce_t1_mtf_settlement=True, simulate_weight_drift=True,
+        )
+        v5d_uni_40_real = simulate_unified_account_v5(
+            panel, nifty, kite_gold, k5m=k5m, include_pod3=True, start_date="2021-01-01",
+            arb_annual_yield=0.0625, arb_exit_load_days=0, arb_is_equity_tax=False, mtf_reserve_w=0.40,
+            realistic_mtf_costs=True, enforce_t1_mtf_settlement=True, simulate_weight_drift=True,
         )
 
-        p_v5_vs_v4_6 = block_bootstrap_p_beat(v5a_uni["r_pre"], v4_uni["r_pre"])
-        p_v5_vs_v3_6 = block_bootstrap_p_beat(v5a_uni["r_pre"], uni_v3_orig)
+        # Causality check on Brutal Reality V5D Unified 40%Res
+        kg_pert_u = kite_gold.copy()
+        kg_pert_u.loc[kg_pert_u.index >= "2024-01-01"] *= 1.43
+        v5d_real_pert = simulate_unified_account_v5(
+            panel, nifty, kg_pert_u, k5m=k5m, include_pod3=True, start_date="2021-01-01",
+            arb_annual_yield=0.0625, arb_exit_load_days=0, arb_is_equity_tax=False, mtf_reserve_w=0.40,
+            realistic_mtf_costs=True, enforce_t1_mtf_settlement=True, simulate_weight_drift=True,
+        )
+        drift_u = float((v5d_uni_40_real["r_pre"].loc[:"2023-12-31"] - v5d_real_pert["r_pre"].loc[:"2023-12-31"]).abs().max())
+        print(f"Canonical v5.0 Unified Brutal-Reality Causality Drift: {drift_u:.2e} (PASS={drift_u == 0.0})", flush=True)
+        assert drift_u == 0.0, f"UNIFIED CAUSALITY DRIFT DETECTED: {drift_u}"
+
+        p_v5d_vs_v4_pre = block_bootstrap_p_beat(v5d_uni_40["r_pre"], v4_uni["r_pre"])
+        p_v5d_vs_v4_post = block_bootstrap_p_beat(v5d_uni_40["r_post"], v4_uni["r_post"])
+        p_real_vs_v4_post = block_bootstrap_p_beat(v5d_uni_40_real["r_post"], v4_uni_real["r_post"])
 
         rows.extend([
             _row("8_NIFTY50 (6y 2021-26)", n50_6, None, _n50_post(n50_6), note="6y Benchmark"),
@@ -675,25 +754,49 @@ def main() -> None:
                 "10_V4_UNIFIED_T2 (+P3, 6y, 0% cash)",
                 v4_uni["r_pre"], v4_uni["r_post"],
                 total_tax=v4_uni["total_tax_inr"], arb_avg_w=0.0,
-                note=f"P3({v4_uni['p3_stats']['executed']}/{v4_uni['p3_stats']['triggered']})",
+                note=f"P3(ex={v4_uni['p3_stats']['executed']}/{v4_uni['p3_stats']['triggered']},sc={v4_uni['p3_stats']['scaled']})",
             ),
             _row(
-                "11_V5A_UNIFIED_ARB_6.85%_25%Res (+P3, 6y)",
-                v5a_uni["r_pre"], v5a_uni["r_post"],
-                total_tax=v5a_uni["total_tax_inr"],
-                exit_load=v5a_uni["arb_exit_load_inr"],
-                stamp_inr=v5a_uni["arb_stamp_inr"],
-                arb_avg_w=v5a_uni["arb_avg_w"],
-                note=f"CANONICAL V5 UNIFIED | P3({v5a_uni['p3_stats']['executed']}/{v5a_uni['p3_stats']['triggered']}) | P(>v4)={p_v5_vs_v4_6}% P(>v3)={p_v5_vs_v3_6}%",
+                "11_V5D_UNIFIED_LIQUIDCASE_40%Res (+P3, 6y)",
+                v5d_uni_40["r_pre"], v5d_uni_40["r_post"],
+                total_tax=v5d_uni_40["total_tax_inr"],
+                exit_load=v5d_uni_40["arb_exit_load_inr"],
+                stamp_inr=v5d_uni_40["arb_stamp_inr"],
+                arb_avg_w=v5d_uni_40["arb_avg_w"],
+                note=f"CANONICAL V5 UNIFIED (Kite ETF, 0d lag) | P3(ex={v5d_uni_40['p3_stats']['executed']}/{v5d_uni_40['p3_stats']['triggered']},sc={v5d_uni_40['p3_stats']['scaled']}) | P(>v4 pre={p_v5d_vs_v4_pre}%,post={p_v5d_vs_v4_post}%)",
             ),
             _row(
-                "12_V5B_UNIFIED_ARB_6.25%_25%Res (+P3, 6y)",
-                v5b_uni["r_pre"], v5b_uni["r_post"],
-                total_tax=v5b_uni["total_tax_inr"],
-                exit_load=v5b_uni["arb_exit_load_inr"],
-                stamp_inr=v5b_uni["arb_stamp_inr"],
-                arb_avg_w=v5b_uni["arb_avg_w"],
-                note=f"Zero Yield Prem | P3({v5b_uni['p3_stats']['executed']}/{v5b_uni['p3_stats']['triggered']})",
+                "12_V5A_UNIFIED_ARB_6.85%_40%Res (+P3, 6y)",
+                v5a_uni_40["r_pre"], v5a_uni_40["r_post"],
+                total_tax=v5a_uni_40["total_tax_inr"],
+                exit_load=v5a_uni_40["arb_exit_load_inr"],
+                stamp_inr=v5a_uni_40["arb_stamp_inr"],
+                arb_avg_w=v5a_uni_40["arb_avg_w"],
+                note=f"Coin MF Ref (T+2 lag caveat) | P3(ex={v5a_uni_40['p3_stats']['executed']}/{v5a_uni_40['p3_stats']['triggered']},sc={v5a_uni_40['p3_stats']['scaled']})",
+            ),
+            _row(
+                "13_V5A_UNIFIED_ARB_6.85%_25%Res (+P3, 6y)",
+                v5a_uni_25["r_pre"], v5a_uni_25["r_post"],
+                total_tax=v5a_uni_25["total_tax_inr"],
+                exit_load=v5a_uni_25["arb_exit_load_inr"],
+                stamp_inr=v5a_uni_25["arb_stamp_inr"],
+                arb_avg_w=v5a_uni_25["arb_avg_w"],
+                note=f"Prior 25% Res (Scales P3) | P3(ex={v5a_uni_25['p3_stats']['executed']}/{v5a_uni_25['p3_stats']['triggered']},sc={v5a_uni_25['p3_stats']['scaled']})",
+            ),
+            _row(
+                "14_V4_UNIFIED_BRUTAL_REALITY (+P3, 6y)",
+                v4_uni_real["r_pre"], v4_uni_real["r_post"],
+                total_tax=v4_uni_real["total_tax_inr"], arb_avg_w=0.0,
+                note=f"Full MTF+T1+Drift | P3(ex={v4_uni_real['p3_stats']['executed']}/{v4_uni_real['p3_stats']['triggered']},sc={v4_uni_real['p3_stats']['scaled']})",
+            ),
+            _row(
+                "15_V5D_UNIFIED_LIQ_40%_BRUTAL_REALITY (+P3, 6y)",
+                v5d_uni_40_real["r_pre"], v5d_uni_40_real["r_post"],
+                total_tax=v5d_uni_40_real["total_tax_inr"],
+                exit_load=v5d_uni_40_real["arb_exit_load_inr"],
+                stamp_inr=v5d_uni_40_real["arb_stamp_inr"],
+                arb_avg_w=v5d_uni_40_real["arb_avg_w"],
+                note=f"Full MTF+T1+Drift | P3(ex={v5d_uni_40_real['p3_stats']['executed']}/{v5d_uni_40_real['p3_stats']['triggered']},sc={v5d_uni_40_real['p3_stats']['scaled']}) | P(>v4_real post={p_real_vs_v4_post}%)",
             ),
         ])
 
@@ -701,8 +804,12 @@ def main() -> None:
             "v3_uni": uni_v3_orig.reindex(idx10),
             "v4_uni_pre": v4_uni["r_pre"].reindex(idx10),
             "v4_uni_post": v4_uni["r_post"].reindex(idx10),
-            "v5a_uni_pre": v5a_uni["r_pre"].reindex(idx10),
-            "v5a_uni_post": v5a_uni["r_post"].reindex(idx10),
+            "v5d_uni_40_pre": v5d_uni_40["r_pre"].reindex(idx10),
+            "v5d_uni_40_post": v5d_uni_40["r_post"].reindex(idx10),
+            "v4_uni_real_pre": v4_uni_real["r_pre"].reindex(idx10),
+            "v4_uni_real_post": v4_uni_real["r_post"].reindex(idx10),
+            "v5d_uni_40_real_pre": v5d_uni_40_real["r_pre"].reindex(idx10),
+            "v5d_uni_40_real_post": v5d_uni_40_real["r_post"].reindex(idx10),
         })
 
     out = pd.DataFrame(rows)

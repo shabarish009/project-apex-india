@@ -270,48 +270,102 @@ class IndiaFIFOTaxLedger:
             else:
                 st_rate_eff = st_rate_def
 
-            net_st = gross_st + (gross_slab if gross_slab < 0.0 else 0.0)
+            net_st = gross_st
             net_lt = gross_lt
+            net_slab = gross_slab
+            net_gold_lt20 = gross_gold_lt20
+            net_gold_lt125 = gross_gold_lt125
 
-            # 1. Intra-year setoff: current-year STCL can offset current-year LTCG
-            if net_st < 0.0 and net_lt > 0.0:
-                offset = min(-net_st, net_lt)
-                net_st += offset
-                net_lt -= offset
-
-            # 2. Apply brought-forward STCL against net_st first, then net_lt
-            if net_st > 0.0:
-                while cf_stcl and net_st > 0.0:
-                    use = min(net_st, cf_stcl[0][1])
-                    net_st -= use
-                    cf_stcl[0][1] -= use
-                    if cf_stcl[0][1] <= 1e-6:
-                        cf_stcl.popleft()
-            if net_lt > 0.0:
-                while cf_stcl and net_lt > 0.0:
-                    use = min(net_lt, cf_stcl[0][1])
-                    net_lt -= use
-                    cf_stcl[0][1] -= use
-                    if cf_stcl[0][1] <= 1e-6:
-                        cf_stcl.popleft()
-
-            # 3. Apply brought-forward LTCL strictly against net_lt
-            if net_lt > 0.0:
-                while cf_ltcl and net_lt > 0.0:
-                    use = min(net_lt, cf_ltcl[0][1])
-                    net_lt -= use
-                    cf_ltcl[0][1] -= use
-                    if cf_ltcl[0][1] <= 1e-6:
-                        cf_ltcl.popleft()
-
-            # 4. Carry forward any remaining negative STCL / LTCL keyed by calendar FY start year
+            # 1a. Intra-year STCL consolidation: negative slab/deemed-STCG (Sec 50AA / <12m Gold)
+            # and negative STCG_111A are both short-term capital losses under Sec 70(2) and can
+            # offset ANY short-term or long-term capital gain (apply to highest-tax bucket first).
+            stcl_pool = 0.0
             if net_st < 0.0:
-                cf_stcl.append([float(fy_start_yr), -net_st])
+                stcl_pool += -net_st
+                net_st = 0.0
+            if net_slab < 0.0:
+                stcl_pool += -net_slab
+                net_slab = 0.0
+
+            # 1b. Intra-year LTCL consolidation: negative Gold LTCG and negative LTCG_112A are both
+            # long-term capital losses under Sec 70(3) and can offset ANY long-term capital gain.
+            ltcl_pool = 0.0
             if net_lt < 0.0:
-                cf_ltcl.append([float(fy_start_yr), -net_lt])
+                ltcl_pool += -net_lt
+                net_lt = 0.0
+            if net_gold_lt20 < 0.0:
+                ltcl_pool += -net_gold_lt20
+                net_gold_lt20 = 0.0
+            if net_gold_lt125 < 0.0:
+                ltcl_pool += -net_gold_lt125
+                net_gold_lt125 = 0.0
+
+            # Apply current-year STCL pool to highest-tax buckets first:
+            # SLAB (30%) -> GOLD_LTCG_20 (20%) -> STCG_111A (15/20%) -> GOLD_LTCG_125 (12.5%) -> LTCG_112A (10/12.5%)
+            if stcl_pool > 0.0 and net_slab > 0.0:
+                use = min(stcl_pool, net_slab)
+                net_slab -= use
+                stcl_pool -= use
+            if stcl_pool > 0.0 and net_gold_lt20 > 0.0:
+                use = min(stcl_pool, net_gold_lt20)
+                net_gold_lt20 -= use
+                stcl_pool -= use
+            if stcl_pool > 0.0 and net_st > 0.0:
+                use = min(stcl_pool, net_st)
+                net_st -= use
+                stcl_pool -= use
+            if stcl_pool > 0.0 and net_gold_lt125 > 0.0:
+                use = min(stcl_pool, net_gold_lt125)
+                net_gold_lt125 -= use
+                stcl_pool -= use
+            if stcl_pool > 0.0 and net_lt > 0.0:
+                use = min(stcl_pool, net_lt)
+                net_lt -= use
+                stcl_pool -= use
+
+            # Apply current-year LTCL pool strictly to long-term buckets (highest-tax first)
+            if ltcl_pool > 0.0 and net_gold_lt20 > 0.0:
+                use = min(ltcl_pool, net_gold_lt20)
+                net_gold_lt20 -= use
+                ltcl_pool -= use
+            if ltcl_pool > 0.0 and net_gold_lt125 > 0.0:
+                use = min(ltcl_pool, net_gold_lt125)
+                net_gold_lt125 -= use
+                ltcl_pool -= use
+            if ltcl_pool > 0.0 and net_lt > 0.0:
+                use = min(ltcl_pool, net_lt)
+                net_lt -= use
+                ltcl_pool -= use
+
+            # 2. Apply brought-forward STCL against remaining gains (highest-tax bucket first)
+            def _consume_cf(queue: deque[list[float]], gain: float) -> float:
+                while queue and gain > 0.0:
+                    u = min(gain, queue[0][1])
+                    gain -= u
+                    queue[0][1] -= u
+                    if queue[0][1] <= 1e-6:
+                        queue.popleft()
+                return gain
+
+            net_slab = _consume_cf(cf_stcl, net_slab)
+            net_gold_lt20 = _consume_cf(cf_stcl, net_gold_lt20)
+            net_st = _consume_cf(cf_stcl, net_st)
+            net_gold_lt125 = _consume_cf(cf_stcl, net_gold_lt125)
+            net_lt = _consume_cf(cf_stcl, net_lt)
+
+            # 3. Apply brought-forward LTCL strictly against remaining long-term gains (highest-tax first)
+            net_gold_lt20 = _consume_cf(cf_ltcl, net_gold_lt20)
+            net_gold_lt125 = _consume_cf(cf_ltcl, net_gold_lt125)
+            net_lt = _consume_cf(cf_ltcl, net_lt)
+
+            # 4. Carry forward any remaining unabsorbed STCL / LTCL keyed by calendar FY start year
+            if stcl_pool > 1e-6:
+                cf_stcl.append([float(fy_start_yr), stcl_pool])
+            if ltcl_pool > 1e-6:
+                cf_ltcl.append([float(fy_start_yr), ltcl_pool])
 
             taxable_st = max(0.0, net_st)
-            taxable_slab = max(0.0, gross_slab)
+            taxable_slab = max(0.0, net_slab)
 
             # Exact FY2024-25 intra-year LTCG split around 23 July 2024 (10% pre-23-Jul vs 12.5% post-23-Jul)
             lt_sub = sub[sub["bucket"] == "LTCG_112A"]
@@ -349,7 +403,7 @@ class IndiaFIFOTaxLedger:
             tax_st = taxable_st * st_rate_eff * mult_fy
             tax_slab = taxable_slab * self.non_equity_slab_rate * mult_fy
             tax_gold_lt = (
-                max(0.0, gross_gold_lt20) * 0.20 + max(0.0, gross_gold_lt125) * 0.125
+                max(0.0, net_gold_lt20) * 0.20 + max(0.0, net_gold_lt125) * 0.125
             ) * mult_fy
             total_tax = tax_st + tax_lt + tax_slab + tax_gold_lt
 

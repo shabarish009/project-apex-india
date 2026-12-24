@@ -77,9 +77,12 @@ def main() -> None:
     parser.add_argument("--branch", default=DEFAULT_BRANCH, help=f"Git branch holding data cache (default: {DEFAULT_BRANCH})")
     args = parser.parse_args()
 
+    git_bin = shutil.which("git") or "git"
+    tar_bin = shutil.which("tar") or "tar"
+
     print(f"Fetching `{args.branch}` from origin (shallow)...", flush=True)
     subprocess.run(
-        ["git", "fetch", "--depth", "1", "origin", args.branch],
+        [git_bin, "fetch", "--depth", "1", "origin", args.branch],
         cwd=str(REPO_ROOT),
         check=True,
     )
@@ -87,12 +90,12 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="apex_data_sync_") as tmp:
         tmp_path = Path(tmp)
         tar_proc = subprocess.Popen(
-            ["git", "archive", "FETCH_HEAD", "nse_cache"],
+            [git_bin, "archive", "FETCH_HEAD", "nse_cache"],
             cwd=str(REPO_ROOT),
             stdout=subprocess.PIPE,
         )
         extract_proc = subprocess.Popen(
-            ["tar", "-x", "-C", str(tmp_path)],
+            [tar_bin, "-x", "-C", str(tmp_path)],
             stdin=tar_proc.stdout,
         )
         assert tar_proc.stdout is not None
