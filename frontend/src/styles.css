@@ -105,6 +105,20 @@ html, body {
   outline: none;
   border-color: var(--cyan);
 }
+.mobile-only-picker {
+  display: none;
+  max-width: 210px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+@media (max-width: 900px) {
+  .desktop-only-heading {
+    display: none;
+  }
+  .mobile-only-picker {
+    display: block;
+  }
+}
 
 .nav-list { display: flex; flex-direction: column; gap: 4px; }
 

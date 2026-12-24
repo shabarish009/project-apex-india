@@ -474,24 +474,51 @@ export const App: React.FC = () => {
                 <span className="pill">Shared System</span>
               </div>
             ) : (
-              <div className="workspace-heading">
-                <span style={{ fontWeight: 700, fontSize: 14 }}>
-                  {appMode === 'dual'
-                    ? 'Core + Buybacks'
-                    : track === 'APEX_LTCG_15'
-                      ? 'LTCG-15'
-                      : track === 'V5A_CORE'
-                        ? 'V5A Only'
-                        : track === 'V4_4POD'
-                          ? 'V4 MTF'
-                          : track === 'V3_FROZEN'
-                            ? 'V3 Frozen'
-                            : '80/20 Passive'}
-                </span>
-                <span className={`pill ${appMode === 'dual' ? 'pill-cyan' : ''}`}>
-                  {appMode === 'dual' ? '2 Demats' : '1 Demat'}
-                </span>
-              </div>
+              <>
+                <div className="workspace-heading desktop-only-heading">
+                  <span style={{ fontWeight: 700, fontSize: 14 }}>
+                    {appMode === 'dual'
+                      ? 'Core + Buybacks'
+                      : track === 'APEX_LTCG_15'
+                        ? 'LTCG-15'
+                        : track === 'V5A_CORE'
+                          ? 'V5A Only'
+                          : track === 'V4_4POD'
+                            ? 'V4 MTF'
+                            : track === 'V3_FROZEN'
+                              ? 'V3 Frozen'
+                              : '80/20 Passive'}
+                  </span>
+                  <span className={`pill ${appMode === 'dual' ? 'pill-cyan' : ''}`}>
+                    {appMode === 'dual' ? '2 Demats' : '1 Demat'}
+                  </span>
+                </div>
+                <select
+                  aria-label="Select Portfolio"
+                  className="input portfolio-select mobile-only-picker"
+                  value={appMode === 'dual' ? 'DUAL_2D' : track}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'DUAL_2D') {
+                      handleModeChange('dual');
+                    } else {
+                      handleModeChange('single');
+                      setTrack(val as TrackKey);
+                    }
+                  }}
+                >
+                  <optgroup label="MY PLAN">
+                    <option value="DUAL_2D">Core + Buybacks (2 Demats)</option>
+                  </optgroup>
+                  <optgroup label="SHADOW BENCHMARKS">
+                    <option value="APEX_LTCG_15">LTCG-15 (1 Demat)</option>
+                    <option value="V5A_CORE">V5A Only (1 Demat)</option>
+                    <option value="V4_4POD">V4 MTF (1 Demat)</option>
+                    <option value="V3_FROZEN">V3 Frozen (1 Demat)</option>
+                    <option value="PASSIVE_80_20">80/20 Passive (1 Demat)</option>
+                  </optgroup>
+                </select>
+              </>
             )}
           </div>
 
