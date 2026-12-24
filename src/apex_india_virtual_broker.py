@@ -93,8 +93,32 @@ SEBI_EPI_SELL_CREDIT_FRAC = 0.80  # SEBI Peak Margin: max 80% of CNC sell procee
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
 
+_BLOTTER_FILENAMES: dict[str, str] = {
+    "V4_4POD": "virtual_blotter_v4.jsonl",
+    "V3_FROZEN": "virtual_blotter_v3.jsonl",
+    "APEX_LTCG_15": "virtual_blotter_apex_ltcg_15.jsonl",
+    "V5A_CORE": "virtual_blotter_v5a_core.jsonl",
+    "PASSIVE_80_20": "virtual_blotter_passive_80_20.jsonl",
+}
+
+ALL_SHADOW_TRACKS: tuple[str, ...] = (
+    "APEX_LTCG_15",
+    "V5A_CORE",
+    "V4_4POD",
+    "V3_FROZEN",
+    "PASSIVE_80_20",
+)
+
+
 def blotter_path_for_track(track_id: str, base_dir: Path = VP_DIR) -> Path:
-    return base_dir / ("virtual_blotter_v4.jsonl" if track_id == "V4_4POD" else "virtual_blotter_v3.jsonl")
+    fname = _BLOTTER_FILENAMES.get(track_id, f"virtual_blotter_{track_id.lower()}.jsonl")
+    return base_dir / fname
+
+
+def arb_fund_nav_as_of(as_of_date: str, annual_yield: float = 0.0685) -> float:
+    """Deterministic Direct-Growth Equity Arbitrage MF NAV proxy anchored at 2026-01-01 = 100.00."""
+    days = max(0, int((pd.Timestamp(as_of_date).normalize() - pd.Timestamp("2026-01-01")).days))
+    return round(100.0 * ((1.0 + annual_yield) ** (days / 365.25)), 4)
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
@@ -516,26 +540,204 @@ def _new_track(name: str, capital_inr: float = DEFAULT_CAPITAL_INR) -> dict[str,
         "total_rf_earned_inr": 0.0,
         "tax_lots": {},
         "realised_events": [],
+        "paid_tax_fys": [],
+        "total_tax_paid_inr": 0.0,
         "last_rebalance_date": None,
+        "ltcg_last_quarter": None,
     }
 
 
 def load_broker_state(state_path: Path = VP_STATE_PATH) -> dict[str, Any]:
     if not state_path.exists():
         return {
-            "schema_version": "apex_india_virtual_broker_v4_2",
+            "schema_version": "apex_india_virtual_broker_v5_0",
             "mode": MODE,
             "parameter_hash": PARAMETER_HASH,
             "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "last_updated_utc": None,
             "last_bhavcopy_date": None,
             "nifty50_start_close": None,
-            "tracks": {
-                "V4_4POD": _new_track("V4_4POD", DEFAULT_CAPITAL_INR),
-                "V3_FROZEN": _new_track("V3_FROZEN", DEFAULT_CAPITAL_INR),
-            },
+            "tracks": {tid: _new_track(tid, DEFAULT_CAPITAL_INR) for tid in ALL_SHADOW_TRACKS},
         }
-    return json.loads(state_path.read_text(encoding="utf-8"))
+    st = json.loads(state_path.read_text(encoding="utf-8"))
+    tracks = st.setdefault("tracks", {})
+    for tid in ALL_SHADOW_TRACKS:
+        if tid not in tracks:
+            tracks[tid] = _new_track(tid, DEFAULT_CAPITAL_INR)
+        else:
+            tracks[tid].setdefault("paid_tax_fys", [])
+            tracks[tid].setdefault("total_tax_paid_inr", 0.0)
+    return st
+
+
+def settle_fy_tax_if_due(
+    track: dict[str, Any],
+    as_of_date: str,
+    events_path: Path | None = None,
+) -> float:
+    """
+    Deduct any unpaid prior Indian Financial Year (April 1 - March 31) realized tax liability
+    directly from `cash_inr` so multi-year shadow NAV is genuinely post-tax.
+    """
+    from src.india_tax_ledger import indian_fy
+
+    cur_fy = indian_fy(pd.Timestamp(as_of_date))
+    paid_fys = set(track.get("paid_tax_fys") or [])
+    ledger = _reconstruct_tax_ledger(track)
+    sched = ledger.compute_fy_tax_schedule()
+    total_paid_now = 0.0
+    for row in sched:
+        fy = str(row["fy"])
+        due = round(float(row.get("total_tax_inr", 0.0)), 2)
+        if fy < cur_fy and fy not in paid_fys:
+            paid_fys.add(fy)
+            if due > 0.0:
+                track["cash_inr"] = round(float(track.get("cash_inr", 0.0)) - due, 2)
+                track["total_tax_paid_inr"] = round(float(track.get("total_tax_paid_inr", 0.0)) + due, 2)
+                total_paid_now = round(total_paid_now + due, 2)
+                if events_path is not None:
+                    log_operational_event(
+                        "FY_TAX_DEBITED",
+                        {"track": track["track_id"], "fy": fy, "as_of_date": as_of_date, "tax_inr": due},
+                        severity="INFO",
+                        events_path=events_path,
+                    )
+    track["paid_tax_fys"] = sorted(paid_fys)
+    return total_paid_now
+
+
+def compute_apex_ltcg_15_targets(
+    panel: dict[str, Any],
+    track: dict[str, Any],
+    nav_inr: float,
+    prices: dict[str, float],
+    exec_dt: pd.Timestamp,
+    top_n: int = 15,
+    gold_weight: float = 0.20,
+) -> dict[str, dict[str, Any]]:
+    """
+    Pre-registered `APEX-LTCG-15` (0x Leverage, 4x/yr Quarterly Pre-Open):
+      - 20% Passive Buy-and-Hold GOLDBEES (bought once at bootstrap, never churned).
+      - 80% Top-15 Equal-Weight Jegadeesh-Titman 12-1 Momentum (Rank 31-200).
+      - Strict 366d LTCG Winner Lock (0 STCG sells; exploits ₹1.25L/yr Sec 112A 0% shield)
+        + immediate STCL loser harvest when rank drops > 2*top_n.
+    """
+    q_label = f"{exec_dt.year}Q{exec_dt.quarter}"
+    positions = track.get("positions", {})
+    is_bootstrap = len(positions) == 0
+    is_quarter_rebal = is_bootstrap or (track.get("ltcg_last_quarter") != q_label)
+
+    if not is_quarter_rebal:
+        return _preserve_positions_as_targets(track, prices)
+
+    track["ltcg_last_quarter"] = q_label
+    targets = _preserve_positions_as_targets(track, prices)
+
+    # 1. Passive 20% GOLDBEES (bought once at bootstrap, carried permanently for 12.5% LTCG)
+    if is_bootstrap and "GOLDBEES" in prices and float(prices["GOLDBEES"]) > 0:
+        g_px = float(prices["GOLDBEES"])
+        gq = int(math.floor((nav_inr * gold_weight) / (g_px * (1.0 + ETF_ONE_WAY_COST))))
+        if gq > 0:
+            targets["GOLDBEES"] = {
+                "qty": gq,
+                "price": g_px,
+                "pod": "POD4_GOLD",
+                "is_equity_stt": False,
+                "tax_asset_class": "GOLD_ETF",
+            }
+
+    # 2. Strictly causal 12-1 Momentum on Rank 31-200 (evaluated strictly at cutoff cal[-1])
+    r_cc, raw_c, tr_px, tval = panel["r_cc"], panel["raw_c"], panel["tr_px"], panel["tval"]
+    vol60 = r_cc.rolling(60, min_periods=40).std().iloc[-1] * np.sqrt(252.0)
+    med_tval = tval.rolling(60, min_periods=40).median().iloc[-1]
+    last_c = raw_c.iloc[-1]
+    base_ok = last_c.notna() & (last_c >= 50.0) & (vol60 <= 0.80) & (vol60 > 0.05)
+    liq_rank = med_tval.where(base_ok).rank(ascending=False)
+    elig = (liq_rank >= 31) & (liq_rank <= 200)
+    if len(tr_px) >= 253:
+        mom_12_1 = (tr_px.iloc[-22] / tr_px.iloc[-253] - 1.0).where(elig).dropna()
+    else:
+        mom_12_1 = (tr_px.iloc[-1] / tr_px.iloc[0] - 1.0).where(elig).dropna()
+    mom_rank = mom_12_1.rank(ascending=False)
+
+    # 3. Apply 366d LTCG Winner Lock + Immediate STCL Loser Harvest on existing equities
+    avail_cash = float(track.get("cash_inr", 0.0))
+    if is_bootstrap and "GOLDBEES" in targets:
+        avail_cash = max(0.0, avail_cash - targets["GOLDBEES"]["qty"] * targets["GOLDBEES"]["price"] * (1.0 + ETF_ONE_WAY_COST))
+
+    eq_held = [s for s, info in list(targets.items()) if info.get("pod") == "POD1_LTCG"]
+    for sym in eq_held:
+        pos_meta = positions.get(sym, {})
+        px = float(prices.get(sym, pos_meta.get("last_price", pos_meta.get("avg_price", 0.0))))
+        if px <= 0:
+            continue
+        avg_px = float(pos_meta.get("avg_price", px))
+        entry_str = str(pos_meta.get("entry_date") or exec_dt.date())
+        h_days = int((exec_dt.normalize() - pd.Timestamp(entry_str).normalize()).days)
+        rk = mom_rank.get(sym, np.nan)
+        out_of_band = pd.isna(rk) or (float(rk) > 2 * top_n)
+        is_winner = px > avg_px
+        if out_of_band and ((not is_winner) or (h_days >= 366)):
+            avail_cash += int(targets[sym]["qty"]) * px * (1.0 - STOCK_ONE_WAY_COST) - DP_CHARGE_INR
+            targets.pop(sym, None)
+
+    # 4. Fill open equity slots up to top_n equally with highest-ranked new 12-1 momentum picks
+    cur_eq_syms = {s for s, info in targets.items() if info.get("pod") == "POD1_LTCG"}
+    open_slots = max(0, top_n - len(cur_eq_syms))
+    if open_slots > 0 and avail_cash > 5_000.0:
+        ranked_syms = mom_12_1.sort_values(ascending=False).index.tolist()
+        new_picks = [s for s in ranked_syms if s not in cur_eq_syms and s != "GOLDBEES"][:open_slots]
+        if new_picks:
+            per_slot = (avail_cash * 0.99) / len(new_picks)
+            for sym in new_picks:
+                px = float(prices.get(sym, last_c.get(sym, 0.0)))
+                if not np.isfinite(px) or px <= 0:
+                    continue
+                bq = int(math.floor(min(per_slot, max(0.0, avail_cash)) / (px * (1.0 + STOCK_ONE_WAY_COST))))
+                if bq > 0:
+                    avail_cash -= bq * px * (1.0 + STOCK_ONE_WAY_COST)
+                    targets[sym] = {
+                        "qty": bq,
+                        "price": px,
+                        "pod": "POD1_LTCG",
+                        "is_equity_stt": True,
+                        "tax_asset_class": "EQUITY_STT",
+                    }
+    return targets
+
+
+def compute_passive_80_20_targets(
+    track: dict[str, Any],
+    nav_inr: float,
+    prices: dict[str, float],
+) -> dict[str, dict[str, Any]]:
+    """Zero-code hurdle benchmark: 80% JUNIORBEES + 20% GOLDBEES Buy-and-Hold (0 trades after bootstrap)."""
+    if track.get("positions"):
+        return _preserve_positions_as_targets(track, prices)
+    out: dict[str, dict[str, Any]] = {}
+    if "JUNIORBEES" in prices and float(prices["JUNIORBEES"]) > 0:
+        jp = float(prices["JUNIORBEES"])
+        jq = int(math.floor((nav_inr * 0.80) / (jp * (1.0 + ETF_ONE_WAY_COST))))
+        if jq > 0:
+            out["JUNIORBEES"] = {
+                "qty": jq,
+                "price": jp,
+                "pod": "PASSIVE_EQ",
+                "is_equity_stt": True,
+                "tax_asset_class": "EQUITY_STT",
+            }
+    if "GOLDBEES" in prices and float(prices["GOLDBEES"]) > 0:
+        gp = float(prices["GOLDBEES"])
+        gq = int(math.floor((nav_inr * 0.20) / (gp * (1.0 + ETF_ONE_WAY_COST))))
+        if gq > 0:
+            out["GOLDBEES"] = {
+                "qty": gq,
+                "price": gp,
+                "pod": "PASSIVE_GOLD",
+                "is_equity_stt": False,
+                "tax_asset_class": "GOLD_ETF",
+            }
+    return out
 
 
 def save_broker_state(state: dict[str, Any], state_path: Path = VP_STATE_PATH) -> None:
@@ -1345,9 +1547,12 @@ def run_shadow_cycle(
 
         for track_id, tr in state["tracks"].items():
             b_path = blotter_path_for_track(track_id, blotter_dir)
+            prices["ARB_FUND_V5"] = arb_fund_nav_as_of(trade_date)
+            bhav_prices["ARB_FUND_V5"] = prices["ARB_FUND_V5"]
 
-            # 0a. Settle any T+1 CNC sell proceeds due on or before trade_date
+            # 0a. Settle any T+1 CNC sell proceeds due on or before trade_date & debit prior-FY realized tax on Apr 1
             settle_pending_cash(tr, trade_date)
+            settle_fy_tax_if_due(tr, trade_date, events_path=events_path)
 
             # 0b. Corporate-action split/bonus protection against official NSE Bhavcopy prev_close
             apply_corporate_action_adjustments(tr, exchange_prev_close, trade_date, events_path=events_path)
@@ -1381,7 +1586,14 @@ def run_shadow_cycle(
 
             targets: dict[str, dict[str, Any]] = {}
 
-            if track_id == "V3_FROZEN":
+            if track_id == "APEX_LTCG_15":
+                if cycle_mode == "intraday_close":
+                    targets = _preserve_positions_as_targets(tr, prices)
+                else:
+                    targets = compute_apex_ltcg_15_targets(panel, tr, nav, prices, exec_dt)
+            elif track_id == "PASSIVE_80_20":
+                targets = compute_passive_80_20_targets(tr, nav, prices)
+            elif track_id == "V3_FROZEN":
                 if cycle_mode == "intraday_close":
                     # V3 Core (Pod 1 & Pod 2) is NEXT_OPEN only — carry holdings unchanged at 15:20!
                     targets = _preserve_positions_as_targets(tr, prices)
@@ -1536,9 +1748,25 @@ def run_shadow_cycle(
                                 "tax_asset_class": "GOLD_ETF",
                             }
 
-                    # Unified idle-cash sweep disabled by default (live-verified Zerodha Reality: 0% sweep
-                    # beats LIQUIDCASE Post-Tax 18.22% vs 18.11% due to Sec 50AA 31.2% tax + ETF spread/DP churn).
-                    if enable_unified_liquidcase_sweep and "LIQUIDCASE" in prices:
+                    # Unified V4_4POD idle-cash sweep disabled by default (0% sweep beats LIQUIDCASE Post-Tax in Unified);
+                    # V5A_CORE (0x Leverage, NO Pod 3) sweeps 100% of idle cash (>= ₹5,000) into ARB_FUND_V5 (6.85% equity tax).
+                    if track_id == "V5A_CORE":
+                        core_inv = p1_tgt_val + sum(float(v["qty"]) * float(v["price"]) for v in p2_v4.values()) + (
+                            g_q * float(prices["GOLDBEES"]) if g_q > 0 and "GOLDBEES" in prices else 0.0
+                        )
+                        arb_budget = max(0.0, nav - core_inv)
+                        arb_px = float(prices["ARB_FUND_V5"])
+                        if arb_budget >= 5_000.0 and arb_px > 0:
+                            aq = int(math.floor(arb_budget / arb_px))
+                            if aq > 0:
+                                targets["ARB_FUND_V5"] = {
+                                    "qty": aq,
+                                    "price": arb_px,
+                                    "pod": "TREASURY_ARB_MF",
+                                    "is_equity_stt": True,
+                                    "tax_asset_class": "EQUITY_STT",
+                                }
+                    elif enable_unified_liquidcase_sweep and "LIQUIDCASE" in prices:
                         p2_tgt_val = sum(float(v["qty"]) * float(v["price"]) for v in p2_v4.values())
                         lc_tgt = compute_tier2_liquidcase_target(
                             nav_inr=nav,
@@ -1562,8 +1790,8 @@ def run_shadow_cycle(
                 )
             )
 
-            # Execute 15:20 IST Pod 3 MTF entry using ACTUAL post-rebalance SETTLED free cash only!
-            if want_pod3 and id_rets is not None:
+            # Execute 15:20 IST Pod 3 MTF entry ONLY for leveraged tracks (V4_4POD, V3_FROZEN)
+            if want_pod3 and id_rets is not None and track_id in ("V4_4POD", "V3_FROZEN"):
                 post_val = compute_track_valuation(tr, prices, trade_date)
                 p3_eval = evaluate_pod3_ind_on_rip(
                     id_rets[0],
@@ -1604,6 +1832,12 @@ def run_shadow_cycle(
             "v4_ret_pct": summaries["V4_4POD"]["total_return_pct"],
             "v3_nav_inr": summaries["V3_FROZEN"]["nav_inr"],
             "v3_ret_pct": summaries["V3_FROZEN"]["total_return_pct"],
+            "ltcg15_nav_inr": summaries["APEX_LTCG_15"]["nav_inr"],
+            "ltcg15_ret_pct": summaries["APEX_LTCG_15"]["total_return_pct"],
+            "v5a_nav_inr": summaries["V5A_CORE"]["nav_inr"],
+            "v5a_ret_pct": summaries["V5A_CORE"]["total_return_pct"],
+            "passive_nav_inr": summaries["PASSIVE_80_20"]["nav_inr"],
+            "passive_ret_pct": summaries["PASSIVE_80_20"]["total_return_pct"],
         }
         nav_path.parent.mkdir(parents=True, exist_ok=True)
         existing_navs = []

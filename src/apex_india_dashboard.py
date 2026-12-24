@@ -41,9 +41,12 @@ from src.apex_india_virtual_broker import (
     MODE,
     VP_BLOTTER_V3_PATH,
     VP_BLOTTER_V4_PATH,
+    VP_DIR,
     VP_EVENTS_PATH,
     VP_NAV_PATH,
     VP_STATE_PATH,
+    arb_fund_nav_as_of,
+    blotter_path_for_track,
     check_kite_status,
     compute_track_valuation,
     exchange_kite_request_token,
@@ -2455,16 +2458,18 @@ def build_api_state(auth_enabled: bool = False) -> dict[str, Any]:
     kite = check_kite_status()
     watch = set(["NIFTY50", "GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "LIQUIDCASE"])
     for tr in state["tracks"].values():
-        watch.update(tr["positions"].keys())
+        watch.update(s for s in tr["positions"].keys() if s != "ARB_FUND_V5")
     live_ltps = fetch_kite_ltps(sorted(watch)) if kite.get("connected") else {}
     as_of = state.get("last_bhavcopy_date") or "2026-12-22"
+    live_ltps["ARB_FUND_V5"] = arb_fund_nav_as_of(as_of)
 
     tracks_out = {
         tid: compute_track_valuation(tr, live_ltps, as_of)
         for tid, tr in state["tracks"].items()
     }
     blotter = []
-    for bp in (VP_BLOTTER_V4_PATH, VP_BLOTTER_V3_PATH):
+    for tid in state["tracks"]:
+        bp = blotter_path_for_track(tid, VP_DIR)
         if bp.exists():
             lines = [ln for ln in bp.read_text(encoding="utf-8").splitlines() if ln.strip()]
             blotter.extend(json.loads(ln) for ln in lines[-30:])

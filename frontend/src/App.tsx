@@ -310,8 +310,8 @@ export const App: React.FC = () => {
     }
   };
 
-  const activeTrack = data?.tracks[track];
-  const otherTrack = data?.tracks[track === 'V4_4POD' ? 'V3_FROZEN' : 'V4_4POD'];
+  const activeTrack = data?.tracks[track] ?? data?.tracks.V4_4POD;
+  const otherTrack = data?.tracks[track === 'APEX_LTCG_15' ? 'PASSIVE_80_20' : track === 'V4_4POD' ? 'V3_FROZEN' : 'V4_4POD'];
 
   const trackBlotter = useMemo(() => (data?.blotter || []).filter((b) => b.track === track), [data, track]);
   const closedTrades = useMemo(() => trackBlotter.filter((b) => b.side.includes('SELL')), [trackBlotter]);
@@ -390,11 +390,20 @@ export const App: React.FC = () => {
         <header className="topbar">
           <div className="topbar-left">
             <div className="track-switch">
+              <button className={track === 'APEX_LTCG_15' ? 'active-v4' : ''} onClick={() => setTrack('APEX_LTCG_15')}>
+                LTCG-15
+              </button>
+              <button className={track === 'V5A_CORE' ? 'active-v4' : ''} onClick={() => setTrack('V5A_CORE')}>
+                V5A
+              </button>
               <button className={track === 'V4_4POD' ? 'active-v4' : ''} onClick={() => setTrack('V4_4POD')}>
                 V4
               </button>
               <button className={track === 'V3_FROZEN' ? 'active-v3' : ''} onClick={() => setTrack('V3_FROZEN')}>
                 V3
+              </button>
+              <button className={track === 'PASSIVE_80_20' ? 'active-v3' : ''} onClick={() => setTrack('PASSIVE_80_20')}>
+                80/20
               </button>
             </div>
             <span className={`pill ${data?.kite.connected ? 'pill-shadow' : 'pill-err'}`}>
@@ -422,7 +431,7 @@ export const App: React.FC = () => {
           {toast && <div className="pill pill-cyan" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>{toast}</div>}
           {err && <div className="pill pill-err" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>Error: {err}</div>}
 
-          {!activeTrack ? (
+          {!data || !activeTrack ? (
             <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
               Loading virtual broker state…
             </div>
@@ -436,7 +445,15 @@ export const App: React.FC = () => {
                     <div className="hero-top">
                       <div>
                         <div className="card-title">
-                          {track === 'V4_4POD' ? 'Unified V4 · 4-Pod Portfolio' : 'Frozen V3 · Control Portfolio'}
+                          {track === 'APEX_LTCG_15'
+                            ? '#1 APEX-LTCG-15 · Quarterly 0× LTCG Core'
+                            : track === 'V5A_CORE'
+                              ? '#2 V5A Core · Low-DD 0× Arbitrage Core'
+                              : track === 'PASSIVE_80_20'
+                                ? 'Passive 80/20 · JUNIORBEES + GOLDBEES B&H'
+                                : track === 'V4_4POD'
+                                  ? 'Unified V4 · 4-Pod MTF Control'
+                                  : 'Frozen V3 · 3-Pod Control'}
                         </div>
                         <div className="hero-nav" style={{ marginTop: 6 }}>{inr(activeTrack.nav_inr, 2)}</div>
                         <div className="kpi-sub mono" style={{ marginTop: 6 }}>
@@ -445,7 +462,9 @@ export const App: React.FC = () => {
                             {inr(activeTrack.total_pnl_inr, 2)} ({pct(activeTrack.total_return_pct)})
                           </span>
                           <span style={{ fontSize: 11.5 }}>
-                            {otherTrack ? `${otherTrack.track_id === 'V4_4POD' ? 'V4' : 'V3'}: ${inr(otherTrack.nav_inr)}` : ''}
+                            {otherTrack
+                              ? `${otherTrack.track_id === 'PASSIVE_80_20' ? '80/20' : otherTrack.track_id === 'V4_4POD' ? 'V4' : 'V3'}: ${inr(otherTrack.nav_inr)}`
+                              : ''}
                           </span>
                         </div>
                       </div>
@@ -498,15 +517,33 @@ export const App: React.FC = () => {
                           <div className="metric-val">{activeTrack.regime?.ex_top30_breadth_pct ?? '—'}%</div>
                         </div>
                         <div className="metric-box">
-                          <div className="metric-label">{track === 'V4_4POD' ? 'Pod 4 Gold' : 'Pod 2 SIP (30%)'}</div>
+                          <div className="metric-label">
+                            {track === 'APEX_LTCG_15'
+                              ? 'Tax Shield'
+                              : track === 'V5A_CORE'
+                                ? 'Idle Treasury'
+                                : track === 'PASSIVE_80_20'
+                                  ? 'Allocation'
+                                  : track === 'V4_4POD'
+                                    ? 'Pod 4 Gold'
+                                    : 'Pod 2 SIP (30%)'}
+                          </div>
                           <div className={`metric-val ${track === 'V4_4POD' ? (activeTrack.pod4_gold_active ? 'pos' : 'warn') : 'mono'}`}>
-                            {track === 'V4_4POD'
-                              ? activeTrack.pod4_gold_active
-                                ? 'Active'
-                                : activeTrack.holdings.some((h) => h.pod === 'TREASURY_LIQUIDCASE')
-                                  ? 'Liquidcase'
+                            {track === 'APEX_LTCG_15'
+                              ? '366d LTCG Lock'
+                              : track === 'V5A_CORE'
+                                ? activeTrack.holdings.some((h) => h.symbol === 'ARB_FUND_V5')
+                                  ? 'Arb MF (6.85%)'
                                   : 'Free Cash'
-                              : activeTrack.holdings.some((h) => h.pod === 'POD2') ? 'Active' : 'Free Cash'}
+                                : track === 'PASSIVE_80_20'
+                                  ? '80/20 B&H'
+                                  : track === 'V4_4POD'
+                                    ? activeTrack.pod4_gold_active
+                                      ? 'Active'
+                                      : activeTrack.holdings.some((h) => h.pod === 'TREASURY_LIQUIDCASE')
+                                        ? 'Liquidcase'
+                                        : 'Free Cash'
+                                    : activeTrack.holdings.some((h) => h.pod === 'POD2') ? 'Active' : 'Free Cash'}
                           </div>
                         </div>
                         <div className="metric-box">
@@ -540,40 +577,48 @@ export const App: React.FC = () => {
                     pod3NotionalInr={activeTrack.pod3_overnight_notional_inr}
                   />
 
-                  {/* V4 vs V3 Head-to-Head Arena */}
+                  {/* 5-Track Shadow Arena */}
                   <div className="card">
                     <div className="card-header">
-                      <div className="card-title">Head-to-Head Arena · Unified V4 vs Frozen V3</div>
+                      <div className="card-title">Shadow Arena · All 5 Parallel Tracks</div>
                       <span className={`pill ${(data.tracks.V4_4POD.nav_inr - data.tracks.V3_FROZEN.nav_inr) >= 0 ? 'pill-cyan' : 'pill-warn'}`}>
-                        Spread: {(data.tracks.V4_4POD.nav_inr - data.tracks.V3_FROZEN.nav_inr) >= 0 ? '+' : ''}
+                        V4 vs V3: {(data.tracks.V4_4POD.nav_inr - data.tracks.V3_FROZEN.nav_inr) >= 0 ? '+' : ''}
                         {inr(data.tracks.V4_4POD.nav_inr - data.tracks.V3_FROZEN.nav_inr, 2)}
                       </span>
                     </div>
                     <div className="grid-2-eq">
-                      <div className="metric-box">
-                        <div className="m-row">
-                          <span className="badge badge-pod1">V4 · 4-POD</span>
-                          <span className={`mono ${data.tracks.V4_4POD.total_return_pct >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
-                            {pct(data.tracks.V4_4POD.total_return_pct)}
-                          </span>
-                        </div>
-                        <div className="metric-val" style={{ marginTop: 6 }}>{inr(data.tracks.V4_4POD.nav_inr, 2)}</div>
-                        <div className="metric-sub mono">
-                          Lev {data.tracks.V4_4POD.combined_leverage.toFixed(2)}× · Tax {inr(data.tracks.V4_4POD.total_tax_accrued_inr)}
-                        </div>
-                      </div>
-                      <div className="metric-box">
-                        <div className="m-row">
-                          <span className="badge badge-pod2">V3 · CONTROL</span>
-                          <span className={`mono ${data.tracks.V3_FROZEN.total_return_pct >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
-                            {pct(data.tracks.V3_FROZEN.total_return_pct)}
-                          </span>
-                        </div>
-                        <div className="metric-val" style={{ marginTop: 6 }}>{inr(data.tracks.V3_FROZEN.nav_inr, 2)}</div>
-                        <div className="metric-sub mono">
-                          Lev {data.tracks.V3_FROZEN.combined_leverage.toFixed(2)}× · Tax {inr(data.tracks.V3_FROZEN.total_tax_accrued_inr)}
-                        </div>
-                      </div>
+                      {(
+                        [
+                          ['APEX_LTCG_15', '#1 LTCG-15 · 0×', 'badge-pod1'],
+                          ['V5A_CORE', '#2 V5A · 0× ARB', 'badge-pod1'],
+                          ['V4_4POD', 'V4 · 4-POD MTF', 'badge-pod2'],
+                          ['V3_FROZEN', 'V3 · CONTROL', 'badge-pod2'],
+                          ['PASSIVE_80_20', '80/20 · PASSIVE', 'badge-pod2'],
+                        ] as const
+                      )
+                        .filter(([k]) => Boolean(data.tracks[k]))
+                        .map(([k, label, badgeCls]) => {
+                          const tr = data.tracks[k]!;
+                          return (
+                            <div
+                              key={k}
+                              className="metric-box"
+                              style={{ cursor: 'pointer', borderColor: track === k ? 'var(--cyan)' : undefined }}
+                              onClick={() => setTrack(k)}
+                            >
+                              <div className="m-row">
+                                <span className={`badge ${badgeCls}`}>{label}</span>
+                                <span className={`mono ${tr.total_return_pct >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
+                                  {pct(tr.total_return_pct)}
+                                </span>
+                              </div>
+                              <div className="metric-val" style={{ marginTop: 6 }}>{inr(tr.nav_inr, 2)}</div>
+                              <div className="metric-sub mono">
+                                Lev {tr.combined_leverage.toFixed(2)}× · Tax {inr(tr.total_tax_accrued_inr)}
+                              </div>
+                            </div>
+                          );
+                        })}
                     </div>
                   </div>
                 </>

@@ -25,8 +25,11 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onNavigate, onT
     { label: 'Go to SHA-256 Execution Ledger', hint: 'G L', run: () => onNavigate('blotter') },
     { label: 'Go to Indian FIFO Tax & Cost Ledger', hint: 'G T', run: () => onNavigate('tax') },
     { label: 'Go to System, Kite Connect & Ops Log', hint: 'G S', run: () => onNavigate('system') },
-    { label: 'Switch Track -> Unified V4 (4-Pod Challenger)', hint: 'V4', run: () => onTrack('V4_4POD') },
-    { label: 'Switch Track -> Frozen V3 (Control)', hint: 'V3', run: () => onTrack('V3_FROZEN') },
+    { label: 'Switch Track -> #1 APEX-LTCG-15 (0x Lev, Quarterly LTCG Lock)', hint: 'LTCG', run: () => onTrack('APEX_LTCG_15') },
+    { label: 'Switch Track -> #2 V5A Core (0x Lev, Low-DD Arb MF)', hint: 'V5A', run: () => onTrack('V5A_CORE') },
+    { label: 'Switch Track -> Unified V4 (4-Pod MTF Control)', hint: 'V4', run: () => onTrack('V4_4POD') },
+    { label: 'Switch Track -> Frozen V3 (3-Pod Control)', hint: 'V3', run: () => onTrack('V3_FROZEN') },
+    { label: 'Switch Track -> Passive 80/20 (JUNIORBEES + GOLDBEES B&H)', hint: '80/20', run: () => onTrack('PASSIVE_80_20') },
     { label: 'Run Read-Only EOD Bhavcopy Sync', hint: 'EOD', run: () => onSyncEod() },
   ].filter((a) => a.label.toLowerCase().includes(q.toLowerCase()));
 

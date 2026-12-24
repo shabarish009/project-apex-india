@@ -1885,3 +1885,135 @@ def test_57_daemon_defers_0915_morning_open_until_after_0920_pod3_exit(tmp_path,
     assert len(calls) == 2
     assert "--cycle-mode" in calls[0] and "pod3_exit" in calls[0]
     assert "--cycle-mode" in calls[1] and "morning_open" in calls[1]
+
+
+def test_58_fy_tax_cash_debit_on_april_rollover(tmp_path):
+    """Proves settle_fy_tax_if_due debits prior-FY realized tax from cash_inr exactly once on April 1 rollover."""
+    import src.apex_india_virtual_broker as vb
+
+    tr = vb._new_track("V4_4POD", 300_000.0)
+    ledger = IndiaFIFOTaxLedger(use_historical_rates=True)
+    # Realize +₹50,000 equity STCG in FY2025-26 -> 20% + 4% cess = ₹10,400 tax
+    ledger.record_buy("RELIANCE", pd.Timestamp("2025-05-01"), 100, 1000.0, is_equity_stt=True)
+    ledger.record_sell("RELIANCE", pd.Timestamp("2025-09-01"), 100, 1500.0)
+    vb._save_tax_ledger_to_track(tr, ledger)
+
+    events_path = tmp_path / "events.jsonl"
+    # Same FY (2026-03-31): MUST NOT debit yet
+    assert vb.settle_fy_tax_if_due(tr, "2026-03-31", events_path=events_path) == 0.0
+    assert tr["cash_inr"] == 300_000.0
+    assert tr["paid_tax_fys"] == []
+
+    # FY rollover (2026-04-01): MUST debit ₹10,400 from cash_inr and mark FY2025-26 paid
+    paid = vb.settle_fy_tax_if_due(tr, "2026-04-01", events_path=events_path)
+    assert abs(paid - 10_400.0) < 0.01
+    assert abs(tr["cash_inr"] - (300_000.0 - 10_400.0)) < 0.01
+    assert "FY2025-26" in tr["paid_tax_fys"]
+    assert abs(tr["total_tax_paid_inr"] - 10_400.0) < 0.01
+
+    # Idempotent on re-run (same day or next day): MUST NOT double-debit
+    assert vb.settle_fy_tax_if_due(tr, "2026-04-02", events_path=events_path) == 0.0
+    assert abs(tr["cash_inr"] - (300_000.0 - 10_400.0)) < 0.01
+
+
+def test_59_apex_ltcg_15_quarterly_ltcg_lock_and_zero_stcg_sells(tmp_path):
+    """Proves APEX_LTCG_15 buys 20% GOLDBEES + Top-15 equities, holds mid-quarter, locks winners <366d, and harvests losers."""
+    import src.apex_india_virtual_broker as vb
+
+    panel, _ = _make_synthetic_panel("2026-12-22")
+    raw_c = panel["raw_c"]
+    prices = {str(s): float(raw_c[s].iloc[-1]) for s in raw_c.columns if pd.notna(raw_c[s].iloc[-1])}
+    prices["GOLDBEES"] = 100.0
+
+    tr = vb._new_track("APEX_LTCG_15", 300_000.0)
+    t0 = vb.compute_apex_ltcg_15_targets(panel, tr, 300_000.0, prices, pd.Timestamp("2026-12-23"))
+    assert "GOLDBEES" in t0 and t0["GOLDBEES"]["qty"] > 0
+    eq_syms = [s for s, info in t0.items() if info["pod"] == "POD1_LTCG"]
+    assert 1 <= len(eq_syms) <= 15
+
+    # Populate track positions as if filled on 2026-12-23
+    for sym, info in t0.items():
+        tr["positions"][sym] = {
+            "qty": info["qty"],
+            "avg_price": info["price"],
+            "last_price": info["price"],
+            "pod": info["pod"],
+            "entry_date": "2026-12-23",
+            "is_equity_stt": info["is_equity_stt"],
+            "tax_asset_class": info["tax_asset_class"],
+        }
+    tr["cash_inr"] = 2_000.0
+
+    # Same quarter (2026-12-24): MUST preserve positions untouched
+    t_mid = vb.compute_apex_ltcg_15_targets(panel, tr, 300_000.0, prices, pd.Timestamp("2026-12-24"))
+    assert set(t_mid.keys()) == set(t0.keys())
+
+    # Next quarter (2027-01-04, only 12 days held < 366d):
+    # Force sym_win to be a WINNER (+20%) and sym_lose to be a LOSER (-20%), and drop both from momentum
+    sym_win, sym_lose = eq_syms[0], eq_syms[1]
+    prices_q1 = dict(prices)
+    prices_q1[sym_win] = tr["positions"][sym_win]["avg_price"] * 1.20
+    prices_q1[sym_lose] = tr["positions"][sym_lose]["avg_price"] * 0.80
+    panel_q1 = dict(panel)
+    tr_px_q1 = panel["tr_px"].copy()
+    tr_px_q1.loc[tr_px_q1.index[-30:], sym_win] = tr_px_q1.loc[tr_px_q1.index[-30:], sym_win] * 0.10  # force bottom momentum rank
+    tr_px_q1.loc[tr_px_q1.index[-30:], sym_lose] = tr_px_q1.loc[tr_px_q1.index[-30:], sym_lose] * 0.10
+    panel_q1["tr_px"] = tr_px_q1
+
+    t_q1 = vb.compute_apex_ltcg_15_targets(panel_q1, tr, 300_000.0, prices_q1, pd.Timestamp("2027-01-04"))
+    assert sym_win in t_q1, "366d LTCG Winner Lock MUST block STCG sale of winning stock <366d"
+    assert sym_lose not in t_q1, "Loser dropped out of rank MUST be harvested immediately for STCL"
+
+
+def test_60_v5a_core_and_passive_80_20_shadow_tracks_zero_pod3_mtf(tmp_path, monkeypatch):
+    """Proves V5A_CORE sweeps idle cash into ARB_FUND_V5 with 0x leverage and PASSIVE_80_20 buys 80/20 once with 0 churn."""
+    import src.apex_india_virtual_broker as vb
+
+    panel, nifty = _make_synthetic_panel("2026-12-22")
+    monkeypatch.setattr(vb, "load_complete_bhavcopy_panel", lambda *a, **kw: panel)
+    monkeypatch.setattr(vb, "load_nifty50_official", lambda *a, **kw: nifty)
+    monkeypatch.setattr(vb, "fetch_kite_ltps", lambda syms, *a, **kw: {"NIFTYBEES": 300.0, "BANKBEES": 650.0})
+
+    state_path = tmp_path / "st_5tracks.json"
+    nav_path = tmp_path / "nav_5tracks.jsonl"
+
+    # Run with rip-day Pod 3 trigger (+0.9% Nifty, +0.9% Bank): ONLY V4_4POD & V3_FROZEN may open MTF!
+    r1 = vb.run_shadow_cycle(
+        refresh_nse=False,
+        evaluate_pod3=True,
+        override_intraday_rets=(0.009, 0.009),
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        nav_path=nav_path,
+        execution_date="2026-12-23",
+        cycle_mode="full",
+    )
+    st = vb.load_broker_state(state_path)
+    assert set(vb.ALL_SHADOW_TRACKS).issubset(set(st["tracks"].keys()))
+
+    # V5A_CORE: 0x leverage (no Pod 3 MTF), sweeps idle cash into ARB_FUND_V5
+    v5a = st["tracks"]["V5A_CORE"]
+    assert v5a["pod3_overnight"] is None
+    assert v5a["blocked_mtf_margin_inr"] == 0.0
+    assert "ARB_FUND_V5" in v5a["positions"] and v5a["positions"]["ARB_FUND_V5"]["qty"] > 0
+
+    # APEX_LTCG_15 & PASSIVE_80_20: 0x leverage (no Pod 3 MTF)
+    assert st["tracks"]["APEX_LTCG_15"]["pod3_overnight"] is None
+    pas = st["tracks"]["PASSIVE_80_20"]
+    assert pas["pod3_overnight"] is None
+    assert set(pas["positions"].keys()) == {"JUNIORBEES", "GOLDBEES"}
+    pas_qty_d1 = {s: p["qty"] for s, p in pas["positions"].items()}
+
+    # Next day run: PASSIVE_80_20 MUST execute ZERO trades
+    vb.run_shadow_cycle(
+        refresh_nse=False,
+        evaluate_pod3=False,
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        nav_path=nav_path,
+        execution_date="2026-12-24",
+        cycle_mode="full",
+    )
+    pas_d2 = vb.load_broker_state(state_path)["tracks"]["PASSIVE_80_20"]
+    assert {s: p["qty"] for s, p in pas_d2["positions"].items()} == pas_qty_d1
+    assert r1["nav_entry"]["ltcg15_nav_inr"] > 0 and r1["nav_entry"]["v5a_nav_inr"] > 0 and r1["nav_entry"]["passive_nav_inr"] > 0
