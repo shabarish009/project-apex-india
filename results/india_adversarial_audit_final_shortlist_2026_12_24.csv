@@ -1,0 +1,8 @@
+rank,strategy,role,leverage,rebalance_cadence,post_cagr_10_5y_pct,post_exsh_10_5y,post_mdd_10_5y_pct,post_cagr_6y_pct,post_exsh_6y,post_mdd_6y_pct,total_tax_10_5y_inr,total_tax_6y_inr,realistic_oos_post_cagr_pct,expected_full_cycle_mdd_pct,status
+1,APEX-LTCG-15 (80% Top-15 EW 12-1 Mom Rank 31-200 + 20% Passive GOLDBEES 366d LTCG Lock),Primary Max-CAGR Core,0x CNC,4x/yr Quarterly Pre-Open,16.55,0.55,-36.18,24.92,0.84,-34.39,81384,36869,14.5-18.0,-30 to -38,FINALIZED_PRIMARY
+2,V5A Core (56/24/20 + Arbitrage MF Sweep NO Pod 3),Low-Drawdown Active Core,0x CNC,Weekly/Monthly,14.74,0.65,-20.21,19.30,0.91,-12.79,250286,132357,11.5-14.0,-18 to -23,FINALIZED_LOW_DD
+3,Special-Situations Radar (Post-Budget 2026 <2L Tender Buybacks + Index-Exclusion Demergers),Uncorrelated Bolt-On Overlay,0x CNC,4-8 events/yr (90% auto + 5m human),,,,,,,,,8.0-12.0 (cash sleeve),Low (deal-specific),FINALIZED_OVERLAY
+Control_A,Passive 80% JUNIORBEES + 20% GOLDBEES (B&H),Zero-Code Hurdle Benchmark,0x CNC,0x/yr Buy-and-Hold,13.36,0.58,-27.87,14.53,0.67,-19.53,Deferred,Deferred,11.5-13.5,-25 to -30,BENCHMARK
+Control_B,V4 Unified (+Pod 3 MTF 0% sweep real single-ISIN),Shadow-Only Control (Demoted),2.5x MTF,Daily (09:15/09:20/15:20),,,,17.75,0.82,-16.17,,155782,10.5-13.5,-17 to -23,DEMOTED_CONTROL
+Killed_1,Micro-Cap Price-Only Momentum (Rank 201-500 30bps),Tested & Killed,0x CNC,4x/yr Quarterly,8.98,0.22,-45.98,15.15,0.49,-27.18,9588,20163,,,KILLED
+Killed_2,APEX-LTCG-15 + Quarterly Nifty>SMA200 Bear Gate,Tested & Killed,0x CNC,4x/yr Quarterly,10.74,0.32,-34.64,16.45,0.59,-24.29,13937,11088,,,KILLED
