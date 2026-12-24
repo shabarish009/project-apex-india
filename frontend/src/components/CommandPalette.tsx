@@ -21,17 +21,18 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onNavigate, onT
   if (!open) return null;
 
   const actions = [
-    { label: 'Switch Portfolio -> Core + Buybacks (Zerodha)', hint: 'PLAN', run: () => onMode('dual') },
-    { label: 'Switch Portfolio -> LTCG-15 (1 Demat)', hint: '1D', run: () => onTrack('APEX_LTCG_15') },
-    { label: 'Switch Portfolio -> V5A Only (1 Demat)', hint: '1D', run: () => onTrack('V5A_CORE') },
-    { label: 'Switch Portfolio -> V4 MTF (1 Demat)', hint: '1D', run: () => onTrack('V4_4POD') },
-    { label: 'Switch Portfolio -> V3 Frozen (1 Demat)', hint: '1D', run: () => onTrack('V3_FROZEN') },
-    { label: 'Switch Portfolio -> 80/20 Passive (1 Demat)', hint: '1D', run: () => onTrack('PASSIVE_80_20') },
-    { label: 'Go to Overview', hint: 'VIEW', run: () => onNavigate('overview') },
-    { label: 'Go to Holdings', hint: 'VIEW', run: () => onNavigate('positions') },
-    { label: 'Go to Trade Ledger', hint: 'VIEW', run: () => onNavigate('blotter') },
-    { label: 'Go to Tax & Costs', hint: 'VIEW', run: () => onNavigate('tax') },
-    { label: 'Go to Kite & Ops', hint: 'SYS', run: () => onNavigate('system') },
+    { label: 'My Portfolio (Dual Demat) -> Daily View', hint: 'PORTFOLIO', run: () => { onMode('dual'); onNavigate('overview'); } },
+    { label: 'My Portfolio (Dual Demat) -> Holdings', hint: 'PORTFOLIO', run: () => { onMode('dual'); onNavigate('positions'); } },
+    { label: 'My Portfolio (Dual Demat) -> Buyback History', hint: 'PORTFOLIO', run: () => { onMode('dual'); onNavigate('blotter'); } },
+    { label: 'My Portfolio (Dual Demat) -> Tax & Rules', hint: 'PORTFOLIO', run: () => { onMode('dual'); onNavigate('tax'); } },
+    { label: 'Shadow Lab -> LTCG-15', hint: 'LAB', run: () => onTrack('APEX_LTCG_15') },
+    { label: 'Shadow Lab -> V5A', hint: 'LAB', run: () => onTrack('V5A_CORE') },
+    { label: 'Shadow Lab -> V4', hint: 'LAB', run: () => onTrack('V4_4POD') },
+    { label: 'Shadow Lab -> V3', hint: 'LAB', run: () => onTrack('V3_FROZEN') },
+    { label: 'Shadow Lab -> 80/20', hint: 'LAB', run: () => onTrack('PASSIVE_80_20') },
+    { label: 'Shadow Lab -> SHA-256 Ledger', hint: 'LAB', run: () => { onMode('single'); onNavigate('blotter'); } },
+    { label: 'Shadow Lab -> Tax & Costs', hint: 'LAB', run: () => { onMode('single'); onNavigate('tax'); } },
+    { label: 'Shadow Lab -> Kite & Ops', hint: 'OPS', run: () => { onMode('single'); onNavigate('system'); } },
     { label: 'Run Read-Only EOD Bhavcopy Sync', hint: 'EOD', run: () => onSyncEod() },
   ].filter((a) => a.label.toLowerCase().includes(q.toLowerCase()));
 

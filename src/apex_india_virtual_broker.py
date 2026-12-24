@@ -633,8 +633,8 @@ def compute_apex_ltcg_15_targets(
     track["ltcg_last_quarter"] = q_label
     targets = _preserve_positions_as_targets(track, prices)
 
-    # 1. Passive 20% GOLDBEES (bought once at bootstrap, carried permanently for 12.5% LTCG)
-    if is_bootstrap and "GOLDBEES" in prices and float(prices["GOLDBEES"]) > 0:
+    # 1. Passive 20% GOLDBEES (bought once at bootstrap or if missing on first valid price)
+    if (is_bootstrap or "GOLDBEES" not in positions) and "GOLDBEES" in prices and float(prices["GOLDBEES"]) > 0:
         g_px = float(prices["GOLDBEES"])
         gq = int(math.floor((nav_inr * gold_weight) / (g_px * (1.0 + ETF_ONE_WAY_COST))))
         if gq > 0:
@@ -646,7 +646,7 @@ def compute_apex_ltcg_15_targets(
                 "tax_asset_class": "GOLD_ETF",
             }
 
-    # 2. Strictly causal 12-1 Momentum on Rank 31-200 (evaluated strictly at cutoff cal[-1])
+    # 2. Strictly causal 12-1 Momentum on Rank 31-200 (evaluated strictly at cutoff cal[-1], matching backtest shift(21)/shift(252))
     r_cc, raw_c, tr_px, tval = panel["r_cc"], panel["raw_c"], panel["tr_px"], panel["tval"]
     vol60 = r_cc.rolling(60, min_periods=40).std().iloc[-1] * np.sqrt(252.0)
     med_tval = tval.rolling(60, min_periods=40).median().iloc[-1]
@@ -654,15 +654,15 @@ def compute_apex_ltcg_15_targets(
     base_ok = last_c.notna() & (last_c >= 50.0) & (vol60 <= 0.80) & (vol60 > 0.05)
     liq_rank = med_tval.where(base_ok).rank(ascending=False)
     elig = (liq_rank >= 31) & (liq_rank <= 200)
-    if len(tr_px) >= 253:
-        mom_12_1 = (tr_px.iloc[-22] / tr_px.iloc[-253] - 1.0).where(elig).dropna()
+    if len(tr_px) >= 252:
+        mom_12_1 = (tr_px.iloc[-21] / tr_px.iloc[-252] - 1.0).where(elig).dropna()
     else:
         mom_12_1 = (tr_px.iloc[-1] / tr_px.iloc[0] - 1.0).where(elig).dropna()
     mom_rank = mom_12_1.rank(ascending=False)
 
     # 3. Apply 366d LTCG Winner Lock + Immediate STCL Loser Harvest on existing equities
     avail_cash = float(track.get("cash_inr", 0.0))
-    if is_bootstrap and "GOLDBEES" in targets:
+    if (is_bootstrap or "GOLDBEES" not in positions) and "GOLDBEES" in targets:
         avail_cash = max(0.0, avail_cash - targets["GOLDBEES"]["qty"] * targets["GOLDBEES"]["price"] * (1.0 + ETF_ONE_WAY_COST))
 
     eq_held = [s for s, info in list(targets.items()) if info.get("pod") == "POD1_LTCG"]
@@ -678,7 +678,9 @@ def compute_apex_ltcg_15_targets(
         out_of_band = pd.isna(rk) or (float(rk) > 2 * top_n)
         is_winner = px > avg_px
         if out_of_band and ((not is_winner) or (h_days >= 366)):
-            avail_cash += int(targets[sym]["qty"]) * px * (1.0 - STOCK_ONE_WAY_COST) - DP_CHARGE_INR
+            # Account for SEBI 80% EPI same-day CNC sell credit so all open slots are sized evenly without stranding late buys
+            net_sell = max(0.0, int(targets[sym]["qty"]) * px * (1.0 - STOCK_ONE_WAY_COST) - DP_CHARGE_INR)
+            avail_cash += net_sell * SEBI_EPI_SELL_CREDIT_FRAC
             targets.pop(sym, None)
 
     # 4. Fill open equity slots up to top_n equally with highest-ranked new 12-1 momentum picks
@@ -1243,8 +1245,9 @@ def _execute_virtual_rebalance(
         if tgt_q > cur_q:
             buy_q = tgt_q - cur_q
             px = float(targets[sym]["price"])
+            is_arb_mf = sym == "ARB_FUND_V5"
             is_etf = sym in ("GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "MON100", "LIQUIDCASE", "LIQUIDBEES")
-            rate = ETF_ONE_WAY_COST if is_etf else STOCK_ONE_WAY_COST
+            rate = 0.0 if is_arb_mf else (ETF_ONE_WAY_COST if is_etf else STOCK_ONE_WAY_COST)
             avail_buy_cash = max(0.0, float(track["cash_inr"])) + (epi_usable_remaining if enforce_t1_settlement else 0.0)
             max_aff = int(math.floor(avail_buy_cash / (px * (1.0 + rate))))
             buy_q = min(buy_q, max_aff)
@@ -1810,6 +1813,20 @@ def run_shadow_cycle(
                             mtf_reserve_weight=0.40,
                         )
                         targets.update(lc_tgt)
+
+            # Fetch live Kite LTPs for newly picked target symbols so new buys don't fill at stale T-1 Bhavcopy close
+            if cycle_mode != "eod_sync" and live_ltps:
+                missing_tgt_syms = sorted(
+                    s for s in targets.keys() if s != "ARB_FUND_V5" and s not in live_ltps
+                )
+                if missing_tgt_syms:
+                    extra_ltps = fetch_kite_ltps(missing_tgt_syms, secrets_path)
+                    if extra_ltps:
+                        live_ltps.update(extra_ltps)
+                        prices.update(extra_ltps)
+                        for sym_k, ltp_v in extra_ltps.items():
+                            if sym_k in targets and float(ltp_v) > 0:
+                                targets[sym_k]["price"] = float(ltp_v)
 
             all_fills.extend(
                 _execute_virtual_rebalance(

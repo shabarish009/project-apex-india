@@ -54,6 +54,7 @@ from src.apex_india_virtual_broker import (
     get_kite_login_url,
     load_broker_state,
     load_external_secrets,
+    log_operational_event,
     run_shadow_cycle,
     save_external_secrets,
     send_telegram_alert,
@@ -2500,12 +2501,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _auth_manager(self) -> DashboardAuthManager | None:
         return getattr(self.server, "auth_manager", None)
 
+    def _is_loopback_peer(self) -> bool:
+        peer = self.client_address[0] if self.client_address else "unknown"
+        return peer in LOOPBACK_HOSTS
+
+    def _effective_host(self) -> str:
+        if self._is_loopback_peer():
+            xfh = (self.headers.get("X-Forwarded-Host") or "").split(",")[0].strip()
+            if xfh:
+                return xfh
+        return (self.headers.get("Host") or "").split(",")[0].strip()
+
     def _is_https_request(self) -> bool:
         auth = self._auth_manager()
         if auth and auth.secure_cookie:
             return True
-        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
-        return proto == "https"
+        if self._is_loopback_peer():
+            proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            return proto == "https"
+        return False
 
     def _client_ip(self) -> str:
         peer = self.client_address[0] if self.client_address else "unknown"
@@ -2759,11 +2773,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def _origin_matches_host(self) -> bool:
-        """Verify browser Origin header (when present) matches Host to block cross-site POST CSRF."""
+        """Verify browser Origin header (when present) matches effective Host to block cross-site POST CSRF."""
         origin = (self.headers.get("Origin") or "").strip()
         if not origin:
             return True
-        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(",")[0].strip().lower()
+        host = self._effective_host().lower()
         if not host:
             return False
         parsed_o = urllib.parse.urlsplit(origin)
@@ -2813,7 +2827,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if not auth_enabled or auth is None:
                 self._send_json({"ok": True, "has_passkeys": False, "options": None})
                 return
-            rp_id = (self.headers.get("Host") or "localhost").split(":", 1)[0].strip()
+            rp_id = (self._effective_host() or "localhost").split(":", 1)[0].strip()
             res = auth.create_passkey_login_options(rp_id)
             self._send_json({"ok": True, **res})
             return
@@ -2861,7 +2875,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if not auth_enabled or auth is None:
                 self._send_json({"ok": False, "error": "Auth is not enabled"}, code=400)
                 return
-            rp_id = (self.headers.get("Host") or "localhost").split(":", 1)[0].strip()
+            rp_id = (self._effective_host() or "localhost").split(":", 1)[0].strip()
             self._send_json({"ok": True, "options": auth.create_passkey_register_options(rp_id)})
             return
 
@@ -2990,23 +3004,35 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     code=403,
                 )
                 return
+            if not _EOD_SYNC_LOCK.acquire(blocking=False):
+                self._send_json(
+                    {"ok": False, "error": "An EOD sync is already in progress. Please wait a moment."},
+                    code=409,
+                )
+                return
             import subprocess
 
-            cmd = [sys.executable, "-m", "src.apex_india_virtual_broker", "--cycle-mode", "eod_sync"]
-            if bool(body.get("refresh_nse", False)):
-                cmd.append("--refresh-nse")
-            if bool(body.get("send_telegram", False)):
-                cmd.append("--send-telegram")
-            proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=300)
-            if proc.returncode != 0:
-                self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "eod_sync failed")[-300:]}, code=500)
-                return
-            st = load_broker_state(VP_STATE_PATH)
-            self._send_json({"ok": True, "cycle_mode": "eod_sync", "trade_date": st.get("last_bhavcopy_date"), "fills_count": 0})
+            try:
+                cmd = [sys.executable, "-m", "src.apex_india_virtual_broker", "--cycle-mode", "eod_sync"]
+                if bool(body.get("refresh_nse", False)):
+                    cmd.append("--refresh-nse")
+                if bool(body.get("send_telegram", False)):
+                    cmd.append("--send-telegram")
+                proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=300)
+                if proc.returncode != 0:
+                    self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "eod_sync failed")[-300:]}, code=500)
+                    return
+                st = load_broker_state(VP_STATE_PATH)
+                self._send_json({"ok": True, "cycle_mode": "eod_sync", "trade_date": st.get("last_bhavcopy_date"), "fills_count": 0})
+            except subprocess.TimeoutExpired:
+                self._send_json({"ok": False, "error": "EOD sync timed out after 300s"}, code=504)
+            finally:
+                _EOD_SYNC_LOCK.release()
         else:
             self.send_error(404)
 
 
+_EOD_SYNC_LOCK = threading.Lock()
 _SSE_CACHE_LOCK = threading.Lock()
 _SSE_CACHE_TS: float = 0.0
 _SSE_CACHE_DATA: dict[str, Any] | None = None

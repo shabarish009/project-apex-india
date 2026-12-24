@@ -26,16 +26,29 @@ from pathlib import Path
 from typing import Any
 
 from src.apex_india_virtual_broker import IST, VP_DIR, _atomic_write_text
+from src.nse_holidays import is_nse_trading_day
 from src.special_situations_radar import (
     POST_BUDGET_2026_STCG_RATE,
     RADAR_SEEN_PATH,
     SMALL_SHAREHOLDER_CAP_INR,
     load_seen_events,
+    normalize_nse_date,
 )
 
 DUAL_DEMAT_STATE_PATH = VP_DIR / "dual_demat_2d_state.json"
 SEBI_PAN_HARD_LIMIT_INR = 200_000.0
 PAN_SAFETY_BUFFER_INR = 195_000.0  # ₹5k buffer against pre-record-date rallies
+ARB_MF_ANNUAL_YIELD = 0.0685       # 6.85% p.a. opportunity cost while capital is in Demat 2 transit
+
+
+def _subtract_nse_trading_days(ref_dt: dt.date, n_days: int = 4) -> dt.date:
+    cur = ref_dt
+    rem = max(0, int(n_days))
+    while rem > 0:
+        cur -= dt.timedelta(days=1)
+        if cur.weekday() < 5 and is_nse_trading_day(cur.isoformat()):
+            rem -= 1
+    return cur
 
 
 def _default_dual_state() -> dict[str, Any]:
@@ -119,7 +132,7 @@ def compute_pan_safe_buyback_cap(
 ) -> dict[str, Any]:
     """
     Enforce PAN-level SEBI ₹2,00,000 Small-Shareholder Quota across Demat 1 + Demat 2.
-    Also checks T+2/T+3 Arbitrage MF redemption lead time and March 31 FY boundary.
+    Also checks T+2/T+3 Arbitrage MF redemption lead time (4 actual NSE trading days) and March 31 FY boundary.
     """
     sym_u = (symbol or "").strip().upper()
     demat1_overlap_inr = 0.0
@@ -133,11 +146,12 @@ def compute_pan_safe_buyback_cap(
 
     t2_redeem_by = None
     fy_boundary_warning = False
-    if ex_date:
+    norm_ex = normalize_nse_date(ex_date) if ex_date else ""
+    if norm_ex:
         try:
-            ex_dt = dt.date.fromisoformat(str(ex_date)[:10])
-            # 5 calendar days (~4 trading days) before Ex-Date for Coin/SoA T+2/T+3 bank transfer
-            t2_redeem_by = (ex_dt - dt.timedelta(days=5)).isoformat()
+            ex_dt = dt.date.fromisoformat(norm_ex[:10])
+            # 4 actual NSE trading days before Ex-Date for Coin/SoA T+2/T+3 bank transfer
+            t2_redeem_by = _subtract_nse_trading_days(ex_dt, 4).isoformat()
             est_settle = ex_dt + dt.timedelta(days=int(lockup_days))
             # Check if Ex-Date is in Feb/Mar and settlement crosses March 31
             if ex_dt.month in (2, 3) and est_settle.month >= 4 and est_settle.year == ex_dt.year:
@@ -190,13 +204,15 @@ def record_dual_demat_deal(
     dtype = (deal_type or "TENDER_BUYBACK").strip().upper()
     if dtype not in ("TENDER_BUYBACK", "DEMERGER_SPINOFF"):
         raise ValueError("deal_type must be TENDER_BUYBACK or DEMERGER_SPINOFF")
-    ex_str = str(ex_date or "").strip()[:10]
+    ex_str = normalize_nse_date(ex_date)[:10]
     try:
         dt.date.fromisoformat(ex_str)
     except ValueError as exc:
         raise ValueError("Valid Ex-Date (YYYY-MM-DD) is required") from exc
     if dtype == "TENDER_BUYBACK" and offer_price is not None and float(offer_price) <= float(buy_price):
         raise ValueError("Tender Buyback Offer Price must be higher than Buy Price")
+    if est_acceptance is not None and not (0.0 <= float(est_acceptance) <= 1.0):
+        raise ValueError("Estimated acceptance must be between 0.0 and 1.0")
 
     deployed_inr = round(qty * buy_price, 2)
     state = load_dual_demat_state(state_path)
@@ -213,7 +229,7 @@ def record_dual_demat_deal(
             f"+ existing Demat 2 ₹{existing_d2_sym_inr:,.0f} + new ₹{deployed_inr:,.0f} >= ₹2,00,000."
         )
     now_ist = dt.datetime.now(IST)
-    deal_id = f"D2-{sym_u}-{now_ist.strftime('%Y%m%d%H%M%S')}"
+    deal_id = f"D2-{sym_u}-{now_ist.strftime('%Y%m%d%H%M%S%f')}"
     deal = {
         "deal_id": deal_id,
         "symbol": sym_u,
@@ -222,7 +238,7 @@ def record_dual_demat_deal(
         "buy_price": round(float(buy_price), 2),
         "deployed_inr": deployed_inr,
         "offer_price": round(float(offer_price), 2) if offer_price else None,
-        "est_acceptance": round(float(est_acceptance), 4) if est_acceptance else None,
+        "est_acceptance": round(float(est_acceptance), 4) if est_acceptance is not None else None,
         "ex_date": ex_str,
         "entry_date": now_ist.date().isoformat(),
         "funding_source": funding_source,
@@ -354,6 +370,26 @@ def settle_dual_demat_deal(
     return settled
 
 
+def _compute_transit_arb_drag_inr(active_deals: list[dict[str, Any]], as_of: dt.date) -> float:
+    """
+    Deduct pro-rata 6.85% p.a. Arbitrage MF opportunity cost on capital currently locked in Demat 2
+    so combined NAV does not double-count Demat 1's ARB_FUND_V5 yield on borrowed principal.
+    """
+    drag = 0.0
+    for d in active_deals or []:
+        dep = float(d.get("deployed_inr") or 0.0)
+        if dep <= 0:
+            continue
+        try:
+            entry_dt = dt.date.fromisoformat(str(d.get("entry_date") or as_of.isoformat())[:10])
+            days = max(0, (as_of - entry_dt).days)
+        except ValueError:
+            days = 0
+        if days > 0:
+            drag += dep * ARB_MF_ANNUAL_YIELD * (days / 365.0)
+    return round(drag, 2)
+
+
 def build_dual_demat_state(
     api_state: dict[str, Any],
     state_path: Path = DUAL_DEMAT_STATE_PATH,
@@ -382,8 +418,9 @@ def build_dual_demat_state(
     capital_in_transit = round(sum(float(d.get("deployed_inr") or 0.0) for d in active_deals), 2)
     radar_net_profit = float(dual.get("total_radar_net_profit_inr") or 0.0)
     radar_tax = float(dual.get("total_radar_tax_inr") or 0.0)
+    transit_arb_drag = _compute_transit_arb_drag_inr(active_deals, today_ist)
 
-    combined_nav = round(v5a_nav + radar_net_profit, 2)
+    combined_nav = round(v5a_nav + radar_net_profit - transit_arb_drag, 2)
     combined_pnl = round(combined_nav - v5a_start, 2)
     combined_ret_pct = round((combined_pnl / v5a_start) * 100.0, 2) if v5a_start > 0 else 0.0
 
@@ -393,13 +430,14 @@ def build_dual_demat_state(
     for key, ev in sorted(seen.items(), key=lambda kv: str(kv[1].get("seen_date", "")), reverse=True)[:12]:
         sym = str(ev.get("symbol") or "").upper()
         ltp = float(ev.get("ltp") or 0.0)
-        pan_info = compute_pan_safe_buyback_cap(sym, ltp, holdings, ex_date=ev.get("ex_date"))
+        ex_iso = normalize_nse_date(ev.get("ex_date"))
+        pan_info = compute_pan_safe_buyback_cap(sym, ltp, holdings, ex_date=ex_iso)
         radar_opps.append(
             {
                 "key": key,
                 "symbol": sym,
                 "event_type": ev.get("event_type") or "BUYBACK",
-                "ex_date": ev.get("ex_date") or "",
+                "ex_date": ex_iso,
                 "ltp": ltp,
                 "offer_price": ev.get("offer_price"),
                 "passed_gate": bool(ev.get("passed_gate", False)),
@@ -418,6 +456,7 @@ def build_dual_demat_state(
             "total_pnl_inr": combined_pnl,
             "total_return_pct": combined_ret_pct,
             "capital_in_transit_inr": capital_in_transit,
+            "transit_arb_drag_inr": transit_arb_drag,
             "radar_net_profit_inr": round(radar_net_profit, 2),
             "radar_tax_inr": round(radar_tax, 2),
             "advance_tax": compute_quarterly_advance_tax_info(today_ist),

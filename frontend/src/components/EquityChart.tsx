@@ -65,12 +65,12 @@ export const EquityChart: React.FC<Props> = ({ history, track }) => {
     track === 'APEX_LTCG_15'
       ? '#34d399'
       : track === 'V5A_CORE'
-        ? '#22d3ee'
+        ? '#60a5fa'
         : track === 'PASSIVE_80_20'
-          ? '#fbbf24'
+          ? '#eab308'
           : track === 'V4_4POD'
-            ? '#38bdf8'
-            : '#a78bfa';
+            ? '#93c5fd'
+            : '#d6b36a';
 
   const activeLabel =
     track === 'APEX_LTCG_15'
@@ -202,8 +202,8 @@ export const EquityChart: React.FC<Props> = ({ history, track }) => {
             <>
               <path d={areaForActive} fill="url(#activeGrad)" />
               <path d={pathFor(mode === 'return' ? 'nRet' : 'nDd')} fill="none" stroke="#64748b" strokeWidth="1.5" strokeDasharray="4 4" />
-              <path d={pathFor(mode === 'return' ? 'v3Ret' : 'v3Dd')} fill="none" stroke="#a78bfa" strokeWidth={track === 'V3_FROZEN' ? '2.6' : '1.5'} opacity={track === 'V3_FROZEN' ? 1 : 0.45} />
-              <path d={pathFor(mode === 'return' ? 'v4Ret' : 'v4Dd')} fill="none" stroke="#38bdf8" strokeWidth={track === 'V4_4POD' ? '2.6' : '1.5'} opacity={track === 'V4_4POD' ? 1 : 0.55} />
+              <path d={pathFor(mode === 'return' ? 'v3Ret' : 'v3Dd')} fill="none" stroke="#d6b36a" strokeWidth={track === 'V3_FROZEN' ? '2.4' : '1.4'} opacity={track === 'V3_FROZEN' ? 1 : 0.45} />
+              <path d={pathFor(mode === 'return' ? 'v4Ret' : 'v4Dd')} fill="none" stroke="#60a5fa" strokeWidth={track === 'V4_4POD' ? '2.4' : '1.4'} opacity={track === 'V4_4POD' ? 1 : 0.55} />
               {track !== 'V4_4POD' && track !== 'V3_FROZEN' && (
                 <path d={pathFor(activeKey)} fill="none" stroke={activeColor} strokeWidth="2.6" opacity={1} />
               )}

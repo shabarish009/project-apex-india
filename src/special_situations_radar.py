@@ -85,16 +85,49 @@ def save_seen_events(seen: dict[str, dict[str, Any]], path: Path = RADAR_SEEN_PA
     _atomic_write_text(path, json.dumps(dict(items), indent=2, sort_keys=True) + "\n")
 
 
+def normalize_nse_date(raw_date: str | None) -> str:
+    """Normalize NSE date strings (e.g. '15-Jan-2026', '15/01/2026', '2026-01-15') to ISO YYYY-MM-DD."""
+    s = str(raw_date or "").strip()
+    if not s:
+        return ""
+    for fmt in ("%Y-%m-%d", "%d-%b-%Y", "%d-%B-%Y", "%d/%m/%Y", "%d-%m-%Y"):
+        try:
+            return dt.datetime.strptime(s[:11].strip(), fmt).date().isoformat()
+        except ValueError:
+            continue
+    try:
+        return dt.date.fromisoformat(s[:10]).isoformat()
+    except ValueError:
+        return s
+
+
 def extract_offer_price_from_text(text: str) -> float | None:
-    """Extract rupee offer/buyback price from NSE subject/announcement text (e.g. 'Rs. 1,450/-' or '₹850')."""
+    """
+    Extract rupee offer/buyback price per share from NSE subject/announcement text
+    while ignoring face values ('face value of Rs. 10/-') and aggregate deal sizes ('Rs. 500 Crores').
+    """
     if not text:
         return None
+    # Strip face-value clauses and aggregate Crore/Lakh/Million deal sizes before matching per-share offer price
+    cleaned = re.sub(
+        r"face\s+value\s+(?:of\s+)?(?:rs\.?|inr|₹)?\s*[0-9][0-9,]*(?:\.[0-9]+)?(?:/-)?",
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"(?:rs\.?|inr|₹)\s*[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:crores?|crs?\.?|lakhs?|lacs?|millions?|billions?)",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
     patterns = [
+        r"(?:buyback\s+price|offer\s+price|price\s+of|price\s+at|@|at)\s*(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]+)?)",
+        r"(?:price\s+of|@|at)\s+([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:/-|per\s+share)",
         r"(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]+)?)",
-        r"(?:price\s+of|@|at)\s*(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)",
     ]
     for pat in patterns:
-        m = re.search(pat, text, flags=re.IGNORECASE)
+        m = re.search(pat, cleaned, flags=re.IGNORECASE)
         if m:
             try:
                 val = float(m.group(1).replace(",", ""))
@@ -120,12 +153,13 @@ def evaluate_buyback_opportunity(
     Returns a structured evaluation dict with `passed_gate`, `reason`, `breakeven_acceptance`,
     `safe_max_qty`, `est_post_tax_ret_pct`, etc.
     """
+    ex_norm = normalize_nse_date(ex_date)
     subj_low = (subject or "").lower()
     if "open market" in subj_low:
         return {
             "event_type": "BUYBACK_TENDER",
             "symbol": symbol.upper(),
-            "ex_date": ex_date,
+            "ex_date": ex_norm,
             "passed_gate": False,
             "reason": "REJECTED_OPEN_MARKET_NO_RETAIL_QUOTA",
         }
@@ -135,7 +169,7 @@ def evaluate_buyback_opportunity(
         return {
             "event_type": "BUYBACK_TENDER",
             "symbol": symbol.upper(),
-            "ex_date": ex_date,
+            "ex_date": ex_norm,
             "offer_price": parsed_offer,
             "ltp": ltp,
             "passed_gate": False,
@@ -148,7 +182,7 @@ def evaluate_buyback_opportunity(
         return {
             "event_type": "BUYBACK_TENDER",
             "symbol": symbol.upper(),
-            "ex_date": ex_date,
+            "ex_date": ex_norm,
             "offer_price": round(parsed_offer, 2),
             "ltp": round(ltp, 2),
             "premium_pct": round(premium * 100.0, 2),
@@ -166,7 +200,7 @@ def evaluate_buyback_opportunity(
             return {
                 "event_type": "BUYBACK_TENDER",
                 "symbol": symbol.upper(),
-                "ex_date": ex_date,
+                "ex_date": ex_norm,
                 "offer_price": round(parsed_offer, 2),
                 "ltp": round(ltp, 2),
                 "premium_pct": round(premium * 100.0, 2),
@@ -177,15 +211,27 @@ def evaluate_buyback_opportunity(
             }
         gross_ret = est_acceptance * premium - (1.0 - est_acceptance) * post_ex_drop - rt_friction
     else:
-        # Conservative baseline at 50% acceptance for Deal Card projection
-        p_proj = max(MIN_RETAIL_ACCEPTANCE, p_be + 0.15)
+        if p_be > 0.85:
+            return {
+                "event_type": "BUYBACK_TENDER",
+                "symbol": symbol.upper(),
+                "ex_date": ex_norm,
+                "offer_price": round(parsed_offer, 2),
+                "ltp": round(ltp, 2),
+                "premium_pct": round(premium * 100.0, 2),
+                "breakeven_acceptance_pct": round(p_be * 100.0, 2),
+                "passed_gate": False,
+                "reason": f"BREAKEVEN_TOO_HIGH (p_BE={p_be*100:.1f}%)",
+            }
+        # Conservative baseline capped strictly at 100% acceptance for Deal Card projection
+        p_proj = min(1.0, max(MIN_RETAIL_ACCEPTANCE, p_be + 0.15))
         gross_ret = p_proj * premium - (1.0 - p_proj) * post_ex_drop - rt_friction
 
     post_tax_ret = gross_ret * (1.0 - POST_BUDGET_2026_STCG_RATE) if gross_ret > 0 else gross_ret
     return {
         "event_type": "BUYBACK_TENDER",
         "symbol": symbol.upper(),
-        "ex_date": ex_date,
+        "ex_date": ex_norm,
         "subject": subject,
         "offer_price": round(parsed_offer, 2),
         "ltp": round(ltp, 2),
@@ -214,7 +260,7 @@ def evaluate_demerger_opportunity(
     return {
         "event_type": "DEMERGER_SPINOFF",
         "symbol": symbol.upper(),
-        "ex_date": ex_date,
+        "ex_date": normalize_nse_date(ex_date),
         "subject": subject,
         "passed_gate": bool(is_demerger),
         "reason": "DEMERGER_WATCHLIST_CHILD_LISTING_D3_D10" if is_demerger else "NOT_A_DEMERGER",
@@ -254,7 +300,7 @@ def parse_nse_corporate_actions(
     for rec in records:
         sym = str(rec.get("symbol") or rec.get("sm_name") or "").strip().upper()
         subj = str(rec.get("subject") or rec.get("desc") or rec.get("attchmntText") or "").strip()
-        ex_dt = str(rec.get("exDate") or rec.get("recDate") or rec.get("an_dt") or "").strip()
+        ex_dt = normalize_nse_date(str(rec.get("exDate") or rec.get("recDate") or rec.get("an_dt") or "").strip())
         if not sym or not subj:
             continue
         low = subj.lower()
@@ -338,7 +384,7 @@ def run_special_situations_scan(
             str(r.get("symbol") or r.get("sm_name") or "").strip().upper()
             for r in raw_records
             if any(
-                kw in str(r.get("subject") or r.get("desc") or "").lower()
+                kw in str(r.get("subject") or r.get("desc") or r.get("attchmntText") or "").lower()
                 for kw in ("buyback", "buy back", "buy-back", "demerger", "spin-off", "spinoff")
             )
             and str(r.get("symbol") or r.get("sm_name") or "").strip()

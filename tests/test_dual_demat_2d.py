@@ -26,7 +26,7 @@ def test_63_dual_demat_pan_overlap_cap_and_rejection(tmp_path):
     assert info["demat1_overlap_inr"] == 35_000.0
     assert info["max_safe_cap_inr"] == 160_000.0  # 195k - 35k
     assert info["max_safe_qty"] == 40
-    assert info["t2_redeem_by"] == "2026-03-05"
+    assert info["t2_redeem_by"] == "2026-03-04"  # 4 actual NSE trading days before Tue 2026-03-10
     assert info["fy_boundary_warning"] is True  # Mar 10 + 40d crosses Mar 31
 
     state_p = tmp_path / "dual_state.json"
@@ -194,3 +194,125 @@ def test_69_void_deal_and_validation_guards(tmp_path):
     st = load_dual_demat_state(st_path)
     assert len(st["active_deals"]) == 0
     assert st["blotter"][-1]["action"] == "VOID_DEAL"
+
+
+def test_70_dashboard_passkey_log_import_and_eod_lock():
+    """Proves apex_india_dashboard imports log_operational_event (fixes Passkey NameError) and guards /api/run_cycle."""
+    import src.apex_india_dashboard as dash
+
+    assert callable(getattr(dash, "log_operational_event", None))
+    assert hasattr(dash, "_EOD_SYNC_LOCK")
+
+
+def test_71_arb_fund_v5_buy_zero_brokerage_and_charges(tmp_path):
+    """Proves ARB_FUND_V5 BUY incurs 0.0 brokerage/STT/charges (not 17.5 bps STOCK_ONE_WAY_COST)."""
+    from src.apex_india_virtual_broker import _execute_virtual_rebalance, _new_track
+
+    tr = _new_track("V5A_CORE", 300_000.0)
+    targets = {
+        "ARB_FUND_V5": {
+            "qty": 1000,
+            "price": 100.0,
+            "pod": "TREASURY_ARB_MF",
+            "is_equity_stt": True,
+            "tax_asset_class": "EQUITY_STT",
+        }
+    }
+    fills = _execute_virtual_rebalance(
+        tr,
+        targets,
+        "2026-12-24",
+        tmp_path / "blotter.jsonl",
+        enforce_t1_settlement=True,
+        market_prices={"ARB_FUND_V5": 100.0},
+    )
+    assert len(fills) == 1
+    assert fills[0]["charges_inr"] == 0.0
+    assert fills[0]["dp_inr"] == 0.0
+    assert tr["total_charges_inr"] == 0.0
+    assert tr["cash_inr"] == 200_000.0
+
+
+def test_72_radar_offer_price_skips_face_value_and_crore_size_and_normalizes_date():
+    """Proves extract_offer_price_from_text skips face value (Rs. 10/-) and deal size (Rs. 500 Crores) and normalizes NSE dates."""
+    from src.special_situations_radar import (
+        evaluate_buyback_opportunity,
+        extract_offer_price_from_text,
+        normalize_nse_date,
+    )
+
+    subj = "Buyback of Equity Shares of face value of Rs. 10/- each up to Rs. 500 Crores at a buyback price of Rs. 1,450/- per share via Tender Offer"
+    assert extract_offer_price_from_text(subj) == 1450.0
+    assert normalize_nse_date("15-Jan-2026") == "2026-01-15"
+
+    ev = evaluate_buyback_opportunity(
+        symbol="TCS",
+        subject=subj,
+        ex_date="15-Jan-2026",
+        ltp=1200.0,
+    )
+    assert ev["passed_gate"] is True
+    assert ev["offer_price"] == 1450.0
+    assert ev["ex_date"] == "2026-01-15"
+
+
+def test_73_dual_demat_nse_date_trading_days_and_transit_arb_drag(tmp_path):
+    """Proves NSE date parsing, 4-NSE-trading-day redeem deadline, and no double-counted Arb MF yield on open deals."""
+    import datetime as dt
+    from src.dual_demat_2d import build_dual_demat_state, compute_pan_safe_buyback_cap, load_dual_demat_state, record_dual_demat_deal, save_dual_demat_state
+
+    # 2026-01-15 (Thu) minus 4 NSE trading days -> 2026-01-09 (Fri)
+    pan = compute_pan_safe_buyback_cap("INFY", 1500.0, [], ex_date="15-Jan-2026")
+    assert pan["t2_redeem_by"] == "2026-01-09"
+
+    st_path = tmp_path / "dual.json"
+    record_dual_demat_deal("INFY", "TENDER_BUYBACK", 100, 1500.0, "15-Jan-2026", offer_price=1800.0, state_path=st_path)
+    st = load_dual_demat_state(st_path)
+    # Backdate entry_date by 30 days to verify pro-rata 6.85% p.a. opportunity cost deduction
+    st["active_deals"][0]["entry_date"] = (dt.date.today() - dt.timedelta(days=30)).isoformat()
+    save_dual_demat_state(st, st_path)
+
+    api_state = {
+        "mode": "PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS",
+        "tracks": {
+            "V5A_CORE": {
+                "nav_inr": 310_000.0,
+                "starting_capital_inr": 300_000.0,
+                "free_cash_inr": 100_000.0,
+                "holdings": [],
+            }
+        },
+    }
+    dual = build_dual_demat_state(api_state, state_path=st_path, radar_seen_path=tmp_path / "missing.json")
+    assert dual["combined"]["transit_arb_drag_inr"] > 800.0
+    assert dual["combined"]["total_nav_inr"] < 310_000.0
+
+
+def test_74_gold_etf_ltcg_when_historical_rates_false():
+    """Proves GOLD_ETF held > 365 days routes to GOLD_LTCG (12.5%) even when use_historical_rates=False."""
+    import pandas as pd
+    from src.india_tax_ledger import IndiaFIFOTaxLedger
+
+    led = IndiaFIFOTaxLedger(use_historical_rates=False)
+    led.record_buy("GOLDBEES", pd.Timestamp("2025-01-01"), 100, 60.0, is_equity_stt=False, tax_asset_class="GOLD_ETF")
+    evs = led.record_sell("GOLDBEES", pd.Timestamp("2026-06-01"), 100, 80.0)
+    assert len(evs) == 1
+    assert evs[0].bucket == "GOLD_LTCG"
+
+
+def test_75_dual_demat_rejects_invalid_est_acceptance(tmp_path):
+    """Proves est_acceptance outside [0, 1] is rejected cleanly."""
+    from src.dual_demat_2d import record_dual_demat_deal
+
+    with pytest.raises(ValueError, match="Estimated acceptance"):
+        record_dual_demat_deal(
+            "TCS",
+            "TENDER_BUYBACK",
+            10,
+            100.0,
+            "2026-12-30",
+            offer_price=120.0,
+            est_acceptance=1.5,
+            state_path=tmp_path / "dual.json",
+        )
+

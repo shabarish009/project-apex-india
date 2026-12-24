@@ -182,7 +182,7 @@ class IndiaFIFOTaxLedger:
                 if self.use_historical_rates:
                     bucket, _ = classify_gold_etf_bucket(sell_dt, h_days)
                 else:
-                    bucket = "SLAB_NON_EQUITY"
+                    bucket = "GOLD_LTCG" if h_days > 365 else "SLAB_NON_EQUITY"
             elif h_days > 365:
                 bucket = "LTCG_112A"
             else:

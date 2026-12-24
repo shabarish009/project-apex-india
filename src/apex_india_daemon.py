@@ -238,13 +238,18 @@ def handle_telegram_message(text: str) -> None:
 
 def _execute_slot(slot_id: str, dstr: str) -> None:
     if slot_id == "06:05":
-        url = get_kite_login_url()
-        send_telegram_alert(
-            f"*MaghaWon · Zerodha API Reset* (`{dstr} 06:05 IST`)\n"
-            f"Zerodha daily token reset is complete.\n"
-            f"1. Tap to log in: {url}\n"
-            f"2. Paste the redirect URL right back here to connect for today's session."
-        )
+        from src.notification_prefs import load_notification_prefs
+
+        prefs = load_notification_prefs()
+        any_strat = any(bool(v) for v in (prefs.get("strategies") or {}).values())
+        if any_strat and (prefs.get("events") or {}).get("critical_deadlines", True):
+            url = get_kite_login_url()
+            send_telegram_alert(
+                f"*MaghaWon · Zerodha API Reset* (`{dstr} 06:05 IST`)\n"
+                f"Zerodha daily token reset is complete.\n"
+                f"1. Tap to log in: {url}\n"
+                f"2. Paste the redirect URL right back here to connect for today's session."
+            )
         log_operational_event("DAEMON_TOKEN_RESET_AUTH_REMINDER", {"date": dstr}, events_path=VP_EVENTS_PATH)
         return
 
@@ -345,6 +350,10 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                     "blotter_v3_verification": verify_blotter(VP_BLOTTER_V3_PATH),
                     "v4_nav_inr": compute_track_valuation(st_obj["tracks"]["V4_4POD"], {}, dstr)["nav_inr"],
                     "v3_nav_inr": compute_track_valuation(st_obj["tracks"]["V3_FROZEN"], {}, dstr)["nav_inr"],
+                    "track_navs_inr": {
+                        tk: compute_track_valuation(tv, {}, dstr)["nav_inr"]
+                        for tk, tv in (st_obj.get("tracks") or {}).items()
+                    },
                 }
                 _atomic_write_text(snap_file, json.dumps(snap_payload, indent=2, sort_keys=True) + "\n")
 
