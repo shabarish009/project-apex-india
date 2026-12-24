@@ -112,7 +112,15 @@ All V4/V5 figures use exact account-level FIFO `IndiaFIFOTaxLedger(use_historica
 
 ---
 
-## Phase 4 — Next Practical Focus (100% India `₹3,00,000` Zerodha)
-1. **Keep signal research permanently frozen** (zero edits to V3/V4/V5 signals; no LRS/UK/NSE F&O at `₹3L`).
-2. **Run prospective shadow (`MaghaWon`)** with the fixed `40%` MTF reserve `LIQUIDCASE` sweep and measure live execution slippage (`09:15` Kite LTP vs Bhavcopy `OPEN`, `15:20` ETF fills).
-3. **Optional next research (zero-overfit):** Empirically test pre-March-31 Indian Tax-Loss Harvesting + Sec 112A `₹1.25L` LTCG step-up (with T+1 re-entry & full costs) to see if it meaningfully cuts the `-5.2%/yr` Indian STCG drag.
+## Phase 4 — Final Live-Verified Zerodha Reality Shortlist & Killed Extensions
+
+Following live verification against official Zerodha MTF & settlement policies (`0.04%/day` calendar-day interest incl. weekends/holidays, `₹17.70 + ₹17.70 = ₹35.40`/leg CDSL pledge/unpledge, `80%` CNC→MTF EPI, and same-day MTF sell/buy block on `29/214` consecutive rip days + T+1 MTF proceeds lock), **all remaining Unified extensions were tested and honestly killed**:
+- **Unified `LIQUIDCASE` `40%` Res (`18.11%` Post) & JIT `LIQUIDCASE` (`17.93%` Post):** Killed vs `V4 Unified 0% sweep` (`18.22%` Post) due to `31.2%` Sec 50AA tax + ETF spread/DP churn + `20%` EPI Pod 3 scaling.
+- **Pod 2 `1.5×`/`2.0×` Zerodha MTF on `JUNIORBEES` `[T-2, T+5]`:** Killed across both 10.5y Core (`P=0.2%–21.4%`, MDD `-23.3% → -32.6%`) and 6y Unified (`P=8.1%–29.3%`, worse Sharpe & deeper MDD).
+- **Dual Precious Metals (`10% GOLDBEES + 10% SILVERBEES` `> SMA126`):** Killed (`18.14%` vs `18.22%` Post, `P=31.7%`; isolated active window `15.32%` vs `15.44%`, `P=33.8%`).
+
+### Final Shortlist (`₹3,00,000` Zerodha India, Live-Verified Zerodha Reality)
+1. **#1 `V4 Unified (56/24/20 + Pod 3 MTF, 0% sweep)`:** **`23.28%` Pre / `18.22%` Post-Tax**, `13.76%` Vol, **`1.14` Pre / `0.82` Post ExSh**, **`-14.56%` Post MDD**, `₹3L → ₹7.99L` in 6y (**2.1× Nifty's net profit**). *All-weather champion; default in `apex_india_virtual_broker.py` (`enable_unified_liquidcase_sweep=False`).*
+2. **#2 `V3 Unified (70/30 + Pod 3 MTF, 0% fake RF)`:** **`24.76%` Pre / `19.50%` Post-Tax**, `16.04%` Vol, `1.07` Pre / `0.79` Post ExSh, `-17.20%` Post MDD, `₹3L → ₹8.51L` in 6y (**2.4× Nifty's net profit**). *Max-CAGR aggressive alternative.*
+3. **#3 `V5A Core (56/24/20 + Arbitrage MF, 0× Lev, NO Pod 3)`:** **`18.30%` Pre / `14.74%` Post-Tax** (10.5y), `0.65` Post ExSh, **`-20.21%` Post MDD**, `₹3L → ₹13.10L` (vs Nifty `₹9.42L`, half the drawdown). *Zero-leverage alternative only; at `₹15L–₹20L+`, pledge `V5A` as 90% cash-equivalent collateral to run Pod 3 on 1 lot of `NIFTY` Futures (`₹18L`).*
+

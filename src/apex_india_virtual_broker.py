@@ -82,7 +82,7 @@ ETF_ONE_WAY_COST = 0.0005
 DP_CHARGE_INR = 15.93
 MTF_BROK_PER_SIDE_INR = 20.0
 MTF_PLEDGE_CHARGE_INR = 17.70   # Zerodha CDSL MTF pledge fee: ₹15 + 18% GST per ISIN
-MTF_UNPLEDGE_DP_INR = 15.93     # CDSL MTF unpledge / DP charge on exit
+MTF_UNPLEDGE_DP_INR = 17.70     # Zerodha CDSL MTF unpledge fee: ₹15 + 18% GST per ISIN (verified live)
 MTF_STAMP_DUTY_RATE = 0.00015   # 0.015% Indian buy-side stamp duty on delivery/MTF
 MTF_ETF_SELL_STT_RATE = 0.00001 # 0.001% Indian equity ETF sell-side STT
 MTF_EXCHANGE_SEBI_GST_RATE = 0.00004  # ~0.004% NSE txn + SEBI + 18% GST
@@ -733,10 +733,14 @@ def enter_pod3_overnight(
     syms_cfg = snap.get("symbols", {})
 
     # Fail-closed atomic pre-validation: verify ALL triggered leg prices before mutating cash/blocked margin
+    # Also enforce Zerodha's official MTF same-day sell/buy restriction (cannot re-buy a symbol on MTF on the same day it was sold from MTF).
+    sold_mtf_dates = track.get("pod3_sold_mtf_dates") or {}
     validated_legs: list[tuple[str, float, float]] = []
     for sym, not_key in (("NIFTYBEES", "niftybees_notional_inr"), ("BANKBEES", "bankbees_notional_inr")):
         target_not = float(pod3_eval.get(not_key, 0.0))
         if target_not <= 0.0:
+            continue
+        if sold_mtf_dates.get(sym) == trade_date:
             continue
         px = float(prices.get(sym, 0.0))
         if px <= 0.0 or not math.isfinite(px):
@@ -892,6 +896,8 @@ def exit_pod3_overnight(
                 blotter_path=blotter_path,
             )
         )
+
+        track.setdefault("pod3_sold_mtf_dates", {})[sym] = exit_date
 
     track["pod3_overnight"] = None
     _save_tax_ledger_to_track(track, ledger)
@@ -1244,6 +1250,7 @@ def run_shadow_cycle(
     execution_date: str | None = None,
     cycle_mode: str = "full",
     allow_stale_bhavcopy_fallback: bool = True,
+    enable_unified_liquidcase_sweep: bool = False,
 ) -> dict[str, Any]:
     """
     Execute one strictly causal, locked, stateful virtual paper-trading cycle for BOTH tracks
@@ -1507,8 +1514,9 @@ def run_shadow_cycle(
                                     "tax_asset_class": "GOLD_ETF",
                                 }
 
-                    # Canonical V5D 40% MTF-reserve LIQUIDCASE sweep (zero Pod 4 Gold double-count, aware of Pod 2!)
-                    if "LIQUIDCASE" in prices:
+                    # Unified idle-cash sweep disabled by default (live-verified Zerodha Reality: 0% sweep
+                    # beats LIQUIDCASE Post-Tax 18.22% vs 18.11% due to Sec 50AA 31.2% tax + ETF spread/DP churn).
+                    if enable_unified_liquidcase_sweep and "LIQUIDCASE" in prices:
                         p2_tgt_val = sum(float(v["qty"]) * float(v["price"]) for v in p2_v4.values())
                         lc_tgt = compute_tier2_liquidcase_target(
                             nav_inr=nav,

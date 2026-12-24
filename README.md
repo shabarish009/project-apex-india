@@ -21,6 +21,21 @@
 
 ---
 
+## Final Shortlist — Live-Verified Zerodha Reality (`₹3,00,000` Start)
+
+Every Unified figure below enforces **100% live-verified Zerodha rules simultaneously** (`0%` fake RF, `0.04%/day` × exact calendar days incl. weekends/holidays, `₹35.40`/leg CDSL pledge+unpledge, `₹40` RT brok, `0.015%` stamp, `0.005%` sell STT/GST, `80%` CNC→MTF EPI, same-day MTF sell/buy block + T+1 MTF proceeds lock, daily weight drift, and Sec 70–74 FIFO Indian tax; `0.00e+00` causality drift):
+
+| Final Shortlist | Horizon | Pre CAGR | Vol | Pre ExSh | **Post CAGR** | **Post ExSh** | **Post MDD** | **Post `₹3L→`** | Role / Status |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **#1 · `V4 Unified` (`56/24/20 + P3 MTF`, `0%` sweep)** | 6y (`21–26`) | 23.28% | **13.76%** | **1.14** | **18.22%** | **0.82** | **-14.56%** | **₹7.99L** *(2.1× Nifty)* | **PRIMARY ALL-WEATHER CHAMPION** *(best Sharpe & lowest DD)* |
+| **#2 · `V3 Unified` (`70/30 + P3 MTF`, `0%` fake RF)** | 6y (`21–26`) | **24.76%** | 16.04% | 1.07 | **19.50%** | 0.79 | -17.20% | **₹8.51L** *(2.4× Nifty)* | **MAX-CAGR ALTERNATIVE** *(higher vol/DD, no Gold)* |
+| **#3 · `V5A Core` (`56/24/20 + Arb MF`, `0×` Lev, NO P3)** | 10.5y (`16–26`) | 18.30% | 12.74% | 0.89 | **14.74%** | 0.65 | **-20.21%** | **₹13.10L** *(vs ₹9.42L Nifty)* | **ZERO-LEVERAGE ONLY** *(half Nifty MDD; `V5D` Kite ETF = `13.83%`)* |
+| *Benchmark · `Nifty 50` (`NIFTYBEES` B&H)* | 6y / 10.5y | 10.83% / 12.09% | 14.16% / 16.11% | 0.36 / 0.40 | 10.27% / 11.27% | — | -17.23% / -38.44% | ₹5.32L / ₹9.42L | Passive reference (13% deferred LTCG) |
+
+*Permanently eliminated in Unified at `₹3L` (all lost Post-Tax under live-verified Zerodha rules): Unified `LIQUIDCASE` `40%` Res (`18.11%`), JIT `LIQUIDCASE` (`17.93%`), Coin Arbitrage MF (`T+2/T+3` lag), Pod 2 `1.5×`/`2.0×` MTF (`P=0.2%–29.3%`), Dual Metals `SILVERBEES` (`P=31.7%`), and all 37 NSE intraday variants.*
+
+---
+
 ## Verified Performance Progression (`V3 → V4 → V5.0 → Brutal Reality`)
 
 Reproduced locally via [`research/run_india_canonical_4pod_v5_audit.py`](research/run_india_canonical_4pod_v5_audit.py) (`₹3,00,000` INR start, `0.00e+00` causality drift, exact Sec 70–74 historical-rate FIFO `IndiaFIFOTaxLedger`, Excess Sharpe vs `6.25%` Indian RF).

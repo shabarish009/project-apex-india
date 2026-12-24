@@ -1093,7 +1093,7 @@ def test_32_cycle_modes_eliminate_phantom_1900_after_hours_retrades(tmp_path, mo
     p1_syms_0915 = {s: p["qty"] for s, p in v4_0915["positions"].items() if p["pod"] == "POD1"}
     assert len(p1_syms_0915) == 8
 
-    # 2. 15:20 IST intraday_close: deploys LIQUIDCASE & enters Pod 3 WITHOUT re-trading Pod 1!
+    # 2. 15:20 IST intraday_close: deploys LIQUIDCASE (when explicitly enabled) & enters Pod 3 WITHOUT re-trading Pod 1!
     vb.run_shadow_cycle(
         evaluate_pod3=True,
         override_intraday_rets=(0.009, 0.002),
@@ -1102,6 +1102,7 @@ def test_32_cycle_modes_eliminate_phantom_1900_after_hours_retrades(tmp_path, mo
         nav_path=nav_path,
         execution_date="2026-12-23",
         cycle_mode="intraday_close",
+        enable_unified_liquidcase_sweep=True,
     )
     v4_1520 = vb.load_broker_state(state_path)["tracks"]["V4_4POD"]
     assert "LIQUIDCASE" in v4_1520["positions"]
@@ -1739,3 +1740,57 @@ def test_52_p3_exit_loss_deducts_immediately_while_profit_settles_t1(tmp_path):
     assert tr["blocked_mtf_margin_inr"] == 0.0
     assert tr["unsettled_cash_inr"] == 0.0
     assert tr["cash_inr"] < cash_mid + blocked
+
+
+def test_53_zerodha_mtf_same_day_sell_buy_restriction(tmp_path):
+    """Proves Zerodha MTF same-day sell/buy restriction blocks re-entering a symbol sold from MTF that morning."""
+    import src.apex_india_virtual_broker as vb
+
+    blotter = tmp_path / "b_p3_same_day.jsonl"
+    tr = vb._new_track("V4_4POD", 300_000.0)
+    p3_eval_n = {
+        "niftybees_notional_inr": 100_000.0,
+        "bankbees_notional_inr": 0.0,
+        "total_overlay_notional_inr": 100_000.0,
+        "broker_mtf_snapshot": vb.default_zerodha_mtf_snapshot(),
+    }
+    vb.enter_pod3_overnight(tr, p3_eval_n, {"NIFTYBEES": 250.0}, "2026-12-21", blotter)
+    vb.exit_pod3_overnight(tr, {"NIFTYBEES": 252.0}, "2026-12-22", blotter)
+
+    # Same-day 15:20 dual trigger on 2026-12-22: NIFTYBEES MUST be blocked, BANKBEES allowed!
+    p3_eval_both = {
+        "niftybees_notional_inr": 100_000.0,
+        "bankbees_notional_inr": 100_000.0,
+        "total_overlay_notional_inr": 200_000.0,
+        "broker_mtf_snapshot": vb.default_zerodha_mtf_snapshot(),
+    }
+    re_fills = vb.enter_pod3_overnight(tr, p3_eval_both, {"NIFTYBEES": 255.0, "BANKBEES": 600.0}, "2026-12-22", blotter)
+    assert len(re_fills) == 1
+    assert re_fills[0]["symbol"] == "BANKBEES"
+    assert "NIFTYBEES" not in tr["pod3_overnight"]["legs"]
+    assert "BANKBEES" in tr["pod3_overnight"]["legs"]
+
+
+def test_54_v4_unified_default_zero_sweep_preserves_mtf_free_cash(tmp_path, monkeypatch):
+    """Proves V4_4POD defaults to 0% LIQUIDCASE sweep (preserving 100% idle cash as settled MTF free cash)."""
+    import src.apex_india_virtual_broker as vb
+
+    panel, nifty = _make_synthetic_panel("2026-12-22")
+    monkeypatch.setattr(vb, "load_complete_bhavcopy_panel", lambda *a, **kw: panel)
+    monkeypatch.setattr(vb, "load_nifty50_official", lambda *a, **kw: nifty)
+    monkeypatch.setattr(vb, "_latest_bhav_symbol_close", lambda sym: 117.56 if sym == "LIQUIDCASE" else None)
+    monkeypatch.setattr(vb, "fetch_kite_ltps", lambda syms, *a, **kw: {"NIFTYBEES": 300.0, "BANKBEES": 650.0, "LIQUIDCASE": 117.56})
+
+    state_path = tmp_path / "st_0sw.json"
+    vb.run_shadow_cycle(
+        refresh_nse=False,
+        evaluate_pod3=False,
+        state_path=state_path,
+        blotter_dir=tmp_path,
+        nav_path=tmp_path / "nav.jsonl",
+        execution_date="2026-12-23",
+        cycle_mode="full",
+    )
+    v4 = vb.load_broker_state(state_path)["tracks"]["V4_4POD"]
+    assert "LIQUIDCASE" not in v4["positions"]
+    assert v4["cash_inr"] > 100_000.0

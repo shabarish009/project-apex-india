@@ -501,7 +501,11 @@ export const App: React.FC = () => {
                           <div className="metric-label">{track === 'V4_4POD' ? 'Pod 4 Gold' : 'Pod 2 SIP (30%)'}</div>
                           <div className={`metric-val ${track === 'V4_4POD' ? (activeTrack.pod4_gold_active ? 'pos' : 'warn') : 'mono'}`}>
                             {track === 'V4_4POD'
-                              ? activeTrack.pod4_gold_active ? 'Active' : 'Liquidcase'
+                              ? activeTrack.pod4_gold_active
+                                ? 'Active'
+                                : activeTrack.holdings.some((h) => h.pod === 'TREASURY_LIQUIDCASE')
+                                  ? 'Liquidcase'
+                                  : 'Free Cash'
                               : activeTrack.holdings.some((h) => h.pod === 'POD2') ? 'Active' : 'Free Cash'}
                           </div>
                         </div>

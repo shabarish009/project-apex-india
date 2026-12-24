@@ -1438,7 +1438,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="pod-card">
         <div class="pod-top"><span class="pod-name">Pod 4 · Gold &amp; Treasury</span><span id="pod4Status" class="pod-status">—</span></div>
         <div id="pod4Val" class="pod-metric">—</div>
-        <div id="pod4Desc" class="pod-desc">GOLDBEES above SMA126; structural idle cash parked in LIQUIDCASE.</div>
+        <div id="pod4Desc" class="pod-desc">GOLDBEES above SMA126; idle cash preserved as 0% settled MTF free cash.</div>
       </div>
     </div>
 
@@ -1951,7 +1951,7 @@ function render(data) {
   sb.className = 'sig-badge ' + (Number(reg.ex_top30_breadth_pct || 0) >= 40 ? 'on' : 'off');
 
   const sg = document.getElementById('sigGold');
-  sg.textContent = tr.pod4_gold_active ? 'ON · GOLDBEES' : 'OFF · LIQUIDCASE';
+  sg.textContent = tr.pod4_gold_active ? 'ON · GOLDBEES' : 'OFF · FREE CASH';
   sg.className = 'sig-badge ' + (tr.pod4_gold_active ? 'on' : 'off');
 
   // Head-to-Head Spread & Table
