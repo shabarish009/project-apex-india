@@ -122,3 +122,22 @@ All 4 active forward tests were deterministically backfilled via `scripts/backfi
 2. Given `V5A Core`'s `2018–19` midcap-vs-largecap divergence (`-11.88%` vs Nifty `+4.68%`) and `29.7m` max underwater duration, is there any bias-free, zero-overfitting mitigation on `₹3,00,000` that we missed?
 3. Are the live `6m / 12m / 24m` kill-switch bands vs `80/20 Passive` properly calibrated, or should we add a formal Sequential Probability Ratio Test (SPRT) tracker to MaghaWon?
 4. Critique the MaghaWon 4-strategy UI (`V5A + Buybacks (2D)`, `V5A Core`, `APEX-LTCG-15`, `80/20 Passive`) for any remaining UX friction or operational blind spots.
+
+---
+
+## 7. Adversarial Audit Addendum & Remediation Log (Post-`66d2ab7`)
+
+Following independent adversarial review of commit `66d2ab7`, the following **P0/P1 caveats and production fixes** were immediately adopted:
+
+### A. Production Code Fixes Implemented & Deployed
+1. **P0 Daemon Slot Persistence (`src/apex_india_daemon.py`):** Fixed slot state machine so `fired[dstr]` is persisted **only after `_execute_slot()` succeeds**, with bounded retries (`max_slot_retries = 2`) inside the catch-up window and Telegram failure alerts on retry exhaustion.
+2. **P1 Atomic FIFO Sell (`src/india_tax_ledger.py`):** `record_sell(..., strict_lots=True)` now validates total available quantity **before** mutating any lot or appending any realized event (zero partial mutation on oversell).
+3. **P1 Timestamped PIT IPO Snapshots (`src/special_situations_radar.py`):** `scan_asba_ipo_radar()` now stamps `observed_as_of_ist` & `retrieved_utc` and appends immutable daily JSONL snapshots (`ipo_radar_snapshots/`) to build a true Point-in-Time `14:30 IST` dataset going forward.
+4. **P1 Polling Race Condition & Stale-State Disclosure (`frontend/src/components/DualDematCockpit.tsx`):** Added `AbortController` + monotonic request-ID guard, explicit `ipoErr` banner on fetch failure, `Observed ... IST` timestamp badge, and explicit `₹15,000 blocked in bank via UPI ASBA (₹0 Demat lockup)` disclosure.
+
+### B. Research & Statistical Disclosures Adopted (Paper Shadow Mode Held)
+1. **ASBA IPO `QIB >= 25×` (`Unverified Timing / Proxy Odds`):** Historical `2026` backtest used final EOD subscription with a `0.70×` haircut (not timestamped `14:30 IST` exchange snapshots) and `1/RII_x` proxy (not exact Basis of Allotment valid-applicant counts). Simulated IPO income is held out of production forecasts until live `14:30 IST` snapshots accumulate.
+2. **Buyback Historical Tax (`Forward Counterfactual`):** Applying Post-Budget 2026 `20.8%` STCG to `2021–2026` deals is explicitly a **forward-regime counterfactual** (Finance Act 2026 takes effect 1 Apr 2026), not a historical pre-2026 tax replay.
+3. **Kill-Switch Bands & `20.8%` / `31.2%` Tax Rates:** Kill-switch bands are **planning heuristics** (`±1.96σ` normal approximation, uncalibrated jointly across horizons). Tax rates (`20.8%` STCG, `31.2%` slab) are explicit 30%-bracket + 4%-cess scenario assumptions.
+4. **Production Posture:** System remains strictly in **PAPER SHADOW ONLY** (`2026-12-23` unified start) while live forward data and timestamped `14:30 IST` snapshots accumulate.
+

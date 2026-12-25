@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRightLeft, Calculator, CheckCircle2, Layers, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { BlotterEntry, Holding, NavPoint } from '../types';
 import { EquityChart } from './EquityChart';
@@ -136,14 +136,18 @@ export const DualDematCockpit: React.FC<Props> = ({
   const [dual, setDual] = useState<DualDematState | null>(null);
   const [ipoRadar, setIpoRadar] = useState<{
     date: string;
+    observed_as_of_ist?: string;
     min_qib_x: number;
     open_mainboard_count: number;
     feed_ok?: boolean;
     qualifying: { company: string; open_date: string; close_date: string; is_day3: boolean; qib_x: number; rii_x: number; est_allot_pct: number; lot_inr: number }[];
     watching: { company: string; open_date: string; close_date: string; is_day3: boolean; qib_x: number; rii_x: number; est_allot_pct: number; lot_inr: number }[];
   } | null>(null);
+  const [ipoErr, setIpoErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const fetchSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   // PAN-Level Deal Logger Form (strictly unlocked only when Radar suggestions exist)
   const [showLogForm, setShowLogForm] = useState(false);
@@ -163,13 +167,20 @@ export const DualDematCockpit: React.FC<Props> = ({
   const [unaccPrice, setUnaccPrice] = useState('');
 
   const fetchDual = useCallback(async () => {
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    const seq = ++fetchSeqRef.current;
+
     try {
-      const r = await fetch('/api/dual_demat/state', { credentials: 'same-origin' });
+      const r = await fetch('/api/dual_demat/state', { credentials: 'same-origin', signal: ac.signal });
+      if (seq !== fetchSeqRef.current) return;
       if (r.status === 401) {
         window.location.href = '/login';
         return;
       }
       const j = await r.json();
+      if (seq !== fetchSeqRef.current) return;
       if (j.ok) {
         setDual(j);
         setErr(null);
@@ -177,16 +188,31 @@ export const DualDematCockpit: React.FC<Props> = ({
         setErr(j.error || 'Failed to load Dual Demat state');
       }
     } catch (e) {
+      if ((e as Error)?.name === 'AbortError' || seq !== fetchSeqRef.current) return;
       setErr(String(e));
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
-    fetch('/api/ipo_radar', { credentials: 'same-origin' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((ij) => {
-        if (ij?.ok && ij.ipo_radar) setIpoRadar(ij.ipo_radar);
-      })
-      .catch(() => {});
+
+    try {
+      const res = await fetch('/api/ipo_radar', { credentials: 'same-origin', signal: ac.signal });
+      if (seq !== fetchSeqRef.current) return;
+      if (!res.ok) {
+        setIpoErr(`IPO radar HTTP ${res.status}`);
+        return;
+      }
+      const ij = await res.json();
+      if (seq !== fetchSeqRef.current) return;
+      if (ij?.ok && ij.ipo_radar) {
+        setIpoRadar(ij.ipo_radar);
+        setIpoErr(ij.ipo_radar.feed_ok === false ? 'Upstream IPO feed unavailable' : null);
+      } else {
+        setIpoErr(ij?.error || 'IPO radar response invalid');
+      }
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError' || seq !== fetchSeqRef.current) return;
+      setIpoErr('IPO radar fetch failed — data may be stale');
+    }
   }, []);
 
   useEffect(() => {
@@ -751,12 +777,19 @@ export const DualDematCockpit: React.FC<Props> = ({
             )}
           </section>
 
-          {/* Edge #2: ASBA / UPI Mainboard IPO Radar (QIB >= 25x · Day-3 14:30 IST · ₹0 Demat Lockup) */}
+          {/* Edge #2: ASBA / UPI Mainboard IPO Radar (QIB >= 25x · Day-3 14:30 IST · Bank ASBA Mandate) */}
           <section className="card">
             <div className="card-header">
               <div className="card-title">ASBA Mainboard IPO Radar (QIB &ge; 25&times;)</div>
-              <span className="badge">Day-3 2:30 PM IST · ₹0 Demat Lockup</span>
+              <span className="badge">
+                {ipoRadar?.observed_as_of_ist ? `Observed ${ipoRadar.observed_as_of_ist}` : 'Day-3 2:30 PM IST · Bank ASBA'}
+              </span>
             </div>
+            {ipoErr && (
+              <div style={{ marginBottom: 10, padding: '8px 12px', borderRadius: 8, background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.3)', fontSize: 12, color: 'var(--amber)' }}>
+                {ipoErr}
+              </div>
+            )}
             {!ipoRadar || ipoRadar.qualifying.length === 0 ? (
               <div className="empty-radar">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -765,8 +798,8 @@ export const DualDematCockpit: React.FC<Props> = ({
                   </strong>
                   <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                     {ipoRadar && ipoRadar.watching.length > 0
-                      ? `Watching ${ipoRadar.watching.length} open Mainboard IPO(s) below the 25× institutional gate. UPI ASBA mandate (₹15,000 from bank savings) triggers only on Day-3 2:30 PM IST when QIB >= 25×.`
-                      : 'Automatically scans Mainboard IPOs daily at 2:30 PM IST (SME excluded). Uses ₹15,000 UPI bank mandate with zero Demat capital lockup; exit at Listing Open.'}
+                      ? `Watching ${ipoRadar.watching.length} open Mainboard IPO(s) below the 25× institutional gate. Blocks ₹15,000 in bank savings via UPI ASBA (₹0 Demat lockup) only on Day-3 2:30 PM IST when QIB >= 25×.`
+                      : 'Automatically scans Mainboard IPOs daily at 2:30 PM IST (SME excluded) and archives timestamped snapshots. Blocks ₹15,000 in bank via UPI ASBA (₹0 Demat lockup); exit at Listing Open.'}
                   </span>
                 </div>
                 <span className="badge badge-liq">Standing By</span>
@@ -779,12 +812,12 @@ export const DualDematCockpit: React.FC<Props> = ({
                       <strong style={{ fontSize: 14 }}>{ipo.company}</strong>{' '}
                       <span className="badge badge-pod2">{ipo.is_day3 ? 'DAY-3 ACTION' : 'QIB >= 25×'}</span>
                       <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                        QIB: <strong style={{ color: 'var(--emerald)' }}>{ipo.qib_x.toFixed(1)}×</strong> · Retail: {ipo.rii_x.toFixed(1)}× (~{ipo.est_allot_pct.toFixed(1)}% allot odds) · Closes: {ipo.close_date}
+                        QIB: <strong style={{ color: 'var(--emerald)' }}>{ipo.qib_x.toFixed(1)}×</strong> · Retail: {ipo.rii_x.toFixed(1)}× (~{ipo.est_allot_pct.toFixed(1)}% proxy odds) · Closes: {ipo.close_date}
                       </div>
                     </div>
                     <div className="mono" style={{ fontSize: 12, textAlign: 'right' }}>
-                      <strong style={{ color: 'var(--text)' }}>₹15,000 UPI ASBA</strong>
-                      <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>Exit Listing Open · 0 Demat cash</div>
+                      <strong style={{ color: 'var(--text)' }}>₹15,000 Bank ASBA</strong>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>Blocked in bank · ₹0 Demat cash</div>
                     </div>
                   </div>
                 ))}

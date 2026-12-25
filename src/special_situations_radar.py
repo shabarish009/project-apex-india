@@ -608,23 +608,38 @@ def scan_asba_ipo_radar(
     records_override: list[dict[str, Any]] | None = None,
     today_str: str | None = None,
     events_path: Path = VP_EVENTS_PATH,
+    snapshot_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Read-only Day-3 14:30 IST Mainboard ASBA IPO QIB >= 25x scanner (fails closed cleanly)."""
+    """Read-only Day-3 14:30 IST Mainboard ASBA IPO QIB >= 25x scanner with immutable PIT timestamping."""
+    now_ist = dt.datetime.now(IST)
+    now_utc = dt.datetime.now(dt.timezone.utc)
     raw = list(records_override) if records_override is not None else _fetch_chittorgarh_mainboard_ipo_subs()
     res = evaluate_asba_ipo_candidates(raw, today_str=today_str)
     res["records_scanned"] = len(raw)
     res["feed_ok"] = len(raw) > 0
+    res["observed_as_of_ist"] = now_ist.strftime("%Y-%m-%d %H:%M:%S IST")
+    res["retrieved_utc"] = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    # Persist immutable Point-in-Time snapshot for future 14:30 IST lookahead-free backtesting
+    try:
+        sdir = snapshot_dir if snapshot_dir is not None else (events_path.parent / "ipo_radar_snapshots")
+        sdir.mkdir(parents=True, exist_ok=True)
+        snap_file = sdir / f"{res['date']}_ipo_radar.jsonl"
+        with snap_file.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(res, sort_keys=True) + "\n")
+    except Exception:
+        pass
 
     day3_hits = [x for x in res["qualifying"] if x["is_day3"]]
     if send_telegram and day3_hits:
         lines = [
-            f"*ASBA MAINBOARD IPO RADAR · DAY-3 ACTION* (`{res['date']} 14:30 IST`)",
-            f"Rule: Mainboard `QIB >= {ASBA_IPO_QIB_MIN_X:.0f}x` · `₹15,000` UPI Mandate (0 Demat lockup) · Exit Listing Open\n",
+            f"*ASBA MAINBOARD IPO RADAR · DAY-3 ACTION* (`{res['observed_as_of_ist']}`)",
+            f"Rule: Mainboard `QIB >= {ASBA_IPO_QIB_MIN_X:.0f}x` · `₹15,000` blocked in bank via UPI ASBA (₹0 Demat lockup) · Exit Listing Open\n",
         ]
         for h in day3_hits:
             lines.append(
                 f"• *{h['company']}*\n"
-                f"  QIB: `{h['qib_x']:.1f}x` | Retail: `{h['rii_x']:.1f}x` (~`{h['est_allot_pct']:.1f}%` allot odds) | Closes: `{h['close_date']}`"
+                f"  QIB: `{h['qib_x']:.1f}x` | Retail: `{h['rii_x']:.1f}x` (~`{h['est_allot_pct']:.1f}%` proxy odds) | Closes: `{h['close_date']}`"
             )
         send_telegram_alert("\n".join(lines))
 
@@ -632,6 +647,7 @@ def scan_asba_ipo_radar(
         "ASBA_IPO_RADAR_SCAN",
         {
             "date": res["date"],
+            "observed_as_of_ist": res["observed_as_of_ist"],
             "records_scanned": res["records_scanned"],
             "open_mainboard": res["open_mainboard_count"],
             "qualifying_count": len(res["qualifying"]),

@@ -370,3 +370,49 @@ def test_77_daemon_includes_1430_asba_ipo_slot():
     assert "14:30" in slots
 
 
+def test_78_fifo_strict_sell_is_atomic_on_oversell():
+    """Proves strict_lots=True raises ValueError BEFORE mutating lots or realised_events on oversell."""
+    import pandas as pd
+    from src.india_tax_ledger import IndiaFIFOTaxLedger
+
+    led = IndiaFIFOTaxLedger(use_historical_rates=False)
+    led.record_buy("INFY", pd.Timestamp("2026-01-01"), 10, 1500.0, is_equity_stt=True)
+    led.record_buy("INFY", pd.Timestamp("2026-02-01"), 5, 1600.0, is_equity_stt=True)
+
+    with pytest.raises(ValueError, match="Unmatched FIFO sell quantity"):
+        led.record_sell("INFY", pd.Timestamp("2026-03-01"), 20, 1700.0, strict_lots=True)
+
+    # Zero partial mutation: both lots and realised_events must remain completely untouched
+    assert sum(l.qty for l in led.lots["INFY"]) == 15.0
+    assert len(led.realised_events) == 0
+
+
+def test_79_asba_ipo_radar_persists_timestamped_pit_snapshot(tmp_path):
+    """Proves scan_asba_ipo_radar stamps observed_as_of_ist & retrieved_utc and writes immutable JSONL snapshot."""
+    from src.special_situations_radar import scan_asba_ipo_radar
+
+    recs = [
+        {
+            "Company Name": "Delta Systems Ltd",
+            "~issue_open_date": "2026-12-21",
+            "~issue_close_date": "2026-12-23",
+            "QIB (x)": "35.0",
+            "RII (x)": "8.0",
+        }
+    ]
+    snap_dir = tmp_path / "snaps"
+    res = scan_asba_ipo_radar(
+        send_telegram=False,
+        records_override=recs,
+        today_str="2026-12-23",
+        events_path=tmp_path / "events.jsonl",
+        snapshot_dir=snap_dir,
+    )
+    assert res["observed_as_of_ist"].endswith("IST")
+    assert res["retrieved_utc"].endswith("Z")
+    snap_file = snap_dir / "2026-12-23_ipo_radar.jsonl"
+    assert snap_file.exists()
+    assert "Delta Systems Ltd" in snap_file.read_text(encoding="utf-8")
+
+
+

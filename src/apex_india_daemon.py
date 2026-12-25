@@ -446,6 +446,9 @@ def main() -> None:
     if bot_token:
         _, offset = poll_telegram_updates(bot_token, None)
 
+    slot_attempts: dict[tuple[str, str], int] = {}
+    max_slot_retries = 2
+
     while True:
         now = dt.datetime.now(IST)
         dstr = now.strftime("%Y-%m-%d")
@@ -457,9 +460,27 @@ def main() -> None:
             log_operational_event("MARKET_HOLIDAY_SKIP", {"date": dstr}, severity="INFO", events_path=VP_EVENTS_PATH)
         else:
             for slot_id in due_slots:
-                fired.setdefault(dstr, []).append(slot_id)
-                save_fired_state(fired, SCHEDULE_STATE_PATH)
-                _execute_slot(slot_id, dstr)
+                key = (dstr, slot_id)
+                attempt = slot_attempts.get(key, 0) + 1
+                slot_attempts[key] = attempt
+                try:
+                    _execute_slot(slot_id, dstr)
+                    fired.setdefault(dstr, []).append(slot_id)
+                    save_fired_state(fired, SCHEDULE_STATE_PATH)
+                except Exception as exc:
+                    log_operational_event(
+                        "DAEMON_SLOT_EXECUTION_FAILED",
+                        {"date": dstr, "slot": slot_id, "attempt": attempt, "error": str(exc)[:250]},
+                        severity="ERROR",
+                        events_path=VP_EVENTS_PATH,
+                    )
+                    if attempt >= max_slot_retries:
+                        fired.setdefault(dstr, []).append(slot_id)
+                        save_fired_state(fired, SCHEDULE_STATE_PATH)
+                        send_telegram_alert(
+                            f"*APEX-INDIA Daemon Slot Failed* (`{dstr} {slot_id} IST`)\n"
+                            f"Failed after `{attempt}` attempts: `{str(exc)[:200]}`"
+                        )
 
         # Poll Telegram for incoming redirect URL / /login / /status / /dashboard (10s long-poll)
         if bot_token and auth_chat_id:

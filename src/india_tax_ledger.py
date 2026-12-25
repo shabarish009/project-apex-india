@@ -168,6 +168,13 @@ class IndiaFIFOTaxLedger:
         sell_dt = pd.Timestamp(date).normalize()
         q = self.lots.setdefault(symbol, deque())
         rem = float(qty)
+        if strict_lots:
+            avail = sum(lot.qty for lot in q)
+            if rem > avail + 1e-6:
+                raise ValueError(
+                    f"Unmatched FIFO sell quantity for {symbol} on {sell_dt.date()}: "
+                    f"requested={rem:.6f}, available={avail:.6f}"
+                )
         events: list[RealisedGainEvent] = []
         while rem > 1e-9 and q:
             lot = q[0]
