@@ -137,7 +137,7 @@ def run_backfill(
 
     # Verify SHA-256 hash chain integrity across all blotters
     chain_checks = {}
-    for tid in vb.TRACK_BLOTTERS:
+    for tid in st["tracks"]:
         bp = vb.blotter_path_for_track(tid, state_dir)
         if bp.exists():
             ok, n = vb.verify_blotter_hash_chain(bp)
