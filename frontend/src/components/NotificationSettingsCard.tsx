@@ -8,12 +8,12 @@ interface NotificationPrefs {
 }
 
 const STRATEGY_LABELS: { key: string; label: string; sub: string }[] = [
-  { key: 'DUAL_2D', label: 'Core + Buybacks', sub: 'Your ₹3L Zerodha plan' },
-  { key: 'APEX_LTCG_15', label: 'LTCG-15', sub: 'Shadow benchmark' },
-  { key: 'V5A_CORE', label: 'V5A Only', sub: 'Shadow benchmark' },
-  { key: 'V4_4POD', label: 'V4 MTF', sub: 'Shadow benchmark' },
-  { key: 'V3_FROZEN', label: 'V3 Frozen', sub: 'Shadow benchmark' },
-  { key: 'PASSIVE_80_20', label: '80/20 Passive', sub: 'Shadow benchmark' },
+  { key: 'DUAL_2D', label: 'V5A + Buybacks (Dynamic 2D)', sub: 'Primary 2-Demat strategy' },
+  { key: 'APEX_LTCG_15', label: 'LTCG-15', sub: '1-Demat shadow benchmark' },
+  { key: 'V5A_CORE', label: 'V5A Only', sub: '1-Demat core only (no buybacks)' },
+  { key: 'V4_4POD', label: 'V4 MTF', sub: '1-Demat 4-Pod MTF control' },
+  { key: 'V3_FROZEN', label: 'V3 Frozen', sub: '1-Demat 3-Pod control' },
+  { key: 'PASSIVE_80_20', label: '80/20 Passive', sub: '1-Demat B&H hurdle' },
 ];
 
 const EVENT_LABELS: { key: string; label: string; sub: string }[] = [

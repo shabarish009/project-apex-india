@@ -85,6 +85,7 @@ export const App: React.FC = () => {
   const [tickMap, setTickMap] = useState<Record<string, 'up' | 'down'>>({});
   const [streamLive, setStreamLive] = useState(false);
   const [marketOpen, setMarketOpen] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -182,6 +183,7 @@ export const App: React.FC = () => {
       if (j.ok) {
         showToast(`Read-only EOD sync complete (${j.trade_date || 'OK'})`);
         await fetchState();
+        setRefreshNonce((n) => n + 1);
       } else {
         showToast(`Sync failed: ${j.error}`);
       }
@@ -591,6 +593,9 @@ export const App: React.FC = () => {
               <DualDematCockpit
                 activeView={view}
                 v5aBlotter={(data?.blotter || []).filter((b) => b.track === 'V5A_CORE')}
+                navHistory={data?.nav_history || []}
+                refreshNonce={refreshNonce}
+                onSelectHolding={setSelectedHolding}
                 onToast={showToast}
               />
             </>
@@ -651,7 +656,13 @@ export const App: React.FC = () => {
                           </span>
                         </div>
                       </div>
-                      <span className="pill pill-cyan">{humanRegime(activeTrack.regime?.label)}</span>
+                      <span className="pill pill-cyan">
+                        {track === 'APEX_LTCG_15'
+                          ? 'Quarterly 0× LTCG'
+                          : track === 'PASSIVE_80_20'
+                            ? 'Buy & Hold Hurdle'
+                            : humanRegime(activeTrack.regime?.label)}
+                      </span>
                     </div>
 
                     <div className="hero-metrics">
@@ -685,57 +696,99 @@ export const App: React.FC = () => {
 
                     <div className="card">
                       <div className="card-header">
-                        <div className="card-title">Regime &amp; Crash Shield</div>
+                        <div className="card-title">
+                          {track === 'APEX_LTCG_15'
+                            ? 'LTCG Tax Shield & Rules'
+                            : track === 'PASSIVE_80_20'
+                              ? 'Passive 80/20 Hurdle'
+                              : 'Regime & Crash Shield'}
+                        </div>
                         <span className="pill pill-shadow" style={{ fontSize: 10.5 }}>PAPER ONLY</span>
                       </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                        <div className="metric-box">
-                          <div className="metric-label">Nifty &gt; 200 DMA</div>
-                          <div className={`metric-val ${activeTrack.regime?.nifty_above_200dma ? 'pos' : 'neg'}`}>
-                            {activeTrack.regime?.nifty_above_200dma ? 'Bullish' : 'Bearish'}
+                      {track === 'APEX_LTCG_15' ? (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                          <div className="metric-box">
+                            <div className="metric-label">Rebalance Cadence</div>
+                            <div className="metric-val pos">Quarterly (4×/yr)</div>
+                          </div>
+                          <div className="metric-box">
+                            <div className="metric-label">Winner Lock</div>
+                            <div className="metric-val">366d (0 STCG)</div>
+                          </div>
+                          <div className="metric-box">
+                            <div className="metric-label">Target Allocation</div>
+                            <div className="metric-val">80% Eq / 20% Gold</div>
+                          </div>
+                          <div className="metric-box">
+                            <div className="metric-label">Total Invested</div>
+                            <div className="metric-val">
+                              {((activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100).toFixed(1)}%
+                            </div>
                           </div>
                         </div>
-                        <div className="metric-box">
-                          <div className="metric-label">Ex-Top30 Breadth</div>
-                          <div className="metric-val">{activeTrack.regime?.ex_top30_breadth_pct ?? '—'}%</div>
+                      ) : track === 'PASSIVE_80_20' ? (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                          <div className="metric-box">
+                            <div className="metric-label">Equity Sleeve</div>
+                            <div className="metric-val">80% JUNIORBEES</div>
+                          </div>
+                          <div className="metric-box">
+                            <div className="metric-label">Gold Hedge</div>
+                            <div className="metric-val">20% GOLDBEES</div>
+                          </div>
+                          <div className="metric-box">
+                            <div className="metric-label">Annual Turnover</div>
+                            <div className="metric-val pos">0% Buy &amp; Hold</div>
+                          </div>
+                          <div className="metric-box">
+                            <div className="metric-label">Total Invested</div>
+                            <div className="metric-val">
+                              {((activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100).toFixed(1)}%
+                            </div>
+                          </div>
                         </div>
-                        <div className="metric-box">
-                          <div className="metric-label">
-                            {track === 'APEX_LTCG_15'
-                              ? 'Tax Shield'
-                              : track === 'V5A_CORE'
+                      ) : (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                          <div className="metric-box">
+                            <div className="metric-label">Nifty &gt; 200 DMA</div>
+                            <div className={`metric-val ${activeTrack.regime?.nifty_above_200dma ? 'pos' : 'neg'}`}>
+                              {activeTrack.regime?.nifty_above_200dma ? 'Bullish' : 'Bearish'}
+                            </div>
+                          </div>
+                          <div className="metric-box">
+                            <div className="metric-label">Ex-Top30 Breadth</div>
+                            <div className="metric-val">{activeTrack.regime?.ex_top30_breadth_pct ?? '—'}%</div>
+                          </div>
+                          <div className="metric-box">
+                            <div className="metric-label">
+                              {track === 'V5A_CORE'
                                 ? 'Idle Treasury'
-                                : track === 'PASSIVE_80_20'
-                                  ? 'Allocation'
-                                  : track === 'V4_4POD'
-                                    ? 'Pod 4 Gold'
-                                    : 'Pod 2 SIP (30%)'}
-                          </div>
-                          <div className={`metric-val ${track === 'V4_4POD' ? (activeTrack.pod4_gold_active ? 'pos' : 'warn') : 'mono'}`}>
-                            {track === 'APEX_LTCG_15'
-                              ? '366d LTCG Lock'
-                              : track === 'V5A_CORE'
+                                : track === 'V4_4POD'
+                                  ? 'Pod 4 Gold'
+                                  : 'Pod 2 SIP (30%)'}
+                            </div>
+                            <div className={`metric-val ${track === 'V4_4POD' ? (activeTrack.pod4_gold_active ? 'pos' : 'warn') : 'mono'}`}>
+                              {track === 'V5A_CORE'
                                 ? activeTrack.holdings.some((h) => h.symbol === 'ARB_FUND_V5')
                                   ? 'Arb MF (6.85%)'
                                   : 'Free Cash'
-                                : track === 'PASSIVE_80_20'
-                                  ? '80/20 B&H'
-                                  : track === 'V4_4POD'
-                                    ? activeTrack.pod4_gold_active
-                                      ? 'Active'
-                                      : activeTrack.holdings.some((h) => h.pod === 'TREASURY_LIQUIDCASE')
-                                        ? 'Liquidcase'
-                                        : 'Free Cash'
-                                    : activeTrack.holdings.some((h) => h.pod === 'POD2') ? 'Active' : 'Free Cash'}
+                                : track === 'V4_4POD'
+                                  ? activeTrack.pod4_gold_active
+                                    ? 'Active'
+                                    : activeTrack.holdings.some((h) => h.pod === 'TREASURY_LIQUIDCASE')
+                                      ? 'Liquidcase'
+                                      : 'Free Cash'
+                                  : activeTrack.holdings.some((h) => h.pod === 'POD2') ? 'Active' : 'Free Cash'}
+                            </div>
+                          </div>
+                          <div className="metric-box">
+                            <div className="metric-label">Total Invested</div>
+                            <div className="metric-val">
+                              {((activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100).toFixed(1)}%
+                            </div>
                           </div>
                         </div>
-                        <div className="metric-box">
-                          <div className="metric-label">Total Invested</div>
-                          <div className="metric-val">
-                            {((activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100).toFixed(1)}%
-                          </div>
-                        </div>
-                      </div>
+                      )}
 
                       <div>
                         <div className="bar-track">
@@ -1256,8 +1309,8 @@ export const App: React.FC = () => {
 
       <PositionDrawer
         holding={selectedHolding}
-        navInr={activeTrack?.nav_inr || 0}
-        blotter={(data?.blotter || []).filter((b) => b.track === track)}
+        navInr={(appMode === 'dual' ? data?.tracks.V5A_CORE?.nav_inr : activeTrack?.nav_inr) || 0}
+        blotter={(data?.blotter || []).filter((b) => b.track === (appMode === 'dual' ? 'V5A_CORE' : track))}
         onClose={() => setSelectedHolding(null)}
       />
     </div>

@@ -21,18 +21,16 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onNavigate, onT
   if (!open) return null;
 
   const actions = [
-    { label: 'My Portfolio (Dual Demat) -> Daily View', hint: 'PORTFOLIO', run: () => { onMode('dual'); onNavigate('overview'); } },
-    { label: 'My Portfolio (Dual Demat) -> Holdings', hint: 'PORTFOLIO', run: () => { onMode('dual'); onNavigate('positions'); } },
-    { label: 'My Portfolio (Dual Demat) -> Buyback History', hint: 'PORTFOLIO', run: () => { onMode('dual'); onNavigate('blotter'); } },
-    { label: 'My Portfolio (Dual Demat) -> Tax & Rules', hint: 'PORTFOLIO', run: () => { onMode('dual'); onNavigate('tax'); } },
-    { label: 'Shadow Lab -> LTCG-15', hint: 'LAB', run: () => onTrack('APEX_LTCG_15') },
-    { label: 'Shadow Lab -> V5A', hint: 'LAB', run: () => onTrack('V5A_CORE') },
-    { label: 'Shadow Lab -> V4', hint: 'LAB', run: () => onTrack('V4_4POD') },
-    { label: 'Shadow Lab -> V3', hint: 'LAB', run: () => onTrack('V3_FROZEN') },
-    { label: 'Shadow Lab -> 80/20', hint: 'LAB', run: () => onTrack('PASSIVE_80_20') },
-    { label: 'Shadow Lab -> SHA-256 Ledger', hint: 'LAB', run: () => { onMode('single'); onNavigate('blotter'); } },
-    { label: 'Shadow Lab -> Tax & Costs', hint: 'LAB', run: () => { onMode('single'); onNavigate('tax'); } },
-    { label: 'Shadow Lab -> Kite & Ops', hint: 'OPS', run: () => { onMode('single'); onNavigate('system'); } },
+    { label: 'V5A + Buybacks (Dynamic 2D) -> Daily View', hint: '2 DEMATS', run: () => { onMode('dual'); onNavigate('overview'); } },
+    { label: 'V5A + Buybacks (Dynamic 2D) -> Holdings', hint: '2 DEMATS', run: () => { onMode('dual'); onNavigate('positions'); } },
+    { label: 'V5A + Buybacks (Dynamic 2D) -> Buyback History', hint: '2 DEMATS', run: () => { onMode('dual'); onNavigate('blotter'); } },
+    { label: 'V5A + Buybacks (Dynamic 2D) -> Tax & Rules', hint: '2 DEMATS', run: () => { onMode('dual'); onNavigate('tax'); } },
+    { label: 'Strategy -> LTCG-15 (1 Demat)', hint: 'SHADOW', run: () => onTrack('APEX_LTCG_15') },
+    { label: 'Strategy -> V5A Only (1 Demat)', hint: 'SHADOW', run: () => onTrack('V5A_CORE') },
+    { label: 'Strategy -> V4 MTF (1 Demat)', hint: 'SHADOW', run: () => onTrack('V4_4POD') },
+    { label: 'Strategy -> V3 Frozen (1 Demat)', hint: 'SHADOW', run: () => onTrack('V3_FROZEN') },
+    { label: 'Strategy -> 80/20 Passive (1 Demat)', hint: 'SHADOW', run: () => onTrack('PASSIVE_80_20') },
+    { label: 'Open Kite & Ops (Zerodha Login & Alerts)', hint: 'KITE', run: () => onNavigate('system') },
     { label: 'Run Read-Only EOD Bhavcopy Sync', hint: 'EOD', run: () => onSyncEod() },
   ].filter((a) => a.label.toLowerCase().includes(q.toLowerCase()));
 

@@ -405,10 +405,14 @@ def build_dual_demat_state(
     v5a_start = float(v5a.get("starting_capital_inr") or 300_000.0)
     free_cash = float(v5a.get("free_cash_inr") or 0.0)
 
-    arb_mf_val = sum(float(h.get("value_inr") or 0.0) for h in holdings if "ARB" in str(h.get("pod", "")).upper())
+    arb_mf_val = sum(float(h.get("value_inr") or 0.0) for h in holdings if "ARB" in str(h.get("pod", "")).upper() or str(h.get("symbol", "")).upper() == "ARB_FUND_V5")
     pod2_val = sum(float(h.get("value_inr") or 0.0) for h in holdings if "POD2" in str(h.get("pod", "")).upper())
-    gold_val = sum(float(h.get("value_inr") or 0.0) for h in holdings if "GOLD" in str(h.get("pod", "")).upper())
-    pod1_val = sum(float(h.get("value_inr") or 0.0) for h in holdings if "POD1" in str(h.get("pod", "")).upper())
+    gold_val = sum(float(h.get("value_inr") or 0.0) for h in holdings if "GOLD" in str(h.get("pod", "")).upper() or str(h.get("symbol", "")).upper() == "GOLDBEES")
+    pod1_val = sum(
+        float(h.get("value_inr") or 0.0)
+        for h in holdings
+        if "POD1" in str(h.get("pod", "")).upper() and str(h.get("symbol", "")).upper() != "GOLDBEES"
+    )
 
     available_arb_pool = round(free_cash + arb_mf_val, 2)
     today_ist = dt.datetime.now(IST).date()

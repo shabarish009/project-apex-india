@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, Calculator, CheckCircle2, Layers, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
-import type { BlotterEntry, Holding } from '../types';
+import { AlertTriangle, ArrowRightLeft, Calculator, CheckCircle2, Layers, RefreshCw, ShieldCheck } from 'lucide-react';
+import type { BlotterEntry, Holding, NavPoint } from '../types';
+import { EquityChart } from './EquityChart';
 
 interface DualBlotterEntry {
   timestamp_utc: string;
@@ -118,15 +119,25 @@ const pct = (v: number) => `${v >= 0 ? '+' : ''}${Number(v || 0).toFixed(2)}%`;
 interface Props {
   activeView: 'overview' | 'positions' | 'blotter' | 'tax';
   v5aBlotter?: BlotterEntry[];
+  navHistory?: NavPoint[];
+  refreshNonce?: number;
+  onSelectHolding?: (h: Holding) => void;
   onToast: (msg: string) => void;
 }
 
-export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [], onToast }) => {
+export const DualDematCockpit: React.FC<Props> = ({
+  activeView,
+  v5aBlotter = [],
+  navHistory = [],
+  refreshNonce = 0,
+  onSelectHolding,
+  onToast,
+}) => {
   const [dual, setDual] = useState<DualDematState | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
-  // PAN-Level Deal Logger Form
+  // PAN-Level Deal Logger Form (strictly unlocked only when Radar suggestions exist)
   const [showLogForm, setShowLogForm] = useState(false);
   const [sym, setSym] = useState('');
   const [dealType, setDealType] = useState<'TENDER_BUYBACK' | 'DEMERGER_SPINOFF'>('TENDER_BUYBACK');
@@ -168,7 +179,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
     fetchDual();
     const id = setInterval(fetchDual, 45_000);
     return () => clearInterval(id);
-  }, [fetchDual]);
+  }, [fetchDual, refreshNonce]);
 
   // Live PAN-Level Overlap Calculator for the Deal Form
   const symClean = sym.trim().toUpperCase();
@@ -369,8 +380,8 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
         )}
       </div>
 
-      {/* Modal Sheet: Guided Buyback Logger + Live SEBI ₹2L PAN Limit Meter */}
-      {showLogForm && (
+      {/* Modal Sheet: Guided Buyback Logger — STRICTLY gated to active Radar suggestions */}
+      {showLogForm && radar_opportunities.length > 0 && (
         <div className="sheet-backdrop" onClick={() => setShowLogForm(false)}>
           <section className="sheet-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Log Buyback Deal">
             <div className="card-header">
@@ -379,14 +390,6 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
               </div>
               <button className="btn" type="button" onClick={() => setShowLogForm(false)}>Close</button>
             </div>
-
-            {!passedOpp && (
-              <div className="action-banner action-info">
-                <span>
-                  There are no current suggestions for the buyback strategy. The daily 7:10 PM scan has 0 qualifying deals right now — only use this form to manually log an external deal.
-                </span>
-              </div>
-            )}
 
             <div className="guide-steps">
               <div className="guide-step">
@@ -457,12 +460,6 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                 <input className="input mono" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} required />
               </label>
 
-              {symClean && !radar_opportunities.some((o) => o.symbol.toUpperCase() === symClean) && (
-                <div style={{ gridColumn: '1 / -1', fontSize: 12, color: 'var(--amber)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <AlertTriangle size={13} /> {symClean} was not flagged by the daily Radar scan (manual entry).
-                </div>
-              )}
-
               <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
                 <button className="btn" type="button" onClick={() => setShowLogForm(false)}>Cancel</button>
                 <button className="btn btn-primary" type="submit" disabled={submitting || projectedPanInr >= 200_000}>
@@ -509,10 +506,10 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
       {/* ===================== VIEW 1: DAILY VIEW ===================== */}
       {activeView === 'overview' && (
         <>
-          {/* Private-Wealth Hero Card */}
+          {/* Private-Wealth Hero Card with Architectural Allocation Ring */}
           <section className="hero-card">
             <div className="hero-top">
-              <div>
+              <div style={{ flex: 1, minWidth: 220 }}>
                 <div className="card-title">Dynamic 2D · V5A Core + Buybacks (Total Value)</div>
                 <div className="hero-nav" style={{ marginTop: 8 }}>
                   {inr(combined.total_nav_inr, 2)}
@@ -533,15 +530,46 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {/* Architectural SVG Allocation Ring + Refresh */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                {allocSegments.length > 0 && (() => {
+                  const r = 34;
+                  const circ = 2 * Math.PI * r;
+                  let offset = 0;
+                  return (
+                    <svg width="84" height="84" viewBox="0 0 84 84" className="alloc-ring" aria-label="Portfolio allocation ring">
+                      <circle cx="42" cy="42" r={r} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="7" />
+                      {allocSegments.map((s) => {
+                        const frac = s.val / totalAlloc;
+                        const len = Math.max(0, frac * circ - 2);
+                        const dash = `${len} ${circ - len}`;
+                        const curOff = offset;
+                        offset += frac * circ;
+                        return (
+                          <circle
+                            key={s.label}
+                            cx="42"
+                            cy="42"
+                            r={r}
+                            fill="none"
+                            stroke={s.color}
+                            strokeWidth="7"
+                            strokeLinecap="round"
+                            strokeDasharray={dash}
+                            strokeDashoffset={-curOff}
+                            transform="rotate(-90 42 42)"
+                          />
+                        );
+                      })}
+                      <text x="42" y="45" textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--text)" fontFamily="var(--mono)">
+                        {demat1.holdings_count} pos
+                      </text>
+                    </svg>
+                  );
+                })()}
                 <button className="btn" onClick={fetchDual}>
                   <RefreshCw size={13} /> Refresh
                 </button>
-                {radar_opportunities.length > 0 && (
-                  <button className="btn btn-primary" onClick={() => setShowLogForm(true)}>
-                    <Plus size={13} /> Log Buyback Deal
-                  </button>
-                )}
               </div>
             </div>
 
@@ -592,7 +620,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                 <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                   <Layers size={14} color="var(--steel)" /> Account 1 · Zerodha
                 </div>
-                <span className="badge badge-pod1">Core Portfolio</span>
+                <span className="badge badge-pod1">V5A Core</span>
               </div>
               <div>
                 <div className="account-balance">{inr(demat1.nav_inr, 2)}</div>
@@ -656,27 +684,24 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
             </section>
           </div>
 
-          {/* Upcoming Buyback Alerts */}
+          {/* Live Portfolio Growth Curve (V5A Core vs Nifty 50) */}
+          {navHistory.length > 0 && <EquityChart history={navHistory} track="V5A_CORE" />}
+
+          {/* Upcoming Buyback Alerts — Strictly Gated: No Log Button When 0 Suggestions */}
           <section className="card">
             <div className="card-header">
               <div className="card-title">Upcoming Buyback Alerts</div>
-              <span className="badge">Daily 7:10 PM IST Scan</span>
+              <span className="badge">Daily 7:10 PM IST · NSE + BSE</span>
             </div>
             {radar_opportunities.length === 0 ? (
               <div className="empty-radar">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <strong style={{ fontSize: 13.5, color: 'var(--text)' }}>No current buyback strategy suggestions</strong>
                   <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                    Your cash remains safely invested in Account 1 earning ~6.85% until a qualifying opportunity appears.
+                    The daily 7:10 PM IST scan found 0 qualifying opportunities. Deal logging unlocks automatically when a qualifying buyback appears — until then, your cash stays safely invested in Account 1 earning ~6.85%.
                   </span>
                 </div>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => setShowLogForm(true)}
-                >
-                  <Plus size={13} /> Log Manual Deal
-                </button>
+                <span className="badge badge-liq">Standing By</span>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -703,7 +728,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                         )}
                       </div>
                       <button className="btn btn-primary" onClick={() => handlePreFillFromRadar(opp)}>
-                        Pre-Fill
+                        Pre-Fill &amp; Log
                       </button>
                     </div>
                   </div>
@@ -723,9 +748,9 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
                 <div className="card-title">Active Buyback Deals ({demat2.active_deals.length})</div>
                 <span className="badge badge-pod2">Sell Unaccepted Shares Immediately on Return</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {demat2.active_deals.map((d) => (
-                  <div key={d.deal_id} className="m-row" style={{ flexWrap: 'wrap', gap: 10, padding: '10px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: 8 }}>
+                  <div key={d.deal_id} className="m-row" style={{ flexWrap: 'wrap', gap: 10, padding: '12px 14px', background: 'rgba(255,255,255,0.02)', borderRadius: 10, border: '1px solid var(--border)' }}>
                     <div>
                       <strong className="mono">{d.symbol}</strong>{' '}
                       <span className="badge">{d.deal_type === 'TENDER_BUYBACK' ? 'BUYBACK' : 'DEMERGER'}</span>
@@ -768,38 +793,72 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
           <section className="card">
             <div className="card-header">
               <div className="card-title">Account 1 · Zerodha Holdings ({demat1.holdings.length})</div>
-              <span className="badge badge-pod1">Core Portfolio</span>
+              <span className="badge badge-pod1">Tap any stock for LTCG details</span>
             </div>
             {demat1.holdings.length === 0 ? (
               <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>No open holdings synced yet.</div>
             ) : (
-              <div className="table-wrap" style={{ marginTop: 10 }}>
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>Stock / Fund</th>
-                      <th>Role</th>
-                      <th className="num">Qty</th>
-                      <th className="num">Value</th>
-                      <th className="num">P&amp;L</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {demat1.holdings.map((h) => (
-                      <tr key={`${h.symbol}-${h.pod}`}>
-                        <td><strong className="mono">{h.symbol}</strong></td>
-                        <td><span className="badge">{plainBucket(h.pod)}</span></td>
-                        <td className="num mono">{h.qty}</td>
-                        <td className="num mono">{inr(h.value_inr)}</td>
-                        <td className="num mono" style={{ color: h.pnl_inr >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
+              <>
+                <div className="desktop-table">
+                  <table className="tbl">
+                    <thead>
+                      <tr>
+                        <th>Stock / Fund</th>
+                        <th>Role</th>
+                        <th className="num">Qty</th>
+                        <th className="num">LTP</th>
+                        <th className="num">Value</th>
+                        <th className="num">P&amp;L</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {demat1.holdings.map((h) => (
+                        <tr
+                          key={`${h.symbol}-${h.pod}`}
+                          onClick={() => onSelectHolding?.(h)}
+                          style={{ cursor: onSelectHolding ? 'pointer' : undefined }}
+                        >
+                          <td><strong className="mono">{h.symbol}</strong></td>
+                          <td><span className="badge">{plainBucket(h.pod)}</span></td>
+                          <td className="num mono">{h.qty}</td>
+                          <td className="num mono">{inr(h.ltp, 2)}</td>
+                          <td className="num mono">{inr(h.value_inr)}</td>
+                          <td className="num mono" style={{ color: h.pnl_inr >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
+                            {h.pnl_inr >= 0 ? '+' : ''}
+                            {inr(h.pnl_inr)} ({pct(h.pnl_pct)})
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="mobile-cards">
+                  {demat1.holdings.map((h) => (
+                    <div
+                      key={`${h.symbol}-${h.pod}`}
+                      className="m-card"
+                      onClick={() => onSelectHolding?.(h)}
+                      style={{ cursor: onSelectHolding ? 'pointer' : undefined }}
+                    >
+                      <div className="m-row">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <strong className="mono" style={{ fontSize: 14 }}>{h.symbol}</strong>
+                          <span className="badge">{plainBucket(h.pod)}</span>
+                        </div>
+                        <span className={`mono ${h.pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700, fontSize: 13 }}>
                           {h.pnl_inr >= 0 ? '+' : ''}
                           {inr(h.pnl_inr)} ({pct(h.pnl_pct)})
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        </span>
+                      </div>
+                      <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        <span>{h.qty} sh · LTP {inr(h.ltp, 2)}</span>
+                        <span>Value {inr(h.value_inr)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </section>
         </>
