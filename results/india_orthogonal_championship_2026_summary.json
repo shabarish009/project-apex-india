@@ -1,0 +1,361 @@
+{
+  "edge1_tender_buybacks": {
+    "total_matched_buybacks": 65,
+    "years_span": 5.65,
+    "sast_open_offers_status": "FAILED_CLOSED_NO_COMPLETE_FREE_HISTORICAL_DATASET",
+    "results": [
+      {
+        "gate": "BB_ALL_POS_PREM",
+        "acceptance_pct": 35,
+        "deals_taken": 31,
+        "deals_per_yr": 5.49,
+        "win_rate_pct": 74.2,
+        "ann_post_tax_inr": 47450.0,
+        "ann_net_alpha_over_arb_inr": 42878.0,
+        "ann_net_alpha_pct_of_3l": 14.29
+      },
+      {
+        "gate": "BB_ALL_POS_PREM",
+        "acceptance_pct": 50,
+        "deals_taken": 31,
+        "deals_per_yr": 5.49,
+        "win_rate_pct": 93.5,
+        "ann_post_tax_inr": 67025.0,
+        "ann_net_alpha_over_arb_inr": 62454.0,
+        "ann_net_alpha_pct_of_3l": 20.82
+      },
+      {
+        "gate": "BB_ALL_POS_PREM",
+        "acceptance_pct": 65,
+        "deals_taken": 31,
+        "deals_per_yr": 5.49,
+        "win_rate_pct": 100.0,
+        "ann_post_tax_inr": 86452.0,
+        "ann_net_alpha_over_arb_inr": 81881.0,
+        "ann_net_alpha_pct_of_3l": 27.29
+      },
+      {
+        "gate": "BB_GATE_12PCT",
+        "acceptance_pct": 35,
+        "deals_taken": 30,
+        "deals_per_yr": 5.31,
+        "win_rate_pct": 76.7,
+        "ann_post_tax_inr": 48146.0,
+        "ann_net_alpha_over_arb_inr": 43667.0,
+        "ann_net_alpha_pct_of_3l": 14.56
+      },
+      {
+        "gate": "BB_GATE_12PCT",
+        "acceptance_pct": 50,
+        "deals_taken": 30,
+        "deals_per_yr": 5.31,
+        "win_rate_pct": 96.7,
+        "ann_post_tax_inr": 71077.0,
+        "ann_net_alpha_over_arb_inr": 66598.0,
+        "ann_net_alpha_pct_of_3l": 22.2
+      },
+      {
+        "gate": "BB_GATE_12PCT",
+        "acceptance_pct": 65,
+        "deals_taken": 30,
+        "deals_per_yr": 5.31,
+        "win_rate_pct": 100.0,
+        "ann_post_tax_inr": 93974.0,
+        "ann_net_alpha_over_arb_inr": 89494.0,
+        "ann_net_alpha_pct_of_3l": 29.83
+      },
+      {
+        "gate": "BB_GATE_20PCT",
+        "acceptance_pct": 35,
+        "deals_taken": 18,
+        "deals_per_yr": 3.19,
+        "win_rate_pct": 83.3,
+        "ann_post_tax_inr": 28893.0,
+        "ann_net_alpha_over_arb_inr": 25865.0,
+        "ann_net_alpha_pct_of_3l": 8.62
+      },
+      {
+        "gate": "BB_GATE_20PCT",
+        "acceptance_pct": 50,
+        "deals_taken": 18,
+        "deals_per_yr": 3.19,
+        "win_rate_pct": 94.4,
+        "ann_post_tax_inr": 50345.0,
+        "ann_net_alpha_over_arb_inr": 47317.0,
+        "ann_net_alpha_pct_of_3l": 15.77
+      },
+      {
+        "gate": "BB_GATE_20PCT",
+        "acceptance_pct": 65,
+        "deals_taken": 18,
+        "deals_per_yr": 3.19,
+        "win_rate_pct": 100.0,
+        "ann_post_tax_inr": 71736.0,
+        "ann_net_alpha_over_arb_inr": 68708.0,
+        "ann_net_alpha_pct_of_3l": 22.9
+      }
+    ]
+  },
+  "edge2_asba_ipos": {
+    "total_matched_ipos": 123,
+    "years_span": 5.0,
+    "variants": [
+      {
+        "variant": "IPO_ALL_CONTROL",
+        "n_ipos": 122,
+        "mean_open_pct": 15.04,
+        "median_open_pct": 6.72,
+        "win_rate_pct": 70.5,
+        "avg_p_allot_pct": 37.77,
+        "exp_hits_per_yr": 9.22,
+        "mc_mean_ann_post_tax_inr": 1527.0,
+        "mc_mean_ann_pct_of_3l": 0.51,
+        "mc_p10_ann_inr": -134.0,
+        "mc_p50_ann_inr": 1373.0,
+        "mc_p90_ann_inr": 3370.0,
+        "mc_prob_positive_6y_pct": 87.6,
+        "mc_prob_zero_hits_6y_pct": 0.0,
+        "corr_nifty_monthly": 0.124,
+        "corr_v5a_monthly": 0.074,
+        "yoy": {
+          "2021": {
+            "n_ipos": 4,
+            "exp_hits": 0.69,
+            "mean_open_pct": 33.1,
+            "ev_pre_tax_inr": 1404.0
+          },
+          "2022": {
+            "n_ipos": 2,
+            "exp_hits": 1.13,
+            "mean_open_pct": -0.5,
+            "ev_pre_tax_inr": -93.0
+          },
+          "2023": {
+            "n_ipos": 5,
+            "exp_hits": 1.21,
+            "mean_open_pct": 13.3,
+            "ev_pre_tax_inr": 1812.0
+          },
+          "2024": {
+            "n_ipos": 4,
+            "exp_hits": 1.19,
+            "mean_open_pct": 35.8,
+            "ev_pre_tax_inr": -584.0
+          },
+          "2025": {
+            "n_ipos": 6,
+            "exp_hits": 2.18,
+            "mean_open_pct": 7.6,
+            "ev_pre_tax_inr": 973.0
+          },
+          "2026": {
+            "n_ipos": 101,
+            "exp_hits": 39.68,
+            "mean_open_pct": 14.3,
+            "ev_pre_tax_inr": 7579.0
+          }
+        }
+      },
+      {
+        "variant": "IPO_QIB_10X",
+        "n_ipos": 69,
+        "mean_open_pct": 26.59,
+        "median_open_pct": 21.44,
+        "win_rate_pct": 88.4,
+        "avg_p_allot_pct": 15.39,
+        "exp_hits_per_yr": 2.12,
+        "mc_mean_ann_post_tax_inr": 2362.0,
+        "mc_mean_ann_pct_of_3l": 0.79,
+        "mc_p10_ann_inr": 834.0,
+        "mc_p50_ann_inr": 2189.0,
+        "mc_p90_ann_inr": 4152.0,
+        "mc_prob_positive_6y_pct": 99.3,
+        "mc_prob_zero_hits_6y_pct": 0.0,
+        "corr_nifty_monthly": 0.04,
+        "corr_v5a_monthly": -0.04,
+        "yoy": {
+          "2021": {
+            "n_ipos": 3,
+            "exp_hits": 0.25,
+            "mean_open_pct": 43.5,
+            "ev_pre_tax_inr": 1293.0
+          },
+          "2023": {
+            "n_ipos": 4,
+            "exp_hits": 0.21,
+            "mean_open_pct": 14.2,
+            "ev_pre_tax_inr": 413.0
+          },
+          "2024": {
+            "n_ipos": 2,
+            "exp_hits": 0.03,
+            "mean_open_pct": 69.7,
+            "ev_pre_tax_inr": 300.0
+          },
+          "2025": {
+            "n_ipos": 4,
+            "exp_hits": 1.13,
+            "mean_open_pct": 10.9,
+            "ev_pre_tax_inr": 1516.0
+          },
+          "2026": {
+            "n_ipos": 56,
+            "exp_hits": 9.01,
+            "mean_open_pct": 26.1,
+            "ev_pre_tax_inr": 11845.0
+          }
+        }
+      },
+      {
+        "variant": "IPO_QIB_25X",
+        "n_ipos": 61,
+        "mean_open_pct": 30.0,
+        "median_open_pct": 24.86,
+        "win_rate_pct": 91.8,
+        "avg_p_allot_pct": 10.38,
+        "exp_hits_per_yr": 1.27,
+        "mc_mean_ann_post_tax_inr": 2537.0,
+        "mc_mean_ann_pct_of_3l": 0.85,
+        "mc_p10_ann_inr": 1009.0,
+        "mc_p50_ann_inr": 2347.0,
+        "mc_p90_ann_inr": 4341.0,
+        "mc_prob_positive_6y_pct": 99.9,
+        "mc_prob_zero_hits_6y_pct": 0.0,
+        "corr_nifty_monthly": -0.088,
+        "corr_v5a_monthly": -0.134,
+        "yoy": {
+          "2021": {
+            "n_ipos": 3,
+            "exp_hits": 0.25,
+            "mean_open_pct": 43.5,
+            "ev_pre_tax_inr": 1293.0
+          },
+          "2023": {
+            "n_ipos": 4,
+            "exp_hits": 0.21,
+            "mean_open_pct": 14.2,
+            "ev_pre_tax_inr": 413.0
+          },
+          "2024": {
+            "n_ipos": 2,
+            "exp_hits": 0.03,
+            "mean_open_pct": 69.7,
+            "ev_pre_tax_inr": 300.0
+          },
+          "2025": {
+            "n_ipos": 3,
+            "exp_hits": 0.83,
+            "mean_open_pct": 15.2,
+            "ev_pre_tax_inr": 1617.0
+          },
+          "2026": {
+            "n_ipos": 49,
+            "exp_hits": 5.01,
+            "mean_open_pct": 29.7,
+            "ev_pre_tax_inr": 12595.0
+          }
+        }
+      },
+      {
+        "variant": "IPO_QIB_50X",
+        "n_ipos": 51,
+        "mean_open_pct": 32.6,
+        "median_open_pct": 29.45,
+        "win_rate_pct": 92.2,
+        "avg_p_allot_pct": 7.35,
+        "exp_hits_per_yr": 0.75,
+        "mc_mean_ann_post_tax_inr": 2022.0,
+        "mc_mean_ann_pct_of_3l": 0.67,
+        "mc_p10_ann_inr": 486.0,
+        "mc_p50_ann_inr": 1825.0,
+        "mc_p90_ann_inr": 3759.0,
+        "mc_prob_positive_6y_pct": 97.0,
+        "mc_prob_zero_hits_6y_pct": 1.67,
+        "corr_nifty_monthly": -0.069,
+        "corr_v5a_monthly": -0.164,
+        "yoy": {
+          "2021": {
+            "n_ipos": 2,
+            "exp_hits": 0.23,
+            "mean_open_pct": 38.5,
+            "ev_pre_tax_inr": 1154.0
+          },
+          "2023": {
+            "n_ipos": 4,
+            "exp_hits": 0.21,
+            "mean_open_pct": 14.2,
+            "ev_pre_tax_inr": 413.0
+          },
+          "2024": {
+            "n_ipos": 2,
+            "exp_hits": 0.03,
+            "mean_open_pct": 69.7,
+            "ev_pre_tax_inr": 300.0
+          },
+          "2025": {
+            "n_ipos": 2,
+            "exp_hits": 0.41,
+            "mean_open_pct": 19.6,
+            "ev_pre_tax_inr": 1214.0
+          },
+          "2026": {
+            "n_ipos": 41,
+            "exp_hits": 2.88,
+            "mean_open_pct": 32.9,
+            "ev_pre_tax_inr": 9612.0
+          }
+        }
+      },
+      {
+        "variant": "IPO_QIB_25X_1430_HAIRCUT",
+        "n_ipos": 55,
+        "mean_open_pct": 31.88,
+        "median_open_pct": 25.98,
+        "win_rate_pct": 92.7,
+        "avg_p_allot_pct": 7.25,
+        "exp_hits_per_yr": 0.8,
+        "mc_mean_ann_post_tax_inr": 2144.0,
+        "mc_mean_ann_pct_of_3l": 0.71,
+        "mc_p10_ann_inr": 604.0,
+        "mc_p50_ann_inr": 1963.0,
+        "mc_p90_ann_inr": 3925.0,
+        "mc_prob_positive_6y_pct": 97.6,
+        "mc_prob_zero_hits_6y_pct": 1.19,
+        "corr_nifty_monthly": -0.085,
+        "corr_v5a_monthly": -0.164,
+        "yoy": {
+          "2021": {
+            "n_ipos": 2,
+            "exp_hits": 0.23,
+            "mean_open_pct": 38.5,
+            "ev_pre_tax_inr": 1154.0
+          },
+          "2023": {
+            "n_ipos": 4,
+            "exp_hits": 0.21,
+            "mean_open_pct": 14.2,
+            "ev_pre_tax_inr": 413.0
+          },
+          "2024": {
+            "n_ipos": 2,
+            "exp_hits": 0.03,
+            "mean_open_pct": 69.7,
+            "ev_pre_tax_inr": 300.0
+          },
+          "2025": {
+            "n_ipos": 2,
+            "exp_hits": 0.41,
+            "mean_open_pct": 19.6,
+            "ev_pre_tax_inr": 1214.0
+          },
+          "2026": {
+            "n_ipos": 45,
+            "exp_hits": 3.11,
+            "mean_open_pct": 32.0,
+            "ev_pre_tax_inr": 10342.0
+          }
+        }
+      }
+    ]
+  }
+}

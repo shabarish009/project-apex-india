@@ -1,0 +1,549 @@
+{
+  "candidate3_demerger_children": {
+    "status": "FAILED_CLOSED_NO_UNFILTERED_PARENT_TO_CHILD_DATASET",
+    "reason": "NSE CA API lists parents only with caBroadcastDate=None; Chittorgarh report 123 is SME-to-Mainboard migrations. Refused to cherry-pick famous winners."
+  },
+  "candidate1_low_vol_ltcg": {
+    "causality_drift": 0.0,
+    "results": [
+      {
+        "span": "10.5y",
+        "name": "LV_R1_100_TOP12",
+        "post_cagr_pct": 9.17,
+        "vol_pct": 12.31,
+        "sh_ex": 0.27,
+        "mdd_pct": -21.5,
+        "calmar": 0.43,
+        "end_nav_lakh": 7.68,
+        "tax_inr": 0.0,
+        "sells_L_SL_SG": [
+          35,
+          9,
+          0
+        ],
+        "corr_v5a_daily": 0.509,
+        "corr_ltcg_daily": 0.505,
+        "corr_nifty_daily": 0.714,
+        "avg_mo_in_mom_down_pct": -0.92,
+        "avg_mom_down_mo_pct": -4.77
+      },
+      {
+        "span": "10.5y",
+        "name": "LV_R1_100_TOP15",
+        "post_cagr_pct": 9.38,
+        "vol_pct": 12.22,
+        "sh_ex": 0.28,
+        "mdd_pct": -22.21,
+        "calmar": 0.42,
+        "end_nav_lakh": 7.84,
+        "tax_inr": 0.0,
+        "sells_L_SL_SG": [
+          43,
+          11,
+          0
+        ],
+        "corr_v5a_daily": 0.547,
+        "corr_ltcg_daily": 0.532,
+        "corr_nifty_daily": 0.738,
+        "avg_mo_in_mom_down_pct": -0.98,
+        "avg_mom_down_mo_pct": -4.77
+      },
+      {
+        "span": "10.5y",
+        "name": "LV_R1_100_TOP20",
+        "post_cagr_pct": 9.04,
+        "vol_pct": 12.04,
+        "sh_ex": 0.26,
+        "mdd_pct": -21.1,
+        "calmar": 0.43,
+        "end_nav_lakh": 7.59,
+        "tax_inr": 0.0,
+        "sells_L_SL_SG": [
+          48,
+          12,
+          0
+        ],
+        "corr_v5a_daily": 0.569,
+        "corr_ltcg_daily": 0.561,
+        "corr_nifty_daily": 0.758,
+        "avg_mo_in_mom_down_pct": -1.07,
+        "avg_mom_down_mo_pct": -4.77
+      },
+      {
+        "span": "10.5y",
+        "name": "LV_R1_200_TOP15",
+        "post_cagr_pct": 10.1,
+        "vol_pct": 11.7,
+        "sh_ex": 0.35,
+        "mdd_pct": -20.13,
+        "calmar": 0.5,
+        "end_nav_lakh": 8.41,
+        "tax_inr": 1008.0,
+        "sells_L_SL_SG": [
+          43,
+          16,
+          0
+        ],
+        "corr_v5a_daily": 0.515,
+        "corr_ltcg_daily": 0.517,
+        "corr_nifty_daily": 0.697,
+        "avg_mo_in_mom_down_pct": -0.85,
+        "avg_mom_down_mo_pct": -4.77
+      },
+      {
+        "span": "10.5y",
+        "name": "LV_R31_200_TOP15",
+        "post_cagr_pct": 9.97,
+        "vol_pct": 12.13,
+        "sh_ex": 0.33,
+        "mdd_pct": -21.14,
+        "calmar": 0.47,
+        "end_nav_lakh": 8.3,
+        "tax_inr": 2627.0,
+        "sells_L_SL_SG": [
+          46,
+          22,
+          0
+        ],
+        "corr_v5a_daily": 0.544,
+        "corr_ltcg_daily": 0.529,
+        "corr_nifty_daily": 0.651,
+        "avg_mo_in_mom_down_pct": -1.06,
+        "avg_mom_down_mo_pct": -4.77
+      },
+      {
+        "span": "10.5y",
+        "name": "HYBRID_50MOM_50LV_R1_100_TOP15",
+        "post_cagr_pct": 16.05,
+        "vol_pct": 17.34,
+        "sh_ex": 0.59,
+        "mdd_pct": -33.69,
+        "calmar": 0.48,
+        "end_nav_lakh": 14.8,
+        "tax_inr": 46409.0,
+        "sells_L_SL_SG": [
+          59,
+          63,
+          0
+        ],
+        "corr_v5a_daily": 0.566,
+        "corr_ltcg_daily": 0.883,
+        "corr_nifty_daily": 0.622,
+        "avg_mo_in_mom_down_pct": -3.29,
+        "avg_mom_down_mo_pct": -4.77
+      },
+      {
+        "span": "10.5y",
+        "name": "HYBRID_50MOM_50LV_R1_200_TOP15",
+        "post_cagr_pct": 16.52,
+        "vol_pct": 17.32,
+        "sh_ex": 0.61,
+        "mdd_pct": -31.02,
+        "calmar": 0.53,
+        "end_nav_lakh": 15.45,
+        "tax_inr": 54269.0,
+        "sells_L_SL_SG": [
+          61,
+          59,
+          0
+        ],
+        "corr_v5a_daily": 0.566,
+        "corr_ltcg_daily": 0.885,
+        "corr_nifty_daily": 0.579,
+        "avg_mo_in_mom_down_pct": -3.22,
+        "avg_mom_down_mo_pct": -4.77
+      },
+      {
+        "span": "6y",
+        "name": "LV_R1_100_TOP12",
+        "post_cagr_pct": 7.74,
+        "vol_pct": 11.5,
+        "sh_ex": 0.16,
+        "mdd_pct": -14.79,
+        "calmar": 0.52,
+        "end_nav_lakh": 4.64,
+        "tax_inr": 0.0,
+        "sells_L_SL_SG": [
+          17,
+          3,
+          0
+        ],
+        "corr_v5a_daily": 0.55,
+        "corr_ltcg_daily": 0.536,
+        "corr_nifty_daily": 0.759,
+        "avg_mo_in_mom_down_pct": -1.26,
+        "avg_mom_down_mo_pct": -4.06
+      },
+      {
+        "span": "6y",
+        "name": "LV_R1_100_TOP15",
+        "post_cagr_pct": 8.68,
+        "vol_pct": 11.62,
+        "sh_ex": 0.24,
+        "mdd_pct": -16.43,
+        "calmar": 0.53,
+        "end_nav_lakh": 4.88,
+        "tax_inr": 0.0,
+        "sells_L_SL_SG": [
+          23,
+          4,
+          0
+        ],
+        "corr_v5a_daily": 0.58,
+        "corr_ltcg_daily": 0.56,
+        "corr_nifty_daily": 0.755,
+        "avg_mo_in_mom_down_pct": -1.1,
+        "avg_mom_down_mo_pct": -4.06
+      },
+      {
+        "span": "6y",
+        "name": "LV_R1_100_TOP20",
+        "post_cagr_pct": 10.66,
+        "vol_pct": 11.28,
+        "sh_ex": 0.4,
+        "mdd_pct": -15.23,
+        "calmar": 0.7,
+        "end_nav_lakh": 5.43,
+        "tax_inr": 0.0,
+        "sells_L_SL_SG": [
+          25,
+          2,
+          0
+        ],
+        "corr_v5a_daily": 0.622,
+        "corr_ltcg_daily": 0.621,
+        "corr_nifty_daily": 0.823,
+        "avg_mo_in_mom_down_pct": -1.04,
+        "avg_mom_down_mo_pct": -4.06
+      },
+      {
+        "span": "6y",
+        "name": "LV_R1_200_TOP15",
+        "post_cagr_pct": 9.09,
+        "vol_pct": 11.33,
+        "sh_ex": 0.27,
+        "mdd_pct": -15.5,
+        "calmar": 0.59,
+        "end_nav_lakh": 4.99,
+        "tax_inr": 0.0,
+        "sells_L_SL_SG": [
+          23,
+          9,
+          0
+        ],
+        "corr_v5a_daily": 0.541,
+        "corr_ltcg_daily": 0.527,
+        "corr_nifty_daily": 0.694,
+        "avg_mo_in_mom_down_pct": -0.93,
+        "avg_mom_down_mo_pct": -4.06
+      },
+      {
+        "span": "6y",
+        "name": "LV_R31_200_TOP15",
+        "post_cagr_pct": 10.16,
+        "vol_pct": 11.99,
+        "sh_ex": 0.35,
+        "mdd_pct": -18.84,
+        "calmar": 0.54,
+        "end_nav_lakh": 5.28,
+        "tax_inr": 0.0,
+        "sells_L_SL_SG": [
+          23,
+          8,
+          0
+        ],
+        "corr_v5a_daily": 0.592,
+        "corr_ltcg_daily": 0.559,
+        "corr_nifty_daily": 0.671,
+        "avg_mo_in_mom_down_pct": -1.13,
+        "avg_mom_down_mo_pct": -4.06
+      },
+      {
+        "span": "6y",
+        "name": "HYBRID_50MOM_50LV_R1_100_TOP15",
+        "post_cagr_pct": 17.36,
+        "vol_pct": 18.63,
+        "sh_ex": 0.62,
+        "mdd_pct": -21.59,
+        "calmar": 0.8,
+        "end_nav_lakh": 7.66,
+        "tax_inr": 17877.0,
+        "sells_L_SL_SG": [
+          32,
+          31,
+          0
+        ],
+        "corr_v5a_daily": 0.556,
+        "corr_ltcg_daily": 0.87,
+        "corr_nifty_daily": 0.577,
+        "avg_mo_in_mom_down_pct": -3.0,
+        "avg_mom_down_mo_pct": -4.06
+      },
+      {
+        "span": "6y",
+        "name": "HYBRID_50MOM_50LV_R1_200_TOP15",
+        "post_cagr_pct": 17.22,
+        "vol_pct": 18.38,
+        "sh_ex": 0.62,
+        "mdd_pct": -21.52,
+        "calmar": 0.8,
+        "end_nav_lakh": 7.6,
+        "tax_inr": 19242.0,
+        "sells_L_SL_SG": [
+          31,
+          32,
+          0
+        ],
+        "corr_v5a_daily": 0.561,
+        "corr_ltcg_daily": 0.862,
+        "corr_nifty_daily": 0.544,
+        "avg_mo_in_mom_down_pct": -2.69,
+        "avg_mom_down_mo_pct": -4.06
+      }
+    ],
+    "sub_periods": {
+      "2016-2020": {
+        "V5A_Core": {
+          "cagr": 10.24,
+          "sh_ex": 0.35,
+          "mdd": -20.21,
+          "calmar": 0.51
+        },
+        "APEX_LTCG_15": {
+          "cagr": 15.48,
+          "sh_ex": 0.53,
+          "mdd": -35.07,
+          "calmar": 0.44
+        },
+        "LV_R1_100_TOP15": {
+          "cagr": 9.44,
+          "sh_ex": 0.28,
+          "mdd": -22.21,
+          "calmar": 0.43
+        }
+      },
+      "2021-2026": {
+        "V5A_Core": {
+          "cagr": 18.62,
+          "sh_ex": 0.86,
+          "mdd": -12.14,
+          "calmar": 1.53
+        },
+        "APEX_LTCG_15": {
+          "cagr": 17.45,
+          "sh_ex": 0.56,
+          "mdd": -36.18,
+          "calmar": 0.48
+        },
+        "LV_R1_100_TOP15": {
+          "cagr": 9.34,
+          "sh_ex": 0.29,
+          "mdd": -15.91,
+          "calmar": 0.59
+        }
+      }
+    },
+    "blends": {
+      "50_V5A_50_LV_10y": {
+        "cagr": 12.23,
+        "vol": 11.07,
+        "sh_ex": 0.53,
+        "mdd": -18.41,
+        "calmar": 0.66
+      },
+      "70_V5A_30_LV_10y": {
+        "cagr": 13.28,
+        "vol": 11.48,
+        "sh_ex": 0.6,
+        "mdd": -18.71,
+        "calmar": 0.71
+      },
+      "50_LTCG_50_LV_10y": {
+        "cagr": 13.34,
+        "vol": 14.4,
+        "sh_ex": 0.51,
+        "mdd": -27.22,
+        "calmar": 0.49
+      },
+      "50_V5A_50_LV_6y": {
+        "cagr": 14.09,
+        "vol": 11.2,
+        "sh_ex": 0.68,
+        "mdd": -11.99,
+        "calmar": 1.18
+      },
+      "70_V5A_30_LV_6y": {
+        "cagr": 16.22,
+        "vol": 11.86,
+        "sh_ex": 0.8,
+        "mdd": -11.94,
+        "calmar": 1.36
+      },
+      "50_LTCG_50_LV_6y": {
+        "cagr": 17.01,
+        "vol": 15.04,
+        "sh_ex": 0.7,
+        "mdd": -22.32,
+        "calmar": 0.76
+      }
+    }
+  },
+  "candidate2_gsec_duration_sec50aa": [
+    {
+      "mode": "ARB_BASELINE",
+      "post_tax_cagr_pct": 5.42,
+      "vol_pct": 0.01,
+      "mdd_pct": 0.0,
+      "days_in_gsec_pct": 0.0,
+      "switches": 0,
+      "corr_vs_v5a_daily": -0.015,
+      "delta_vs_arb_post_tax_pct": -0.01,
+      "est_v5a_impact_bps_yr": -0.2,
+      "etf": "SETF10GILT_10Y",
+      "start_date": "2016-07-01"
+    },
+    {
+      "mode": "STATIC_GSEC",
+      "post_tax_cagr_pct": 6.23,
+      "vol_pct": 23.36,
+      "mdd_pct": -21.04,
+      "days_in_gsec_pct": 100.0,
+      "switches": 1,
+      "corr_vs_v5a_daily": 0.003,
+      "delta_vs_arb_post_tax_pct": 0.8,
+      "est_v5a_impact_bps_yr": 23.3,
+      "etf": "SETF10GILT_10Y",
+      "start_date": "2016-07-01"
+    },
+    {
+      "mode": "TREND_GSEC_SMA100",
+      "post_tax_cagr_pct": -6.79,
+      "vol_pct": 17.8,
+      "mdd_pct": -57.64,
+      "days_in_gsec_pct": 70.8,
+      "switches": 247,
+      "corr_vs_v5a_daily": 0.044,
+      "delta_vs_arb_post_tax_pct": -12.22,
+      "est_v5a_impact_bps_yr": -354.2,
+      "etf": "SETF10GILT_10Y",
+      "start_date": "2016-07-01"
+    },
+    {
+      "mode": "RISKOFF_GSEC_NIFTY200",
+      "post_tax_cagr_pct": 2.86,
+      "vol_pct": 12.09,
+      "mdd_pct": -19.65,
+      "days_in_gsec_pct": 15.2,
+      "switches": 96,
+      "corr_vs_v5a_daily": 0.017,
+      "delta_vs_arb_post_tax_pct": -2.57,
+      "est_v5a_impact_bps_yr": -74.4,
+      "etf": "SETF10GILT_10Y",
+      "start_date": "2016-07-01"
+    },
+    {
+      "mode": "ARB_BASELINE",
+      "post_tax_cagr_pct": 5.42,
+      "vol_pct": 0.01,
+      "mdd_pct": 0.0,
+      "days_in_gsec_pct": 0.0,
+      "switches": 0,
+      "corr_vs_v5a_daily": -0.001,
+      "delta_vs_arb_post_tax_pct": -0.01,
+      "est_v5a_impact_bps_yr": -0.2,
+      "etf": "LTGILTBEES_10Y",
+      "start_date": "2021-01-01"
+    },
+    {
+      "mode": "STATIC_GSEC",
+      "post_tax_cagr_pct": 3.55,
+      "vol_pct": 3.98,
+      "mdd_pct": -6.97,
+      "days_in_gsec_pct": 100.0,
+      "switches": 1,
+      "corr_vs_v5a_daily": 0.11,
+      "delta_vs_arb_post_tax_pct": -1.88,
+      "est_v5a_impact_bps_yr": -54.4,
+      "etf": "LTGILTBEES_10Y",
+      "start_date": "2021-01-01"
+    },
+    {
+      "mode": "TREND_GSEC_SMA100",
+      "post_tax_cagr_pct": 2.06,
+      "vol_pct": 2.51,
+      "mdd_pct": -3.84,
+      "days_in_gsec_pct": 80.7,
+      "switches": 57,
+      "corr_vs_v5a_daily": 0.093,
+      "delta_vs_arb_post_tax_pct": -3.37,
+      "est_v5a_impact_bps_yr": -97.6,
+      "etf": "LTGILTBEES_10Y",
+      "start_date": "2021-01-01"
+    },
+    {
+      "mode": "RISKOFF_GSEC_NIFTY200",
+      "post_tax_cagr_pct": 3.58,
+      "vol_pct": 1.24,
+      "mdd_pct": -3.28,
+      "days_in_gsec_pct": 15.1,
+      "switches": 42,
+      "corr_vs_v5a_daily": 0.09,
+      "delta_vs_arb_post_tax_pct": -1.85,
+      "est_v5a_impact_bps_yr": -53.5,
+      "etf": "LTGILTBEES_10Y",
+      "start_date": "2021-01-01"
+    },
+    {
+      "mode": "ARB_BASELINE",
+      "post_tax_cagr_pct": 5.42,
+      "vol_pct": 0.01,
+      "mdd_pct": 0.0,
+      "days_in_gsec_pct": 0.0,
+      "switches": 0,
+      "corr_vs_v5a_daily": -0.001,
+      "delta_vs_arb_post_tax_pct": -0.01,
+      "est_v5a_impact_bps_yr": -0.2,
+      "etf": "EBBETF0430_BOND",
+      "start_date": "2021-01-01"
+    },
+    {
+      "mode": "STATIC_GSEC",
+      "post_tax_cagr_pct": 4.4,
+      "vol_pct": 2.26,
+      "mdd_pct": -2.72,
+      "days_in_gsec_pct": 100.0,
+      "switches": 1,
+      "corr_vs_v5a_daily": 0.069,
+      "delta_vs_arb_post_tax_pct": -1.03,
+      "est_v5a_impact_bps_yr": -29.7,
+      "etf": "EBBETF0430_BOND",
+      "start_date": "2021-01-01"
+    },
+    {
+      "mode": "TREND_GSEC_SMA100",
+      "post_tax_cagr_pct": 3.53,
+      "vol_pct": 2.11,
+      "mdd_pct": -3.21,
+      "days_in_gsec_pct": 91.3,
+      "switches": 25,
+      "corr_vs_v5a_daily": 0.062,
+      "delta_vs_arb_post_tax_pct": -1.9,
+      "est_v5a_impact_bps_yr": -55.0,
+      "etf": "EBBETF0430_BOND",
+      "start_date": "2021-01-01"
+    },
+    {
+      "mode": "RISKOFF_GSEC_NIFTY200",
+      "post_tax_cagr_pct": 3.94,
+      "vol_pct": 1.12,
+      "mdd_pct": -3.56,
+      "days_in_gsec_pct": 18.8,
+      "switches": 44,
+      "corr_vs_v5a_daily": 0.008,
+      "delta_vs_arb_post_tax_pct": -1.49,
+      "est_v5a_impact_bps_yr": -43.1,
+      "etf": "EBBETF0430_BOND",
+      "start_date": "2021-01-01"
+    }
+  ]
+}
