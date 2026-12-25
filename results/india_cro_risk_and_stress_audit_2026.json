@@ -1,0 +1,169 @@
+{
+  "tail_and_underwater": {
+    "Nifty_50": {
+      "cvar_95_daily_pct": -2.32,
+      "cvar_99_daily_pct": -4.27,
+      "worst_1d_pct": -12.98,
+      "worst_5d_pct": -19.02,
+      "worst_21d_pct": -37.24,
+      "ulcer_index": 7.1,
+      "max_underwater_days": 313,
+      "max_underwater_months": 14.9
+    },
+    "V5A_Core": {
+      "cvar_95_daily_pct": -2.04,
+      "cvar_99_daily_pct": -3.5,
+      "worst_1d_pct": -5.86,
+      "worst_5d_pct": -8.64,
+      "worst_21d_pct": -13.21,
+      "ulcer_index": 7.34,
+      "max_underwater_days": 623,
+      "max_underwater_months": 29.7
+    },
+    "APEX_LTCG_15": {
+      "cvar_95_daily_pct": -3.22,
+      "cvar_99_daily_pct": -5.32,
+      "worst_1d_pct": -10.87,
+      "worst_5d_pct": -14.51,
+      "worst_21d_pct": -27.17,
+      "ulcer_index": 15.61,
+      "max_underwater_days": 612,
+      "max_underwater_months": 29.1
+    },
+    "Passive_80_20": {
+      "cvar_95_daily_pct": -2.67,
+      "cvar_99_daily_pct": -4.73,
+      "worst_1d_pct": -18.55,
+      "worst_5d_pct": -18.58,
+      "worst_21d_pct": -33.24,
+      "ulcer_index": 11.43,
+      "max_underwater_days": 820,
+      "max_underwater_months": 39.0
+    },
+    "V4_Core": {
+      "cvar_95_daily_pct": -2.03,
+      "cvar_99_daily_pct": -3.46,
+      "worst_1d_pct": -5.88,
+      "worst_5d_pct": -8.67,
+      "worst_21d_pct": -13.36,
+      "ulcer_index": 8.38,
+      "max_underwater_days": 629,
+      "max_underwater_months": 30.0
+    }
+  },
+  "crisis_matrix": {
+    "2018-19_ILFS_Midcap": {
+      "Nifty_50": 4.68,
+      "V5A_Core": -11.88,
+      "APEX_LTCG_15": -22.4,
+      "Passive_80_20": -6.91,
+      "V4_Core": -14.82
+    },
+    "2020_COVID_Crash": {
+      "Nifty_50": -17.57,
+      "V5A_Core": 5.15,
+      "APEX_LTCG_15": -3.23,
+      "Passive_80_20": -14.9,
+      "V4_Core": 4.63
+    },
+    "2022_Rate_Hike_Bear": {
+      "Nifty_50": -9.07,
+      "V5A_Core": -1.81,
+      "APEX_LTCG_15": -5.66,
+      "Passive_80_20": -13.1,
+      "V4_Core": -2.6
+    },
+    "2024-25_FII_Selloff": {
+      "Nifty_50": -9.56,
+      "V5A_Core": -0.9,
+      "APEX_LTCG_15": -21.27,
+      "Passive_80_20": -17.47,
+      "V4_Core": -1.85
+    },
+    "2026_Full_Year": {
+      "Nifty_50": -2.31,
+      "V5A_Core": -2.53,
+      "APEX_LTCG_15": 7.1,
+      "Passive_80_20": 4.44,
+      "V4_Core": -4.43
+    }
+  },
+  "rolling_stats": {
+    "V5A_Core": {
+      "1y": {
+        "pct_pos": 85.9,
+        "pct_beat_fd_625": 77.3,
+        "pct_beat_nifty": 61.7,
+        "worst_cagr_pct": -15.35,
+        "median_cagr_pct": 15.33
+      },
+      "3y": {
+        "pct_pos": 99.9,
+        "pct_beat_fd_625": 76.5,
+        "pct_beat_nifty": 67.6,
+        "worst_cagr_pct": -0.27,
+        "median_cagr_pct": 20.86
+      }
+    },
+    "APEX_LTCG_15": {
+      "1y": {
+        "pct_pos": 74.5,
+        "pct_beat_fd_625": 66.1,
+        "pct_beat_nifty": 59.2,
+        "worst_cagr_pct": -33.79,
+        "median_cagr_pct": 17.31
+      },
+      "3y": {
+        "pct_pos": 99.9,
+        "pct_beat_fd_625": 93.0,
+        "pct_beat_nifty": 87.2,
+        "worst_cagr_pct": -1.35,
+        "median_cagr_pct": 22.22
+      }
+    },
+    "Passive_80_20": {
+      "1y": {
+        "pct_pos": 68.1,
+        "pct_beat_fd_625": 54.9,
+        "pct_beat_nifty": 45.9,
+        "worst_cagr_pct": -42.83,
+        "median_cagr_pct": 7.89
+      },
+      "3y": {
+        "pct_pos": 87.4,
+        "pct_beat_fd_625": 75.8,
+        "pct_beat_nifty": 40.8,
+        "worst_cagr_pct": -12.94,
+        "median_cagr_pct": 12.88
+      }
+    }
+  },
+  "slippage_stress": {
+    "V5A_Core": {
+      "+0bps_RT": 14.74,
+      "+25bps_RT": 14.14,
+      "+50bps_RT": 13.54,
+      "+100bps_RT": 12.34
+    },
+    "APEX_LTCG_15": {
+      "+0bps_RT": 16.55,
+      "+25bps_RT": 16.32,
+      "+50bps_RT": 16.1,
+      "+100bps_RT": 15.65
+    }
+  },
+  "live_kill_switch_bands": {
+    "6m": {
+      "abs_drawdown_alarm_pct": -11.5,
+      "rel_vs_80_20_kill_pct": -14.6
+    },
+    "12m": {
+      "abs_drawdown_alarm_pct": -12.5,
+      "rel_vs_80_20_kill_pct": -20.6
+    },
+    "24m": {
+      "abs_drawdown_alarm_pct": -10.0,
+      "rel_vs_80_20_kill_pct": -29.1
+    }
+  }
+}
