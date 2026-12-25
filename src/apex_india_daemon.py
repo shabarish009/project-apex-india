@@ -109,7 +109,7 @@ def evaluate_due_slots(
     return due, False
 
 
-def run_broker_subprocess(args: list[str], timeout_seconds: int = 300) -> tuple[bool, str]:
+def run_broker_subprocess(args: list[str], timeout_seconds: int = 480) -> tuple[bool, str]:
     """
     Execute a virtual-broker cycle in a short-lived subprocess so the 5M-row NSE Bhavcopy
     pandas DataFrame is immediately returned to the OS on exit (keeps VPS idle RAM ~30 MB!).
@@ -244,12 +244,19 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         any_strat = any(bool(v) for v in (prefs.get("strategies") or {}).values())
         if any_strat and (prefs.get("events") or {}).get("critical_deadlines", True):
             url = get_kite_login_url()
-            send_telegram_alert(
+            res = send_telegram_alert(
                 f"*MaghaWon · Zerodha API Reset* (`{dstr} 06:05 IST`)\n"
                 f"Zerodha daily token reset is complete.\n"
                 f"1. Tap to log in: {url}\n"
                 f"2. Paste the redirect URL right back here to connect for today's session."
             )
+            if not res.get("ok"):
+                log_operational_event(
+                    "TELEGRAM_AUTH_REMINDER_FAILED",
+                    {"date": dstr, "slot": "06:05", "error": str(res.get("error", ""))[:200]},
+                    severity="ERROR",
+                    events_path=VP_EVENTS_PATH,
+                )
         log_operational_event("DAEMON_TOKEN_RESET_AUTH_REMINDER", {"date": dstr}, events_path=VP_EVENTS_PATH)
         return
 
@@ -264,12 +271,19 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         any_strat = any(bool(v) for v in (prefs.get("strategies") or {}).values())
         if any_strat and (prefs.get("events") or {}).get("critical_deadlines", True):
             url = get_kite_login_url()
-            send_telegram_alert(
+            res = send_telegram_alert(
                 f"*MaghaWon · Pre-Open Auth Reminder* (`{dstr} 08:45 IST`)\n"
                 f"Kite is still disconnected before 09:15 IST open.\n"
                 f"1. Tap to log in: {url}\n"
                 f"2. Paste the redirect URL right back here."
             )
+            if not res.get("ok"):
+                log_operational_event(
+                    "TELEGRAM_AUTH_REMINDER_FAILED",
+                    {"date": dstr, "slot": "08:45", "error": str(res.get("error", ""))[:200]},
+                    severity="ERROR",
+                    events_path=VP_EVENTS_PATH,
+                )
         log_operational_event("DAEMON_MORNING_AUTH_REMINDER", {"date": dstr}, events_path=VP_EVENTS_PATH)
         return
 

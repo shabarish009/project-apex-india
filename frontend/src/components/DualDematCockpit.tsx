@@ -513,7 +513,7 @@ export const DualDematCockpit: React.FC<Props> = ({ activeView, v5aBlotter = [],
           <section className="hero-card">
             <div className="hero-top">
               <div>
-                <div className="card-title">Total Portfolio Value</div>
+                <div className="card-title">Dynamic 2D · V5A Core + Buybacks (Total Value)</div>
                 <div className="hero-nav" style={{ marginTop: 8 }}>
                   {inr(combined.total_nav_inr, 2)}
                 </div>

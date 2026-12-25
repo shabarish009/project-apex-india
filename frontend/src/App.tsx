@@ -357,36 +357,43 @@ export const App: React.FC = () => {
     });
   }, [trackBlotter, ledgerTab, blotterFilter]);
 
-  const portfolioTabs: { id: 'overview' | 'positions' | 'blotter' | 'tax'; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
+  const portfolioTabs: { id: ViewKey; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: 'Daily View', mobileLabel: 'Daily', icon: <Activity size={16} /> },
     { id: 'positions', label: 'Holdings', mobileLabel: 'Holdings', icon: <Layers size={16} /> },
     { id: 'blotter', label: 'Buyback History', mobileLabel: 'History', icon: <FileCheck2 size={16} /> },
     { id: 'tax', label: 'Tax & Rules', mobileLabel: 'Tax', icon: <Scale size={16} /> },
+    { id: 'system', label: 'Kite & Ops', mobileLabel: 'Kite', icon: <Server size={16} /> },
   ];
 
   const labTabs: { id: ViewKey; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: 'Overview', mobileLabel: 'Lab', icon: <Activity size={16} /> },
+    { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: <Activity size={16} /> },
     { id: 'positions', label: 'Holdings', mobileLabel: 'Holdings', icon: <Layers size={16} /> },
     { id: 'blotter', label: 'SHA-256 Ledger', mobileLabel: 'Ledger', icon: <FileCheck2 size={16} /> },
     { id: 'tax', label: 'Tax & Costs', mobileLabel: 'Tax', icon: <Scale size={16} /> },
     { id: 'system', label: 'Kite & Ops', mobileLabel: 'Kite', icon: <Server size={16} /> },
   ];
 
-  const shadowTrackOptions: { id: TrackKey; label: string; activeClass: string }[] = [
-    { id: 'APEX_LTCG_15', label: 'LTCG-15', activeClass: 'active-ltcg' },
-    { id: 'V5A_CORE', label: 'V5A', activeClass: 'active-v5a' },
-    { id: 'V4_4POD', label: 'V4', activeClass: 'active-v4' },
-    { id: 'V3_FROZEN', label: 'V3', activeClass: 'active-v3' },
-    { id: 'PASSIVE_80_20', label: '80/20', activeClass: 'active-pas' },
+  const shadowTrackOptions: { id: TrackKey; label: string; sub: string; activeClass: string }[] = [
+    { id: 'APEX_LTCG_15', label: 'LTCG-15', sub: '0× Quarterly · 1 Demat', activeClass: 'active-ltcg' },
+    { id: 'V5A_CORE', label: 'V5A Only', sub: '0× Core · No Buybacks', activeClass: 'active-v5a' },
+    { id: 'V4_4POD', label: 'V4 MTF', sub: '2.5× 4-Pod Control', activeClass: 'active-v4' },
+    { id: 'V3_FROZEN', label: 'V3 Frozen', sub: '2.5× 3-Pod Control', activeClass: 'active-v3' },
+    { id: 'PASSIVE_80_20', label: '80/20 Passive', sub: 'B&H Hurdle · 1 Demat', activeClass: 'active-pas' },
   ];
 
-  const switchToPortfolio = () => {
+  const selectDynamic2D = () => {
     handleModeChange('dual');
     if (view === 'system') setView('overview');
   };
 
-  const switchToLab = () => {
+  const selectShadowTrack = (t: TrackKey) => {
     handleModeChange('single');
+    setTrack(t);
+    if (view === 'system') setView('overview');
+  };
+
+  const openKiteOps = () => {
+    setView('system');
   };
 
   useEffect(() => {
@@ -401,12 +408,11 @@ export const App: React.FC = () => {
     hour12: false,
   });
 
-  const activeDualView: 'overview' | 'positions' | 'blotter' | 'tax' =
-    view === 'system' ? 'overview' : view;
+  const activeTrackMeta = shadowTrackOptions.find((o) => o.id === track);
 
   return (
     <div className="app-shell">
-      {/* Desktop Sidebar: Clean 2-Workspace Layout */}
+      {/* Desktop Sidebar: 6 Distinct Strategies + Always-Accessible Kite & Ops */}
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">AX</div>
@@ -416,32 +422,52 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        <nav className="nav-list" aria-label="Workspaces">
-          <div className="nav-section-label">WORKSPACES</div>
+        <nav className="nav-list" aria-label="Strategies" style={{ overflowY: 'auto' }}>
+          <div className="nav-section-label">PRIMARY STRATEGY</div>
 
           <button
-            className={`workspace-btn ${appMode === 'dual' ? 'active' : ''}`}
-            onClick={switchToPortfolio}
+            className={`workspace-btn ${appMode === 'dual' && view !== 'system' ? 'active' : ''}`}
+            onClick={selectDynamic2D}
           >
             <div className="workspace-icon">
-              <Briefcase size={17} />
+              <Briefcase size={16} />
             </div>
             <div className="workspace-meta">
-              <span className="workspace-title">My Portfolio</span>
-              <span className="workspace-sub">Dual Demat · Daily View</span>
+              <span className="workspace-title">V5A + Buybacks</span>
+              <span className="workspace-sub">Dynamic 2D · 2 Demats</span>
             </div>
           </button>
 
+          <div className="nav-section-label" style={{ marginTop: 10 }}>SHADOW BENCHMARKS (1 DEMAT)</div>
+
+          {shadowTrackOptions.map((opt) => (
+            <button
+              key={opt.id}
+              className={`workspace-btn compact ${appMode === 'single' && track === opt.id && view !== 'system' ? 'active' : ''}`}
+              onClick={() => selectShadowTrack(opt.id)}
+            >
+              <div className="workspace-icon small">
+                <FlaskConical size={14} />
+              </div>
+              <div className="workspace-meta">
+                <span className="workspace-title">{opt.label}</span>
+                <span className="workspace-sub">{opt.sub}</span>
+              </div>
+            </button>
+          ))}
+
+          <div className="nav-section-label" style={{ marginTop: 10 }}>SYSTEM</div>
+
           <button
-            className={`workspace-btn ${appMode === 'single' ? 'active' : ''}`}
-            onClick={switchToLab}
+            className={`workspace-btn compact ${view === 'system' ? 'active' : ''}`}
+            onClick={openKiteOps}
           >
-            <div className="workspace-icon">
-              <FlaskConical size={17} />
+            <div className="workspace-icon small">
+              <Server size={14} />
             </div>
             <div className="workspace-meta">
-              <span className="workspace-title">Shadow Lab</span>
-              <span className="workspace-sub">5 Tracks · Ledger · Kite &amp; Ops</span>
+              <span className="workspace-title">Kite &amp; Ops</span>
+              <span className="workspace-sub">{data?.kite.connected ? 'Kite Connected' : 'Connect Zerodha Kite'}</span>
             </div>
           </button>
         </nav>
@@ -472,43 +498,60 @@ export const App: React.FC = () => {
         <header className="topbar">
           <div className="topbar-left">
             <div className="workspace-heading desktop-only-heading">
-              <span style={{ fontWeight: 700, fontSize: 14 }}>
-                {appMode === 'dual' ? 'My Portfolio' : 'Shadow Lab'}
+              <span style={{ fontWeight: 700, fontSize: 14.5 }}>
+                {view === 'system'
+                  ? 'Kite & Ops'
+                  : appMode === 'dual'
+                    ? 'V5A + Buybacks'
+                    : activeTrackMeta?.label || track}
               </span>
-              <span className={`pill ${appMode === 'dual' ? 'pill-cyan' : ''}`}>
-                {appMode === 'dual' ? 'Dual Demat' : view === 'system' ? 'Kite & Ops' : '5 Tracks'}
+              <span className={`pill ${appMode === 'dual' && view !== 'system' ? 'pill-cyan' : ''}`}>
+                {view === 'system'
+                  ? 'Zerodha & Alerts'
+                  : appMode === 'dual'
+                    ? 'Dynamic 2D · 2 Demats'
+                    : 'Shadow · 1 Demat'}
               </span>
             </div>
 
-            <div className="mode-switch mobile-only-switch" role="tablist" aria-label="Workspace switcher">
+            {/* Mobile 1-Tap 6-Strategy Strip */}
+            <div className="mobile-strategy-strip" role="tablist" aria-label="Select Strategy">
               <button
                 type="button"
                 role="tab"
-                aria-selected={appMode === 'dual'}
-                className={appMode === 'dual' ? 'active-dual' : ''}
-                onClick={switchToPortfolio}
+                aria-selected={appMode === 'dual' && view !== 'system'}
+                className={appMode === 'dual' && view !== 'system' ? 'active-dual' : ''}
+                onClick={selectDynamic2D}
               >
-                My Portfolio
+                V5A + Buybacks
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={appMode === 'single'}
-                className={appMode === 'single' ? 'active' : ''}
-                onClick={switchToLab}
-              >
-                Shadow Lab
-              </button>
+              {shadowTrackOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={appMode === 'single' && track === opt.id && view !== 'system'}
+                  className={appMode === 'single' && track === opt.id && view !== 'system' ? opt.activeClass : ''}
+                  onClick={() => selectShadowTrack(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
 
           <div className="topbar-right">
-            <span className={`pill ${data?.kite.connected ? 'pill-shadow' : 'pill-err'}`}>
+            <button
+              type="button"
+              className={`pill ${data?.kite.connected ? 'pill-shadow' : 'pill-err'} kite-pill-btn`}
+              onClick={openKiteOps}
+              title="Open Zerodha Kite Connect & Ops"
+            >
               <span className={`dot ${streamLive && marketOpen ? 'pulse-dot' : ''}`} />
               {data?.kite.connected
                 ? `${marketOpen ? 'LIVE' : 'Kite'} · ${Math.round(data.kite.nifty50_ltp || 0).toLocaleString('en-IN')}`
-                : 'Kite Off'}
-            </span>
+                : 'Connect Kite'}
+            </button>
             <button className="cmd-trigger" onClick={() => setCmdOpen(true)}>
               <Command size={13} />
               <span>Command</span>
@@ -525,42 +568,11 @@ export const App: React.FC = () => {
           {toast && <div className="pill pill-cyan" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>{toast}</div>}
           {err && <div className="pill pill-err" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>Error: {err}</div>}
 
-          {appMode === 'dual' ? (
+          {appMode === 'dual' && view !== 'system' ? (
             <>
               <div className="workspace-bar">
-                <div className="sub-tabs" role="tablist" aria-label="My Portfolio sections">
-                  {portfolioTabs.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={activeDualView === t.id}
-                      className={activeDualView === t.id ? 'active' : ''}
-                      onClick={() => setView(t.id)}
-                    >
-                      {t.icon}
-                      <span>{t.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <DualDematCockpit
-                activeView={activeDualView}
-                v5aBlotter={(data?.blotter || []).filter((b) => b.track === 'V5A_CORE')}
-                onToast={showToast}
-              />
-            </>
-          ) : !data || !activeTrack ? (
-            <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
-              Loading virtual broker state…
-            </div>
-          ) : (
-            <>
-              {/* Shadow Lab Controls: Sub-tabs + 5-Track Selector */}
-              <div className="workspace-bar">
-                <div className="sub-tabs" role="tablist" aria-label="Shadow Lab sections">
-                  {labTabs.map((t) => (
+                <div className="sub-tabs" role="tablist" aria-label="Dynamic 2D sections">
+                  {portfolioTabs.filter((t) => t.id !== 'system').map((t) => (
                     <button
                       key={t.id}
                       type="button"
@@ -574,24 +586,40 @@ export const App: React.FC = () => {
                     </button>
                   ))}
                 </div>
+              </div>
 
-                {view !== 'system' && (
-                  <div className="track-switch" role="tablist" aria-label="Shadow Track">
-                    {shadowTrackOptions.map((opt) => (
+              <DualDematCockpit
+                activeView={view}
+                v5aBlotter={(data?.blotter || []).filter((b) => b.track === 'V5A_CORE')}
+                onToast={showToast}
+              />
+            </>
+          ) : !data || !activeTrack ? (
+            <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
+              Loading virtual broker state…
+            </div>
+          ) : (
+            <>
+              {/* Single-Demat Strategy Sub-Tabs (hidden on Kite & Ops) */}
+              {view !== 'system' && (
+                <div className="workspace-bar">
+                  <div className="sub-tabs" role="tablist" aria-label="Strategy sections">
+                    {labTabs.filter((t) => t.id !== 'system').map((t) => (
                       <button
-                        key={opt.id}
+                        key={t.id}
                         type="button"
                         role="tab"
-                        aria-selected={track === opt.id}
-                        className={track === opt.id ? opt.activeClass : ''}
-                        onClick={() => setTrack(opt.id)}
+                        aria-selected={view === t.id}
+                        className={view === t.id ? 'active' : ''}
+                        onClick={() => setView(t.id)}
                       >
-                        {opt.label}
+                        {t.icon}
+                        <span>{t.label}</span>
                       </button>
                     ))}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
               {/* VIEW 1: OVERVIEW */}
               {view === 'overview' && (
                 <>
@@ -734,10 +762,10 @@ export const App: React.FC = () => {
                     />
                   )}
 
-                  {/* 5-Track Shadow Arena */}
+                  {/* 6-Strategy Shadow Arena */}
                   <div className="card">
                     <div className="card-header">
-                      <div className="card-title">Shadow Arena · All 5 Parallel Tracks</div>
+                      <div className="card-title">Strategy Arena · All 6 Parallel Tracks</div>
                       {(() => {
                         const hurdle = data.tracks.PASSIVE_80_20 ?? data.tracks.V3_FROZEN;
                         const spread = activeTrack.nav_inr - hurdle.nav_inr;
@@ -751,13 +779,31 @@ export const App: React.FC = () => {
                       })()}
                     </div>
                     <div className="arena-grid">
+                      {data.dual_demat_summary && (
+                        <div
+                          className="metric-box"
+                          style={{ cursor: 'pointer', borderColor: 'rgba(214, 179, 106, 0.35)' }}
+                          onClick={selectDynamic2D}
+                        >
+                          <div className="m-row">
+                            <span className="badge badge-pod2">V5A + BUYBACKS</span>
+                            <span className={`mono ${data.dual_demat_summary.total_return_pct >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
+                              {pct(data.dual_demat_summary.total_return_pct)}
+                            </span>
+                          </div>
+                          <div className="metric-val" style={{ marginTop: 6 }}>{inr(data.dual_demat_summary.total_nav_inr, 2)}</div>
+                          <div className="metric-sub mono">
+                            2 Demats · {data.dual_demat_summary.active_deals_count} Open Deals
+                          </div>
+                        </div>
+                      )}
                       {(
                         [
-                          ['APEX_LTCG_15', '#1 LTCG-15 · 0×', 'badge-pod1'],
-                          ['V5A_CORE', '#2 V5A · 0× ARB', 'badge-pod1'],
+                          ['APEX_LTCG_15', 'LTCG-15 · 0×', 'badge-liq'],
+                          ['V5A_CORE', 'V5A ONLY · 0×', 'badge-pod1'],
                           ['V4_4POD', 'V4 · 4-POD MTF', 'badge-pod2'],
                           ['V3_FROZEN', 'V3 · CONTROL', 'badge-pod2'],
-                          ['PASSIVE_80_20', '80/20 · PASSIVE', 'badge-pod2'],
+                          ['PASSIVE_80_20', '80/20 · PASSIVE', 'badge-pod4'],
                         ] as const
                       )
                         .filter(([k]) => Boolean(data.tracks[k]))
@@ -767,8 +813,8 @@ export const App: React.FC = () => {
                             <div
                               key={k}
                               className="metric-box"
-                              style={{ cursor: 'pointer', borderColor: track === k ? 'var(--cyan)' : undefined }}
-                              onClick={() => setTrack(k)}
+                              style={{ cursor: 'pointer', borderColor: track === k ? 'var(--gold)' : undefined }}
+                              onClick={() => selectShadowTrack(k)}
                             >
                               <div className="m-row">
                                 <span className={`badge ${badgeCls}`}>{label}</span>
@@ -1183,7 +1229,7 @@ export const App: React.FC = () => {
         {(appMode === 'dual' ? portfolioTabs : labTabs).map((it) => (
           <button
             key={it.id}
-            className={(appMode === 'dual' ? activeDualView : view) === it.id ? 'active' : ''}
+            className={view === it.id ? 'active' : ''}
             onClick={() => setView(it.id)}
           >
             {it.icon}

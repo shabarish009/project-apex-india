@@ -86,13 +86,13 @@ def save_seen_events(seen: dict[str, dict[str, Any]], path: Path = RADAR_SEEN_PA
 
 
 def normalize_nse_date(raw_date: str | None) -> str:
-    """Normalize NSE date strings (e.g. '15-Jan-2026', '15/01/2026', '2026-01-15') to ISO YYYY-MM-DD."""
+    """Normalize NSE/BSE date strings (e.g. '15-Jan-2026', '01 Dec 2026', '2026-01-15') to ISO YYYY-MM-DD."""
     s = str(raw_date or "").strip()
     if not s:
         return ""
-    for fmt in ("%Y-%m-%d", "%d-%b-%Y", "%d-%B-%Y", "%d/%m/%Y", "%d-%m-%Y"):
+    for fmt in ("%Y-%m-%d", "%d-%b-%Y", "%d-%B-%Y", "%d %b %Y", "%d %B %Y", "%d/%m/%Y", "%d-%m-%Y"):
         try:
-            return dt.datetime.strptime(s[:11].strip(), fmt).date().isoformat()
+            return dt.datetime.strptime(s[:15].strip(), fmt).date().isoformat()
         except ValueError:
             continue
     try:
@@ -268,13 +268,16 @@ def evaluate_demerger_opportunity(
 
 
 def _fetch_nse_json(url: str, timeout: int = 15) -> list[dict[str, Any]]:
-    """Fetch official NSE JSON endpoint with cookie warm-up; returns [] gracefully on any network/WAF error."""
+    """Fetch official NSE JSON endpoint; home-page 403 warm-up failures do NOT abort the API request."""
     try:
         cj = http.cookiejar.CookieJar()
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-        home_req = urllib.request.Request(NSE_HOME_URL, headers=NSE_HEADERS)
-        with opener.open(home_req, timeout=timeout):
-            pass
+        try:
+            home_req = urllib.request.Request(NSE_HOME_URL, headers=NSE_HEADERS)
+            with opener.open(home_req, timeout=timeout):
+                pass
+        except Exception:
+            pass  # Cloud IPs often get 403 on homepage while JSON API still returns 200
         api_req = urllib.request.Request(url, headers=NSE_HEADERS)
         with opener.open(api_req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -287,12 +290,47 @@ def _fetch_nse_json(url: str, timeout: int = 15) -> list[dict[str, Any]]:
         return []
 
 
+def _fetch_bse_corporate_actions(timeout: int = 15) -> list[dict[str, Any]]:
+    """Fetch official BSE Corporate Actions JSON (free, zero WAF blocks on cloud IPs) and normalize keys."""
+    try:
+        today = dt.datetime.now(IST).date()
+        fdate = (today - dt.timedelta(days=15)).strftime("%Y%m%d")
+        tdate = (today + dt.timedelta(days=60)).strftime("%Y%m%d")
+        bse_url = (
+            "https://api.bseindia.com/BseIndiaAPI/api/DefaultData/w?"
+            f"Fdate={fdate}&Purposecode=&TDate={tdate}&ddlcategorys=E&ddlindustrys=&scripcode=&segment=0&strSearch=S"
+        )
+        bse_headers = {
+            "User-Agent": NSE_HEADERS["User-Agent"],
+            "Accept": "application/json,text/plain,*/*",
+            "Referer": "https://www.bseindia.com/",
+            "Origin": "https://www.bseindia.com",
+        }
+        req = urllib.request.Request(bse_url, headers=bse_headers)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(data, list):
+            return []
+        out: list[dict[str, Any]] = []
+        for r in data:
+            if not isinstance(r, dict):
+                continue
+            sym = str(r.get("short_name") or "").strip().upper()
+            subj = str(r.get("Purpose") or "").strip()
+            ex_dt = str(r.get("Ex_date") or r.get("RD_Date") or "").strip()
+            if sym and subj:
+                out.append({"symbol": sym, "subject": subj, "exDate": ex_dt, "source": "BSE"})
+        return out
+    except Exception:
+        return []
+
+
 def parse_nse_corporate_actions(
     records: list[dict[str, Any]],
     ltps: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
     """
-    Filter raw NSE corporate action / announcement records into actionable Buyback Tender
+    Filter raw NSE/BSE corporate action / announcement records into actionable Buyback Tender
     and Demerger Spin-Off candidate dicts.
     """
     ltps = ltps or {}
@@ -369,14 +407,19 @@ def run_special_situations_scan(
     ltps_override: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """
-    Execute a single read-only Special-Situations Radar scan, deduplicate against `seen_path`,
-    send Telegram Deal Cards for newly discovered qualifying events, and log operational audit trail.
+    Execute a single read-only Special-Situations Radar scan across NSE + BSE official feeds,
+    deduplicate against `seen_path`, send Telegram Deal Cards for newly discovered qualifying events,
+    and log operational audit trail (raising WARNING if all feeds return 0 records).
     """
     today_str = dt.datetime.now(IST).strftime("%Y-%m-%d")
     if records_override is not None:
         raw_records = list(records_override)
     else:
-        raw_records = _fetch_nse_json(NSE_CORP_ACTIONS_URL) + _fetch_nse_json(NSE_ANNOUNCEMENTS_URL)
+        raw_records = (
+            _fetch_nse_json(NSE_CORP_ACTIONS_URL)
+            + _fetch_nse_json(NSE_ANNOUNCEMENTS_URL)
+            + _fetch_bse_corporate_actions()
+        )
 
     # Collect candidate symbols to fetch live Kite LTP if connected
     cand_syms = sorted(
@@ -431,14 +474,14 @@ def run_special_situations_scan(
         "new_alerts": new_alerts,
     }
     log_operational_event(
-        "SPECIAL_SITUATIONS_RADAR_SCAN",
+        "SPECIAL_SITUATIONS_RADAR_SCAN" if raw_records else "RADAR_FEEDS_EMPTY_OR_BLOCKED",
         {
             "date": today_str,
             "records_scanned": len(raw_records),
             "candidates_found": len(candidates),
             "new_alerts_sent": len(new_alerts),
         },
-        severity="INFO",
+        severity="INFO" if raw_records else "WARNING",
         events_path=events_path,
     )
     return summary

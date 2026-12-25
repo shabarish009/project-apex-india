@@ -8,7 +8,6 @@ const SLOTS = [
   { id: '09:20', label: 'Pod 3 Exit', mins: 9 * 60 + 20 },
   { id: '15:20', label: 'VWAP & P3', mins: 15 * 60 + 20 },
   { id: '19:00', label: 'EOD Sync', mins: 19 * 60 },
-  { id: '19:10', label: 'SS Radar', mins: 19 * 60 + 10 },
 ];
 
 export const SessionTimeline: React.FC = () => {

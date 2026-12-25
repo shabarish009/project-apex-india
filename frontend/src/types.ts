@@ -130,6 +130,14 @@ export interface ApiState {
   blotter: BlotterEntry[];
   nav_history: NavPoint[];
   events: OperationalEvent[];
+  dual_demat_summary?: {
+    total_nav_inr: number;
+    total_pnl_inr: number;
+    total_return_pct: number;
+    capital_in_transit_inr: number;
+    radar_net_profit_inr: number;
+    active_deals_count: number;
+  } | null;
 }
 
 export type TrackKey = 'APEX_LTCG_15' | 'V5A_CORE' | 'V4_4POD' | 'V3_FROZEN' | 'PASSIVE_80_20';

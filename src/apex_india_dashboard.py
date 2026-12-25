@@ -2484,7 +2484,7 @@ def build_api_state(auth_enabled: bool = False) -> dict[str, Any]:
         events = [json.loads(ln) for ln in ev_lines[-20:]]
         events.reverse()
 
-    return {
+    payload: dict[str, Any] = {
         "mode": MODE,
         "auth_enabled": bool(auth_enabled),
         "kite": kite,
@@ -2495,6 +2495,22 @@ def build_api_state(auth_enabled: bool = False) -> dict[str, Any]:
         "nav_history": nav_history,
         "events": events,
     }
+    try:
+        from src.dual_demat_2d import build_dual_demat_state
+
+        d2 = build_dual_demat_state(payload)
+        comb = d2.get("combined") or {}
+        payload["dual_demat_summary"] = {
+            "total_nav_inr": comb.get("total_nav_inr", 300_000.0),
+            "total_pnl_inr": comb.get("total_pnl_inr", 0.0),
+            "total_return_pct": comb.get("total_return_pct", 0.0),
+            "capital_in_transit_inr": comb.get("capital_in_transit_inr", 0.0),
+            "radar_net_profit_inr": comb.get("radar_net_profit_inr", 0.0),
+            "active_deals_count": len((d2.get("demat2") or {}).get("active_deals") or []),
+        }
+    except Exception:
+        payload["dual_demat_summary"] = None
+    return payload
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
