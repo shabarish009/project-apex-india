@@ -43,10 +43,15 @@ def _slice_panel(panel: dict, cutoff_date: str) -> dict:
         "etfs": {},
     }
     for sym, ed in panel["etfs"].items():
-        out["etfs"][sym] = {
-            k: v.loc[v.index <= ts] if isinstance(v, (pd.Series, pd.DataFrame)) else v
-            for k, v in ed.items()
-        }
+        if isinstance(ed, (pd.Series, pd.DataFrame)):
+            out["etfs"][sym] = ed.loc[ed.index <= ts]
+        elif isinstance(ed, dict):
+            out["etfs"][sym] = {
+                k: v.loc[v.index <= ts] if isinstance(v, (pd.Series, pd.DataFrame)) else v
+                for k, v in ed.items()
+            }
+        else:
+            out["etfs"][sym] = ed
     return out
 
 
@@ -90,11 +95,12 @@ def run_backfill(
     # Monkeypatch loader inside vb so each replay date sees ONLY Bhavcopy <= d (strict causality)
     orig_load_panel = vb.load_complete_bhavcopy_panel
     orig_load_nifty = vb.load_nifty50_official
-    orig_refresh = vb.refresh_nse_bhavcopy_cache
+    orig_refresh = getattr(vb, "update_official_nse_cache", None)
 
     results = []
     try:
-        vb.refresh_nse_bhavcopy_cache = lambda *a, **kw: {"status": "REPLAY_CACHE_FROZEN", "new_dates": 0}
+        if orig_refresh is not None:
+            vb.update_official_nse_cache = lambda *a, **kw: {"status": "REPLAY_CACHE_FROZEN", "new_dates": 0}
         for d in replay_dates:
             sub_panel = _slice_panel(full_panel, d)
             sub_nifty = full_nifty.loc[sub_panel["cal"]]
@@ -102,12 +108,14 @@ def run_backfill(
             vb.load_nifty50_official = lambda _cal, _n=sub_nifty: _n.reindex(_cal).ffill()
 
             res = vb.run_shadow_cycle(
-                state_path=state_path,
-                nav_path=nav_path,
-                events_path=events_path,
-                cycle_mode="eod_sync",
+                refresh_nse=False,
+                evaluate_pod3=False,
                 send_telegram=False,
+                state_path=state_path,
+                blotter_dir=state_dir,
+                nav_path=nav_path,
                 execution_date=d,
+                cycle_mode="full",
             )
             results.append(res)
             s = res["summaries"]
@@ -119,7 +127,8 @@ def run_backfill(
     finally:
         vb.load_complete_bhavcopy_panel = orig_load_panel
         vb.load_nifty50_official = orig_load_nifty
-        vb.refresh_nse_bhavcopy_cache = orig_refresh
+        if orig_refresh is not None:
+            vb.update_official_nse_cache = orig_refresh
 
     # Stamp explicit forward_test_start_date in virtual_broker_state.json
     st = vb.load_broker_state(state_path)
@@ -128,7 +137,7 @@ def run_backfill(
 
     # Verify SHA-256 hash chain integrity across all blotters
     chain_checks = {}
-    for tid in vb.ALL_TRACKS:
+    for tid in vb.TRACK_BLOTTERS:
         bp = vb.blotter_path_for_track(tid, state_dir)
         if bp.exists():
             ok, n = vb.verify_blotter_hash_chain(bp)
