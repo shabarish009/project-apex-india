@@ -88,10 +88,12 @@ export interface NavPoint {
   cycle_mode?: string;
   nifty50_close: number;
   nifty50_ret_pct: number;
-  v4_nav_inr: number;
-  v4_ret_pct: number;
-  v3_nav_inr: number;
-  v3_ret_pct: number;
+  dynamic_2d_nav_inr?: number;
+  dynamic_2d_ret_pct?: number;
+  v4_nav_inr?: number;
+  v4_ret_pct?: number;
+  v3_nav_inr?: number;
+  v3_ret_pct?: number;
   ltcg15_nav_inr?: number;
   ltcg15_ret_pct?: number;
   v5a_nav_inr?: number;
@@ -120,9 +122,11 @@ export interface ApiState {
   };
   login_url: string;
   last_bhavcopy_date: string | null;
+  forward_test_start_date?: string;
+  active_strategies?: string[];
   tracks: {
-    V4_4POD: TrackValuation;
-    V3_FROZEN: TrackValuation;
+    V4_4POD?: TrackValuation;
+    V3_FROZEN?: TrackValuation;
     APEX_LTCG_15?: TrackValuation;
     V5A_CORE?: TrackValuation;
     PASSIVE_80_20?: TrackValuation;
@@ -140,5 +144,6 @@ export interface ApiState {
   } | null;
 }
 
-export type TrackKey = 'APEX_LTCG_15' | 'V5A_CORE' | 'V4_4POD' | 'V3_FROZEN' | 'PASSIVE_80_20';
+export type TrackKey = 'APEX_LTCG_15' | 'V5A_CORE' | 'PASSIVE_80_20';
+export type ChartTrackKey = 'DYNAMIC_2D' | TrackKey;
 export type ViewKey = 'overview' | 'positions' | 'blotter' | 'tax' | 'system';

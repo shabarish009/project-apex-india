@@ -18,7 +18,6 @@ import { EquityChart } from './components/EquityChart';
 import { CommandPalette } from './components/CommandPalette';
 import { PositionDrawer } from './components/PositionDrawer';
 import { SessionTimeline } from './components/SessionTimeline';
-import { Pod3Radar } from './components/Pod3Radar';
 import { DualDematCockpit } from './components/DualDematCockpit';
 import { NotificationSettingsCard } from './components/NotificationSettingsCard';
 
@@ -341,8 +340,8 @@ export const App: React.FC = () => {
     }
   };
 
-  const activeTrack = data?.tracks[track] ?? data?.tracks.V4_4POD;
-  const otherTrack = data?.tracks[track === 'APEX_LTCG_15' ? 'PASSIVE_80_20' : track === 'V4_4POD' ? 'V3_FROZEN' : 'V4_4POD'];
+  const activeTrack = data?.tracks[track] ?? data?.tracks.V5A_CORE ?? data?.tracks.APEX_LTCG_15;
+  const otherTrack = data?.tracks[track === 'PASSIVE_80_20' ? 'V5A_CORE' : 'PASSIVE_80_20'];
 
   const trackBlotter = useMemo(() => (data?.blotter || []).filter((b) => b.track === track), [data, track]);
   const closedTrades = useMemo(() => trackBlotter.filter((b) => b.side.includes('SELL')), [trackBlotter]);
@@ -376,10 +375,8 @@ export const App: React.FC = () => {
   ];
 
   const shadowTrackOptions: { id: TrackKey; label: string; sub: string; activeClass: string }[] = [
+    { id: 'V5A_CORE', label: 'V5A Core', sub: '0× Pure Core · 1 Demat', activeClass: 'active-v5a' },
     { id: 'APEX_LTCG_15', label: 'LTCG-15', sub: '0× Quarterly · 1 Demat', activeClass: 'active-ltcg' },
-    { id: 'V5A_CORE', label: 'V5A Only', sub: '0× Core · No Buybacks', activeClass: 'active-v5a' },
-    { id: 'V4_4POD', label: 'V4 MTF', sub: '2.5× 4-Pod Control', activeClass: 'active-v4' },
-    { id: 'V3_FROZEN', label: 'V3 Frozen', sub: '2.5× 3-Pod Control', activeClass: 'active-v3' },
     { id: 'PASSIVE_80_20', label: '80/20 Passive', sub: 'B&H Hurdle · 1 Demat', activeClass: 'active-pas' },
   ];
 
@@ -634,14 +631,10 @@ export const App: React.FC = () => {
                       <div>
                         <div className="card-title">
                           {track === 'APEX_LTCG_15'
-                            ? '#1 APEX-LTCG-15 · Quarterly 0× LTCG Core'
+                            ? 'APEX-LTCG-15 · Quarterly 0× LTCG Core'
                             : track === 'V5A_CORE'
-                              ? '#2 V5A Core · Low-DD 0× Arbitrage Core'
-                              : track === 'PASSIVE_80_20'
-                                ? 'Passive 80/20 · JUNIORBEES + GOLDBEES B&H'
-                                : track === 'V4_4POD'
-                                  ? 'Unified V4 · 4-Pod MTF Control'
-                                  : 'Frozen V3 · 3-Pod Control'}
+                              ? 'V5A Core · Single-Demat 0× Control'
+                              : 'Passive 80/20 · Buy & Hold Hurdle'}
                         </div>
                         <div className="hero-nav" style={{ marginTop: 6 }}>{inr(activeTrack.nav_inr, 2)}</div>
                         <div className="kpi-sub mono" style={{ marginTop: 6 }}>
@@ -651,7 +644,7 @@ export const App: React.FC = () => {
                           </span>
                           <span style={{ fontSize: 11.5 }}>
                             {otherTrack
-                              ? `${otherTrack.track_id === 'PASSIVE_80_20' ? '80/20' : otherTrack.track_id === 'V4_4POD' ? 'V4' : 'V3'}: ${inr(otherTrack.nav_inr)}`
+                              ? `${otherTrack.track_id === 'PASSIVE_80_20' ? '80/20' : 'V5A Core'}: ${inr(otherTrack.nav_inr)}`
                               : ''}
                           </span>
                         </div>
@@ -679,9 +672,9 @@ export const App: React.FC = () => {
                         <div className="metric-sub mono">Unsettled: {inr(activeTrack.unsettled_cash_inr)}</div>
                       </div>
                       <div className="metric-box">
-                        <div className="metric-label">Leverage &amp; MTF</div>
-                        <div className="metric-val">{activeTrack.combined_leverage.toFixed(2)}×</div>
-                        <div className="metric-sub mono">Blocked: {inr(activeTrack.blocked_mtf_margin_inr)}</div>
+                        <div className="metric-label">Forward Test Start</div>
+                        <div className="metric-val">{data.forward_test_start_date || '2026-12-23'}</div>
+                        <div className="metric-sub mono">Leverage: {activeTrack.combined_leverage.toFixed(2)}× (0× MTF)</div>
                       </div>
                       <div className="metric-box">
                         <div className="metric-label">Tax &amp; Fees</div>
@@ -760,25 +753,11 @@ export const App: React.FC = () => {
                             <div className="metric-val">{activeTrack.regime?.ex_top30_breadth_pct ?? '—'}%</div>
                           </div>
                           <div className="metric-box">
-                            <div className="metric-label">
-                              {track === 'V5A_CORE'
-                                ? 'Idle Treasury'
-                                : track === 'V4_4POD'
-                                  ? 'Pod 4 Gold'
-                                  : 'Pod 2 SIP (30%)'}
-                            </div>
-                            <div className={`metric-val ${track === 'V4_4POD' ? (activeTrack.pod4_gold_active ? 'pos' : 'warn') : 'mono'}`}>
-                              {track === 'V5A_CORE'
-                                ? activeTrack.holdings.some((h) => h.symbol === 'ARB_FUND_V5')
-                                  ? 'Arb MF (6.85%)'
-                                  : 'Free Cash'
-                                : track === 'V4_4POD'
-                                  ? activeTrack.pod4_gold_active
-                                    ? 'Active'
-                                    : activeTrack.holdings.some((h) => h.pod === 'TREASURY_LIQUIDCASE')
-                                      ? 'Liquidcase'
-                                      : 'Free Cash'
-                                  : activeTrack.holdings.some((h) => h.pod === 'POD2') ? 'Active' : 'Free Cash'}
+                            <div className="metric-label">Idle Treasury</div>
+                            <div className="metric-val mono">
+                              {activeTrack.holdings.some((h) => h.symbol === 'ARB_FUND_V5')
+                                ? 'Arb MF (6.85%)'
+                                : 'Free Cash'}
                             </div>
                           </div>
                           <div className="metric-box">
@@ -793,12 +772,10 @@ export const App: React.FC = () => {
                       <div>
                         <div className="bar-track">
                           <div className="bar-seg" style={{ width: `${(activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100}%`, background: 'var(--cyan)' }} />
-                          <div className="bar-seg" style={{ width: `${(activeTrack.blocked_mtf_margin_inr / Math.max(activeTrack.nav_inr, 1)) * 100}%`, background: 'var(--amber)' }} />
                           <div className="bar-seg" style={{ width: `${(activeTrack.free_cash_inr / Math.max(activeTrack.nav_inr, 1)) * 100}%`, background: 'var(--emerald)' }} />
                         </div>
                         <div className="kpi-sub mono" style={{ fontSize: 11, marginTop: 6 }}>
                           <span style={{ color: 'var(--cyan)' }}>● Invested</span>
-                          <span style={{ color: 'var(--amber)' }}>● MTF Margin</span>
                           <span style={{ color: 'var(--emerald)' }}>● Free Cash</span>
                         </div>
                       </div>
@@ -806,26 +783,18 @@ export const App: React.FC = () => {
                   </div>
                   <SessionTimeline />
 
-                  {(track === 'V4_4POD' || track === 'V3_FROZEN') && (
-                    <Pod3Radar
-                      freeCashInr={activeTrack.free_cash_inr}
-                      navInr={activeTrack.nav_inr}
-                      marketOpen={marketOpen}
-                      pod3NotionalInr={activeTrack.pod3_overnight_notional_inr}
-                    />
-                  )}
-
-                  {/* 6-Strategy Shadow Arena */}
+                  {/* 4-Strategy Curated Forward-Test Arena */}
                   <div className="card">
                     <div className="card-header">
-                      <div className="card-title">Strategy Arena · All 6 Parallel Tracks</div>
-                      {(() => {
-                        const hurdle = data.tracks.PASSIVE_80_20 ?? data.tracks.V3_FROZEN;
+                      <div className="card-title">
+                        Strategy Arena · 4 Parallel Forward Tests (Since {data.forward_test_start_date || '2026-12-23'})
+                      </div>
+                      {data.tracks.PASSIVE_80_20 && (() => {
+                        const hurdle = data.tracks.PASSIVE_80_20;
                         const spread = activeTrack.nav_inr - hurdle.nav_inr;
-                        const hLabel = data.tracks.PASSIVE_80_20 ? '80/20' : 'V3';
                         return (
                           <span className={`pill ${spread >= 0 ? 'pill-cyan' : 'pill-warn'}`}>
-                            vs {hLabel}: {spread >= 0 ? '+' : ''}
+                            vs 80/20: {spread >= 0 ? '+' : ''}
                             {inr(spread, 2)}
                           </span>
                         );
@@ -839,23 +808,21 @@ export const App: React.FC = () => {
                           onClick={selectDynamic2D}
                         >
                           <div className="m-row">
-                            <span className="badge badge-pod2">V5A + BUYBACKS</span>
+                            <span className="badge badge-pod2">V5A + BUYBACKS (2D)</span>
                             <span className={`mono ${data.dual_demat_summary.total_return_pct >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
                               {pct(data.dual_demat_summary.total_return_pct)}
                             </span>
                           </div>
                           <div className="metric-val" style={{ marginTop: 6 }}>{inr(data.dual_demat_summary.total_nav_inr, 2)}</div>
                           <div className="metric-sub mono">
-                            2 Demats · {data.dual_demat_summary.active_deals_count} Open Deals
+                            Primary · 2 Demats + ASBA IPO
                           </div>
                         </div>
                       )}
                       {(
                         [
+                          ['V5A_CORE', 'V5A CORE · 1D', 'badge-pod1'],
                           ['APEX_LTCG_15', 'LTCG-15 · 0×', 'badge-liq'],
-                          ['V5A_CORE', 'V5A ONLY · 0×', 'badge-pod1'],
-                          ['V4_4POD', 'V4 · 4-POD MTF', 'badge-pod2'],
-                          ['V3_FROZEN', 'V3 · CONTROL', 'badge-pod2'],
                           ['PASSIVE_80_20', '80/20 · PASSIVE', 'badge-pod4'],
                         ] as const
                       )
@@ -877,7 +844,7 @@ export const App: React.FC = () => {
                               </div>
                               <div className="metric-val" style={{ marginTop: 6 }}>{inr(tr.nav_inr, 2)}</div>
                               <div className="metric-sub mono">
-                                Lev {tr.combined_leverage.toFixed(2)}× · Tax {inr(tr.total_tax_accrued_inr)}
+                                0× Cash · Tax {inr(tr.total_tax_accrued_inr)}
                               </div>
                             </div>
                           );

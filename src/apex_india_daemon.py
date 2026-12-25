@@ -54,7 +54,7 @@ from src.apex_india_virtual_broker import (
     send_telegram_alert,
 )
 from src.nse_holidays import is_nse_trading_day
-from src.special_situations_radar import run_special_situations_scan
+from src.special_situations_radar import run_special_situations_scan, scan_asba_ipo_radar
 
 SCHEDULE_STATE_PATH = VP_DIR / "daemon_schedule_state.json"
 
@@ -64,6 +64,7 @@ SCHEDULE_WINDOWS: tuple[tuple[str, str, str], ...] = (
     ("08:45", "08:45", "08:59"),
     ("09:15", "09:15", "09:19"),
     ("09:20", "09:20", "09:30"),
+    ("14:30", "14:30", "14:45"),
     ("15:20", "15:20", "15:28"),
     ("19:00", "19:00", "19:30"),
     ("19:10", "19:10", "19:40"),
@@ -250,7 +251,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                 f"1. Tap to log in: {url}\n"
                 f"2. Paste the redirect URL right back here to connect for today's session."
             )
-            if not res.get("ok"):
+            if isinstance(res, dict) and not res.get("ok"):
                 log_operational_event(
                     "TELEGRAM_AUTH_REMINDER_FAILED",
                     {"date": dstr, "slot": "06:05", "error": str(res.get("error", ""))[:200]},
@@ -277,7 +278,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                 f"1. Tap to log in: {url}\n"
                 f"2. Paste the redirect URL right back here."
             )
-            if not res.get("ok"):
+            if isinstance(res, dict) and not res.get("ok"):
                 log_operational_event(
                     "TELEGRAM_AUTH_REMINDER_FAILED",
                     {"date": dstr, "slot": "08:45", "error": str(res.get("error", ""))[:200]},
@@ -412,6 +413,15 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                         log_operational_event("EOD_GITHUB_BACKUP_FAIL", {"date": dstr, "error": (push.stderr or "")[-200:]}, severity="WARNING", events_path=VP_EVENTS_PATH)
             except Exception as e:
                 log_operational_event("EOD_GITHUB_BACKUP_ERROR", {"date": dstr, "error": str(e)[:200]}, severity="WARNING", events_path=VP_EVENTS_PATH)
+        return
+
+    if slot_id == "14:30":
+        try:
+            from src.notification_prefs import should_notify
+
+            scan_asba_ipo_radar(send_telegram=should_notify("DUAL_2D", "buyback_alerts"))
+        except Exception as e:
+            log_operational_event("DAEMON_1430_IPO_RADAR_ERROR", {"date": dstr, "error": str(e)[:200]}, severity="WARNING", events_path=VP_EVENTS_PATH)
         return
 
     if slot_id == "19:10":

@@ -2490,6 +2490,8 @@ def build_api_state(auth_enabled: bool = False) -> dict[str, Any]:
         "kite": kite,
         "login_url": get_kite_login_url(),
         "last_bhavcopy_date": state.get("last_bhavcopy_date"),
+        "forward_test_start_date": state.get("forward_test_start_date") or "2026-12-23",
+        "active_strategies": ["DYNAMIC_2D", "V5A_CORE", "APEX_LTCG_15", "PASSIVE_80_20"],
         "tracks": tracks_out,
         "blotter": blotter,
         "nav_history": nav_history,
@@ -2717,6 +2719,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=5.0)
             self._send_json(build_dual_demat_state(snap))
+            return
+
+        if path == "/api/ipo_radar":
+            if not self._is_authenticated():
+                self._send_json({"ok": False, "error": "Authentication required"}, code=401)
+                return
+            from src.special_situations_radar import scan_asba_ipo_radar
+
+            now_ts = time.time()
+            cache = getattr(self.server, "_ipo_radar_cache", None)
+            if not cache or (now_ts - float(cache.get("ts", 0.0))) > 900.0:
+                res = scan_asba_ipo_radar(send_telegram=False)
+                cache = {"ts": now_ts, "data": res}
+                setattr(self.server, "_ipo_radar_cache", cache)
+            self._send_json({"ok": True, "ipo_radar": cache["data"]})
             return
 
         if path == "/api/notifications/prefs":

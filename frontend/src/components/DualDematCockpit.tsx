@@ -134,6 +134,14 @@ export const DualDematCockpit: React.FC<Props> = ({
   onToast,
 }) => {
   const [dual, setDual] = useState<DualDematState | null>(null);
+  const [ipoRadar, setIpoRadar] = useState<{
+    date: string;
+    min_qib_x: number;
+    open_mainboard_count: number;
+    feed_ok?: boolean;
+    qualifying: { company: string; open_date: string; close_date: string; is_day3: boolean; qib_x: number; rii_x: number; est_allot_pct: number; lot_inr: number }[];
+    watching: { company: string; open_date: string; close_date: string; is_day3: boolean; qib_x: number; rii_x: number; est_allot_pct: number; lot_inr: number }[];
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
@@ -173,6 +181,12 @@ export const DualDematCockpit: React.FC<Props> = ({
     } finally {
       setLoading(false);
     }
+    fetch('/api/ipo_radar', { credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((ij) => {
+        if (ij?.ok && ij.ipo_radar) setIpoRadar(ij.ipo_radar);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -684,8 +698,8 @@ export const DualDematCockpit: React.FC<Props> = ({
             </section>
           </div>
 
-          {/* Live Portfolio Growth Curve (V5A Core vs Nifty 50) */}
-          {navHistory.length > 0 && <EquityChart history={navHistory} track="V5A_CORE" />}
+          {/* Live Portfolio Growth Curve (V5A + Buybacks 2D vs 80/20 & Nifty 50) */}
+          {navHistory.length > 0 && <EquityChart history={navHistory} track="DYNAMIC_2D" />}
 
           {/* Upcoming Buyback Alerts — Strictly Gated: No Log Button When 0 Suggestions */}
           <section className="card">
@@ -730,6 +744,47 @@ export const DualDematCockpit: React.FC<Props> = ({
                       <button className="btn btn-primary" onClick={() => handlePreFillFromRadar(opp)}>
                         Pre-Fill &amp; Log
                       </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Edge #2: ASBA / UPI Mainboard IPO Radar (QIB >= 25x · Day-3 14:30 IST · ₹0 Demat Lockup) */}
+          <section className="card">
+            <div className="card-header">
+              <div className="card-title">ASBA Mainboard IPO Radar (QIB &ge; 25&times;)</div>
+              <span className="badge">Day-3 2:30 PM IST · ₹0 Demat Lockup</span>
+            </div>
+            {!ipoRadar || ipoRadar.qualifying.length === 0 ? (
+              <div className="empty-radar">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <strong style={{ fontSize: 13.5, color: 'var(--text)' }}>
+                    No qualifying Mainboard IPOs (QIB &ge; 25&times;) open today
+                  </strong>
+                  <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                    {ipoRadar && ipoRadar.watching.length > 0
+                      ? `Watching ${ipoRadar.watching.length} open Mainboard IPO(s) below the 25× institutional gate. UPI ASBA mandate (₹15,000 from bank savings) triggers only on Day-3 2:30 PM IST when QIB >= 25×.`
+                      : 'Automatically scans Mainboard IPOs daily at 2:30 PM IST (SME excluded). Uses ₹15,000 UPI bank mandate with zero Demat capital lockup; exit at Listing Open.'}
+                  </span>
+                </div>
+                <span className="badge badge-liq">Standing By</span>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {ipoRadar.qualifying.map((ipo) => (
+                  <div key={ipo.company} className="m-row" style={{ flexWrap: 'wrap', gap: 10, padding: '12px 14px', borderRadius: 11, background: 'rgba(214, 179, 106, 0.06)', border: '1px solid rgba(214, 179, 106, 0.32)' }}>
+                    <div>
+                      <strong style={{ fontSize: 14 }}>{ipo.company}</strong>{' '}
+                      <span className="badge badge-pod2">{ipo.is_day3 ? 'DAY-3 ACTION' : 'QIB >= 25×'}</span>
+                      <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                        QIB: <strong style={{ color: 'var(--emerald)' }}>{ipo.qib_x.toFixed(1)}×</strong> · Retail: {ipo.rii_x.toFixed(1)}× (~{ipo.est_allot_pct.toFixed(1)}% allot odds) · Closes: {ipo.close_date}
+                      </div>
+                    </div>
+                    <div className="mono" style={{ fontSize: 12, textAlign: 'right' }}>
+                      <strong style={{ color: 'var(--text)' }}>₹15,000 UPI ASBA</strong>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>Exit Listing Open · 0 Demat cash</div>
                     </div>
                   </div>
                 ))}

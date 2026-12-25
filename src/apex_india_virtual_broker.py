@@ -1872,12 +1872,28 @@ def run_shadow_cycle(
 
         save_broker_state(state, state_path)
 
+        # Compute first-class DYNAMIC_2D (V5A Core + Buybacks 2D) NAV for daily forward-test tracking
+        d2_nav_inr = summaries["V5A_CORE"]["nav_inr"]
+        d2_ret_pct = summaries["V5A_CORE"]["total_return_pct"]
+        try:
+            from src.dual_demat_2d import build_dual_demat_state
+
+            d2_snap = build_dual_demat_state({"tracks": summaries, "last_bhavcopy_date": trade_date})
+            comb = d2_snap.get("combined") or {}
+            if comb.get("total_nav_inr") is not None:
+                d2_nav_inr = round(float(comb["total_nav_inr"]), 2)
+                d2_ret_pct = round(float(comb.get("total_return_pct", d2_ret_pct)), 2)
+        except Exception:
+            pass
+
         nav_entry = {
             "date": trade_date,
             "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "cycle_mode": cycle_mode,
             "nifty50_close": round(n50_last, 2),
             "nifty50_ret_pct": round(((n50_last / float(state["nifty50_start_close"])) - 1.0) * 100.0, 2),
+            "dynamic_2d_nav_inr": d2_nav_inr,
+            "dynamic_2d_ret_pct": d2_ret_pct,
             "v4_nav_inr": summaries["V4_4POD"]["nav_inr"],
             "v4_ret_pct": summaries["V4_4POD"]["total_return_pct"],
             "v3_nav_inr": summaries["V3_FROZEN"]["nav_inr"],
@@ -1912,28 +1928,32 @@ def run_shadow_cycle(
         strats = prefs.get("strategies") or {}
         events = prefs.get("events") or {}
         enabled_tracks: list[str] = []
-        if strats.get("DUAL_2D") or strats.get("V5A_CORE"):
+        if strats.get("DUAL_2D"):
+            enabled_tracks.append("DYNAMIC_2D")
+        if strats.get("V5A_CORE"):
             enabled_tracks.append("V5A_CORE")
-        for tk in ("APEX_LTCG_15", "V4_4POD", "V3_FROZEN", "PASSIVE_80_20"):
+        for tk in ("APEX_LTCG_15", "PASSIVE_80_20"):
             if strats.get(tk):
                 enabled_tracks.append(tk)
 
         if enabled_tracks:
-            relevant_fills = [f for f in all_fills if f.get("track") in enabled_tracks]
+            fill_tracks = set(enabled_tracks) | ({"V5A_CORE"} if "DYNAMIC_2D" in enabled_tracks else set())
+            relevant_fills = [f for f in all_fills if f.get("track") in fill_tracks]
             if cycle_mode == "morning_open" and (not events.get("order_fills", True) or not relevant_fills):
                 enabled_tracks = []
 
         if enabled_tracks:
             track_labels = {
-                "V5A_CORE": "Core + Buybacks (V5A)",
+                "DYNAMIC_2D": "V5A + Buybacks (2D)",
+                "V5A_CORE": "V5A Core (1D)",
                 "APEX_LTCG_15": "LTCG-15",
-                "V4_4POD": "V4 MTF",
-                "V3_FROZEN": "V3 Frozen",
                 "PASSIVE_80_20": "80/20 Passive",
             }
             lines = [f"*APEX-INDIA* (`{trade_date}` · `{cycle_mode}`)"]
             for tk in enabled_tracks:
-                if tk in summaries:
+                if tk == "DYNAMIC_2D":
+                    lines.append(f"• *{track_labels[tk]}:* `₹{d2_nav_inr:,.0f}` (`{d2_ret_pct:+.2f}%`)")
+                elif tk in summaries:
                     s = summaries[tk]
                     lines.append(f"• *{track_labels.get(tk, tk)}:* `₹{s['nav_inr']:,.0f}` (`{s['total_return_pct']:+.2f}%`)")
             if events.get("order_fills", True) and relevant_fills:

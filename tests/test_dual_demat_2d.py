@@ -316,3 +316,57 @@ def test_75_dual_demat_rejects_invalid_est_acceptance(tmp_path):
             state_path=tmp_path / "dual.json",
         )
 
+
+def test_76_asba_ipo_radar_filters_mainboard_qib_25x_and_excludes_sme():
+    """Proves ASBA IPO Radar strictly enforces Mainboard-only, open window, QIB>=25x, and Day-3 flag."""
+    from src.special_situations_radar import evaluate_asba_ipo_candidates
+
+    recs = [
+        {
+            "Company Name": "Alpha Tech Ltd",
+            "~issue_open_date": "2026-12-21",
+            "~issue_close_date": "2026-12-23",
+            "QIB (x)": "42.5",
+            "RII (x)": "10.0",
+            "Total (x)": "25.0",
+        },
+        {
+            "Company Name": "Beta SME Corp",
+            "SME Exchange": "NSE SME",
+            "~issue_open_date": "2026-12-21",
+            "~issue_close_date": "2026-12-23",
+            "QIB (x)": "95.0",
+            "RII (x)": "50.0",
+        },
+        {
+            "Company Name": "Gamma Watch Ltd",
+            "~issue_open_date": "2026-12-22",
+            "~issue_close_date": "2026-12-24",
+            "QIB (x)": "12.0",
+            "RII (x)": "4.0",
+        },
+        {
+            "Company Name": "Closed Old Ltd",
+            "~issue_open_date": "2026-12-10",
+            "~issue_close_date": "2026-12-12",
+            "QIB (x)": "80.0",
+            "RII (x)": "20.0",
+        },
+    ]
+    res = evaluate_asba_ipo_candidates(recs, today_str="2026-12-23")
+    assert len(res["qualifying"]) == 1
+    assert res["qualifying"][0]["company"] == "Alpha Tech Ltd"
+    assert res["qualifying"][0]["is_day3"] is True
+    assert res["qualifying"][0]["est_allot_pct"] == 10.0
+    assert len(res["watching"]) == 1
+    assert res["watching"][0]["company"] == "Gamma Watch Ltd"
+
+
+def test_77_daemon_includes_1430_asba_ipo_slot():
+    """Proves apex_india_daemon SCHEDULE_WINDOWS includes the 14:30 IST Day-3 ASBA IPO Radar slot."""
+    from src.apex_india_daemon import SCHEDULE_WINDOWS
+
+    slots = [s[0] for s in SCHEDULE_WINDOWS]
+    assert "14:30" in slots
+
+

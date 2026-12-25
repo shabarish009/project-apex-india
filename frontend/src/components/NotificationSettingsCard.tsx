@@ -8,17 +8,15 @@ interface NotificationPrefs {
 }
 
 const STRATEGY_LABELS: { key: string; label: string; sub: string }[] = [
-  { key: 'DUAL_2D', label: 'V5A + Buybacks (Dynamic 2D)', sub: 'Primary 2-Demat strategy' },
-  { key: 'APEX_LTCG_15', label: 'LTCG-15', sub: '1-Demat shadow benchmark' },
-  { key: 'V5A_CORE', label: 'V5A Only', sub: '1-Demat core only (no buybacks)' },
-  { key: 'V4_4POD', label: 'V4 MTF', sub: '1-Demat 4-Pod MTF control' },
-  { key: 'V3_FROZEN', label: 'V3 Frozen', sub: '1-Demat 3-Pod control' },
-  { key: 'PASSIVE_80_20', label: '80/20 Passive', sub: '1-Demat B&H hurdle' },
+  { key: 'DUAL_2D', label: 'V5A + Buybacks (Dynamic 2D)', sub: 'Primary 2-Demat + ASBA IPO arsenal' },
+  { key: 'V5A_CORE', label: 'V5A Core', sub: '1-Demat pure core control (no buybacks)' },
+  { key: 'APEX_LTCG_15', label: 'LTCG-15', sub: '0× Quarterly LTCG challenger' },
+  { key: 'PASSIVE_80_20', label: '80/20 Passive', sub: 'Buy & hold benchmark hurdle' },
 ];
 
 const EVENT_LABELS: { key: string; label: string; sub: string }[] = [
   { key: 'order_fills', label: 'Order Fills', sub: 'Whenever a buy or sell order is filled' },
-  { key: 'buyback_alerts', label: 'Buyback & Event Alerts', sub: 'Daily 7:10 PM scan for qualifying buybacks' },
+  { key: 'buyback_alerts', label: 'Buyback & ASBA IPO Alerts', sub: '2:30 PM Day-3 IPO (QIB >= 25×) & 7:10 PM Buyback radar' },
   { key: 'critical_deadlines', label: 'Deadlines & Warnings', sub: 'Redeem-by dates, Mar 31 tax year & Kite expiry' },
 ];
 

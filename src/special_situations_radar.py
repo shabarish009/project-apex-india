@@ -487,6 +487,163 @@ def run_special_situations_scan(
     return summary
 
 
+# ---------------------------------------------------------------------------
+# Edge #2: ASBA / UPI Mainboard IPO Retail Lottery Radar (QIB >= 25x Day-3)
+# ---------------------------------------------------------------------------
+
+ASBA_IPO_QIB_MIN_X = 25.0
+ASBA_IPO_LOT_INR = 15_000.0
+
+
+def _parse_float_safe(val: Any) -> float:
+    if val is None:
+        return 0.0
+    s = re.sub(r"[^0-9.\-]", "", str(val))
+    try:
+        return float(s) if s else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _clean_html_text(val: Any) -> str:
+    return re.sub(r"<[^>]+>", "", str(val or "")).strip()
+
+
+def evaluate_asba_ipo_candidates(
+    records: list[dict[str, Any]],
+    today_str: str | None = None,
+    min_qib_x: float = ASBA_IPO_QIB_MIN_X,
+) -> dict[str, Any]:
+    """
+    Strictly filter Mainboard IPOs for the Championship-winning ASBA rule:
+      - Mainboard ONLY (strictly excludes SME IPOs)
+      - Currently open (open_date <= today <= close_date)
+      - Qualifying gate: QIB subscription >= 25.0x (action window: Day-3 14:30 IST)
+    """
+    today = today_str or dt.datetime.now(IST).strftime("%Y-%m-%d")
+    qualifying: list[dict[str, Any]] = []
+    watching: list[dict[str, Any]] = []
+
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        name = _clean_html_text(rec.get("Company Name") or rec.get("Company") or rec.get("name"))
+        if not name:
+            continue
+        # Strictly exclude SME IPOs
+        raw_blob = f"{name} {rec.get('SME Exchange', '')} {rec.get('Category', '')} {rec.get('~urlrewrite_folder_name', '')}".lower()
+        if "sme" in raw_blob:
+            continue
+
+        open_dt = normalize_nse_date(str(rec.get("~issue_open_date") or rec.get("Opening Date") or rec.get("Open Date") or ""))
+        close_dt = normalize_nse_date(str(rec.get("~issue_close_date") or rec.get("Closing Date") or rec.get("Close Date") or ""))
+        if not open_dt or not close_dt:
+            continue
+        # Keep only currently open Mainboard IPOs (open_dt <= today <= close_dt)
+        if not (open_dt <= today <= close_dt):
+            continue
+
+        qib_x = _parse_float_safe(rec.get("QIB (x)") or rec.get("QIB") or rec.get("qib_x"))
+        rii_x = _parse_float_safe(rec.get("RII (x)") or rec.get("Retail") or rec.get("rii_x"))
+        total_x = _parse_float_safe(rec.get("Total (x)") or rec.get("Total") or rec.get("total_x"))
+        is_day3 = close_dt == today
+        est_allot_pct = round(min(100.0, 100.0 / max(rii_x, 1.0)), 1) if rii_x > 0 else 100.0
+
+        item = {
+            "company": name,
+            "open_date": open_dt,
+            "close_date": close_dt,
+            "is_day3": is_day3,
+            "qib_x": round(qib_x, 2),
+            "rii_x": round(rii_x, 2),
+            "total_x": round(total_x, 2),
+            "est_allot_pct": est_allot_pct,
+            "lot_inr": ASBA_IPO_LOT_INR,
+            "passed_gate": bool(qib_x >= min_qib_x),
+        }
+        if item["passed_gate"]:
+            qualifying.append(item)
+        else:
+            watching.append(item)
+
+    qualifying.sort(key=lambda x: (-int(x["is_day3"]), -x["qib_x"]))
+    watching.sort(key=lambda x: (-int(x["is_day3"]), -x["qib_x"]))
+    return {
+        "date": today,
+        "min_qib_x": min_qib_x,
+        "qualifying": qualifying,
+        "watching": watching,
+        "open_mainboard_count": len(qualifying) + len(watching),
+    }
+
+
+def _fetch_chittorgarh_mainboard_ipo_subs(timeout: int = 12) -> list[dict[str, Any]]:
+    now = dt.datetime.now(IST)
+    fy_start = now.year if now.month >= 4 else now.year - 1
+    fy_str = f"{fy_start}-{str(fy_start + 1)[-2:]}"
+    url = (
+        f"https://webnodejs.chittorgarh.com/cloud/report/data-read/21/1/"
+        f"{now.month}/{now.year}/{fy_str}/0/mainboard/0?search=&v=21-38"
+    )
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+                "Accept": "application/json",
+                "Referer": "https://www.chittorgarh.com/",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        rows = data.get("reportTableData") if isinstance(data, dict) else []
+        return rows if isinstance(rows, list) else []
+    except Exception:
+        return []
+
+
+def scan_asba_ipo_radar(
+    *,
+    send_telegram: bool = False,
+    records_override: list[dict[str, Any]] | None = None,
+    today_str: str | None = None,
+    events_path: Path = VP_EVENTS_PATH,
+) -> dict[str, Any]:
+    """Read-only Day-3 14:30 IST Mainboard ASBA IPO QIB >= 25x scanner (fails closed cleanly)."""
+    raw = list(records_override) if records_override is not None else _fetch_chittorgarh_mainboard_ipo_subs()
+    res = evaluate_asba_ipo_candidates(raw, today_str=today_str)
+    res["records_scanned"] = len(raw)
+    res["feed_ok"] = len(raw) > 0
+
+    day3_hits = [x for x in res["qualifying"] if x["is_day3"]]
+    if send_telegram and day3_hits:
+        lines = [
+            f"*ASBA MAINBOARD IPO RADAR · DAY-3 ACTION* (`{res['date']} 14:30 IST`)",
+            f"Rule: Mainboard `QIB >= {ASBA_IPO_QIB_MIN_X:.0f}x` · `₹15,000` UPI Mandate (0 Demat lockup) · Exit Listing Open\n",
+        ]
+        for h in day3_hits:
+            lines.append(
+                f"• *{h['company']}*\n"
+                f"  QIB: `{h['qib_x']:.1f}x` | Retail: `{h['rii_x']:.1f}x` (~`{h['est_allot_pct']:.1f}%` allot odds) | Closes: `{h['close_date']}`"
+            )
+        send_telegram_alert("\n".join(lines))
+
+    log_operational_event(
+        "ASBA_IPO_RADAR_SCAN",
+        {
+            "date": res["date"],
+            "records_scanned": res["records_scanned"],
+            "open_mainboard": res["open_mainboard_count"],
+            "qualifying_count": len(res["qualifying"]),
+            "day3_action_count": len(day3_hits),
+        },
+        severity="INFO",
+        events_path=events_path,
+    )
+    return res
+
+
 if __name__ == "__main__":
     res = run_special_situations_scan(send_telegram=False)
     print(json.dumps(res, indent=2, default=str))
+

@@ -21,15 +21,13 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onNavigate, onT
   if (!open) return null;
 
   const actions = [
-    { label: 'V5A + Buybacks (Dynamic 2D) -> Daily View', hint: '2 DEMATS', run: () => { onMode('dual'); onNavigate('overview'); } },
-    { label: 'V5A + Buybacks (Dynamic 2D) -> Holdings', hint: '2 DEMATS', run: () => { onMode('dual'); onNavigate('positions'); } },
-    { label: 'V5A + Buybacks (Dynamic 2D) -> Buyback History', hint: '2 DEMATS', run: () => { onMode('dual'); onNavigate('blotter'); } },
-    { label: 'V5A + Buybacks (Dynamic 2D) -> Tax & Rules', hint: '2 DEMATS', run: () => { onMode('dual'); onNavigate('tax'); } },
-    { label: 'Strategy -> LTCG-15 (1 Demat)', hint: 'SHADOW', run: () => onTrack('APEX_LTCG_15') },
-    { label: 'Strategy -> V5A Only (1 Demat)', hint: 'SHADOW', run: () => onTrack('V5A_CORE') },
-    { label: 'Strategy -> V4 MTF (1 Demat)', hint: 'SHADOW', run: () => onTrack('V4_4POD') },
-    { label: 'Strategy -> V3 Frozen (1 Demat)', hint: 'SHADOW', run: () => onTrack('V3_FROZEN') },
-    { label: 'Strategy -> 80/20 Passive (1 Demat)', hint: 'SHADOW', run: () => onTrack('PASSIVE_80_20') },
+    { label: 'V5A + Buybacks (Dynamic 2D) -> Daily View', hint: 'PRIMARY', run: () => { onMode('dual'); onNavigate('overview'); } },
+    { label: 'V5A + Buybacks (Dynamic 2D) -> Holdings', hint: 'PRIMARY', run: () => { onMode('dual'); onNavigate('positions'); } },
+    { label: 'V5A + Buybacks (Dynamic 2D) -> Buyback History', hint: 'PRIMARY', run: () => { onMode('dual'); onNavigate('blotter'); } },
+    { label: 'V5A + Buybacks (Dynamic 2D) -> Tax & Rules', hint: 'PRIMARY', run: () => { onMode('dual'); onNavigate('tax'); } },
+    { label: 'Strategy -> V5A Core (1 Demat Control)', hint: 'SHADOW', run: () => onTrack('V5A_CORE') },
+    { label: 'Strategy -> LTCG-15 (0× Quarterly)', hint: 'SHADOW', run: () => onTrack('APEX_LTCG_15') },
+    { label: 'Strategy -> 80/20 Passive (Hurdle)', hint: 'SHADOW', run: () => onTrack('PASSIVE_80_20') },
     { label: 'Open Kite & Ops (Zerodha Login & Alerts)', hint: 'KITE', run: () => onNavigate('system') },
     { label: 'Run Read-Only EOD Bhavcopy Sync', hint: 'EOD', run: () => onSyncEod() },
   ].filter((a) => a.label.toLowerCase().includes(q.toLowerCase()));
