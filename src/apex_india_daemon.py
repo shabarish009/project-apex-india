@@ -54,6 +54,7 @@ from src.apex_india_virtual_broker import (
     send_telegram_alert,
 )
 from src.nse_holidays import is_nse_trading_day
+from src.pit_data_collector import collect_daily_pit_snapshots
 from src.special_situations_radar import run_special_situations_scan, scan_asba_ipo_radar
 
 SCHEDULE_STATE_PATH = VP_DIR / "daemon_schedule_state.json"
@@ -68,6 +69,7 @@ SCHEDULE_WINDOWS: tuple[tuple[str, str, str], ...] = (
     ("15:20", "15:20", "15:28"),
     ("19:00", "19:00", "19:30"),
     ("19:10", "19:10", "19:40"),
+    ("19:20", "19:20", "19:50"),
 )
 
 
@@ -431,6 +433,13 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
             run_special_situations_scan(send_telegram=should_notify("DUAL_2D", "buyback_alerts"))
         except Exception as e:
             log_operational_event("DAEMON_1910_RADAR_ERROR", {"date": dstr, "error": str(e)[:200]}, severity="WARNING", events_path=VP_EVENTS_PATH)
+        return
+
+    if slot_id == "19:20":
+        try:
+            collect_daily_pit_snapshots()
+        except Exception as e:
+            log_operational_event("DAEMON_1920_PIT_ERROR", {"date": dstr, "error": str(e)[:200]}, severity="WARNING", events_path=VP_EVENTS_PATH)
         return
 
 

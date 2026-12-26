@@ -390,6 +390,91 @@ def _compute_transit_arb_drag_inr(active_deals: list[dict[str, Any]], as_of: dt.
     return round(drag, 2)
 
 
+def compute_pan_wide_tax_summary(
+    v5a_tax_schedule: list[dict[str, Any]],
+    settled_deals: list[dict[str, Any]],
+    stcg_rate: float = 0.208,
+) -> dict[str, Any]:
+    """
+    PAN-wide unified tax summary across Demat 1 (V5A Core) + Demat 2 (Buybacks: accepted vs unaccepted
+    lots separated) applying Indian Income Tax Act Sec 70 intra-year STCL set-off against STCG.
+    """
+    d1_stcg = sum(max(0.0, float(r.get("gross_stcg_inr") or 0.0)) for r in (v5a_tax_schedule or []))
+    d1_stcl = sum(abs(min(0.0, float(r.get("gross_stcg_inr") or 0.0))) for r in (v5a_tax_schedule or []))
+
+    d2_acc_gain = 0.0
+    d2_acc_loss = 0.0
+    d2_unacc_gain = 0.0
+    d2_unacc_loss = 0.0
+
+    for d in settled_deals or []:
+        buy_px = float(d.get("buy_price") or 0.0)
+        acc_qty = int(d.get("accepted_qty") or 0)
+        unacc_qty = int(d.get("unaccepted_qty") or 0)
+        acc_px = float(d.get("accepted_price") or buy_px)
+        unacc_px = float(d.get("unaccepted_exit_price") or buy_px)
+        acc_pnl = acc_qty * (acc_px - buy_px)
+        unacc_pnl = unacc_qty * (unacc_px - buy_px)
+        if acc_pnl >= 0:
+            d2_acc_gain += acc_pnl
+        else:
+            d2_acc_loss += abs(acc_pnl)
+        if unacc_pnl >= 0:
+            d2_unacc_gain += unacc_pnl
+        else:
+            d2_unacc_loss += abs(unacc_pnl)
+
+    pan_gross_stcg = round(d1_stcg + d2_acc_gain + d2_unacc_gain, 2)
+    pan_gross_stcl = round(d1_stcl + d2_acc_loss + d2_unacc_loss, 2)
+    sec70_offset = round(min(pan_gross_stcg, pan_gross_stcl), 2)
+    net_taxable_stcg = round(max(0.0, pan_gross_stcg - sec70_offset), 2)
+    tax_saved_sec70 = round(sec70_offset * stcg_rate, 2)
+    est_pan_stcg_tax = round(net_taxable_stcg * stcg_rate, 2)
+
+    return {
+        "demat1_gross_stcg_inr": round(d1_stcg, 2),
+        "demat1_gross_stcl_inr": round(d1_stcl, 2),
+        "demat2_accepted_gain_inr": round(d2_acc_gain, 2),
+        "demat2_unaccepted_loss_inr": round(d2_unacc_loss, 2),
+        "pan_gross_stcg_inr": pan_gross_stcg,
+        "pan_gross_stcl_inr": pan_gross_stcl,
+        "sec70_stcl_offset_inr": sec70_offset,
+        "net_taxable_stcg_inr": net_taxable_stcg,
+        "est_pan_stcg_tax_inr": est_pan_stcg_tax,
+        "tax_saved_via_sec70_inr": tax_saved_sec70,
+        "stcg_rate_assumption_pct": round(stcg_rate * 100.0, 2),
+        "scenario_note": "Scenario assumption: 20.8% STCG (20% + 4% cess, Post-Budget 2026); consult CA for final ITR.",
+    }
+
+
+def record_cash_transfer(
+    direction: str,
+    amount_inr: float,
+    note: str = "",
+    state_path: Path = DUAL_DEMAT_STATE_PATH,
+) -> dict[str, Any]:
+    """Record an explicit Demat 1 <-> Bank <-> Demat 2 cash transfer for daily NAV reconciliation."""
+    valid_dirs = ("DEMAT1_TO_BANK", "BANK_TO_DEMAT2", "DEMAT2_TO_BANK", "BANK_TO_DEMAT1")
+    d = str(direction or "").strip().upper()
+    if d not in valid_dirs:
+        raise ValueError(f"Transfer direction must be one of {valid_dirs}")
+    amt = round(float(amount_inr), 2)
+    if amt <= 0:
+        raise ValueError("Transfer amount must be positive")
+    st = load_dual_demat_state(state_path)
+    now_ist = dt.datetime.now(IST)
+    entry = {
+        "transfer_id": f"XFER_{now_ist.strftime('%Y%m%d_%H%M%S_%f')}",
+        "date": now_ist.date().isoformat(),
+        "direction": d,
+        "amount_inr": amt,
+        "note": str(note or "")[:160],
+    }
+    st.setdefault("cash_transfers", []).append(entry)
+    save_dual_demat_state(st, state_path)
+    return entry
+
+
 def build_dual_demat_state(
     api_state: dict[str, Any],
     state_path: Path = DUAL_DEMAT_STATE_PATH,
@@ -419,6 +504,7 @@ def build_dual_demat_state(
     sip_active = _is_sip_window_approx(today_ist) or (pod2_val > 0)
 
     active_deals = dual.get("active_deals") or []
+    settled_deals = dual.get("settled_deals") or []
     capital_in_transit = round(sum(float(d.get("deployed_inr") or 0.0) for d in active_deals), 2)
     radar_net_profit = float(dual.get("total_radar_net_profit_inr") or 0.0)
     radar_tax = float(dual.get("total_radar_tax_inr") or 0.0)
@@ -427,6 +513,7 @@ def build_dual_demat_state(
     combined_nav = round(v5a_nav + radar_net_profit - transit_arb_drag, 2)
     combined_pnl = round(combined_nav - v5a_start, 2)
     combined_ret_pct = round((combined_pnl / v5a_start) * 100.0, 2) if v5a_start > 0 else 0.0
+    pan_tax = compute_pan_wide_tax_summary(v5a.get("tax_schedule") or [], settled_deals)
 
     # Enrich live Radar events with PAN-level overlap check against Demat 1
     seen = load_seen_events(radar_seen_path)
@@ -465,6 +552,8 @@ def build_dual_demat_state(
             "radar_tax_inr": round(radar_tax, 2),
             "advance_tax": compute_quarterly_advance_tax_info(today_ist),
         },
+        "pan_tax": pan_tax,
+        "cash_transfers": (dual.get("cash_transfers") or [])[-20:],
         "demat1": {
             "label": "Demat 1 · Zerodha (V5A Core)",
             "nav_inr": round(v5a_nav, 2),

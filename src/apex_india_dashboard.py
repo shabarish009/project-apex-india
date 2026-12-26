@@ -2484,6 +2484,12 @@ def build_api_state(auth_enabled: bool = False) -> dict[str, Any]:
         events = [json.loads(ln) for ln in ev_lines[-20:]]
         events.reverse()
 
+    v5a_fills = [b for b in blotter if b.get("track") == "V5A_CORE"]
+    tot_gross = sum(float(b.get("gross_inr") or 0.0) for b in v5a_fills)
+    tot_chg = sum(float(b.get("charges_inr") or 0.0) for b in v5a_fills)
+    tot_dp = sum(float(b.get("dp_inr") or 0.0) for b in v5a_fills)
+    eff_bps = round(((tot_chg + tot_dp) / tot_gross) * 10000.0, 2) if tot_gross > 0 else 0.0
+
     payload: dict[str, Any] = {
         "mode": MODE,
         "auth_enabled": bool(auth_enabled),
@@ -2492,6 +2498,13 @@ def build_api_state(auth_enabled: bool = False) -> dict[str, Any]:
         "last_bhavcopy_date": state.get("last_bhavcopy_date"),
         "forward_test_start_date": state.get("forward_test_start_date") or "2026-12-23",
         "active_strategies": ["DYNAMIC_2D", "V5A_CORE", "APEX_LTCG_15", "PASSIVE_80_20"],
+        "execution_telemetry": {
+            "v5a_fill_count": len(v5a_fills),
+            "v5a_gross_volume_inr": round(tot_gross, 2),
+            "v5a_charges_inr": round(tot_chg, 2),
+            "v5a_dp_inr": round(tot_dp, 2),
+            "effective_friction_bps": eff_bps,
+        },
         "tracks": tracks_out,
         "blotter": blotter,
         "nav_history": nav_history,

@@ -415,4 +415,57 @@ def test_79_asba_ipo_radar_persists_timestamped_pit_snapshot(tmp_path):
     assert "Delta Systems Ltd" in snap_file.read_text(encoding="utf-8")
 
 
+def test_80_pit_data_collector_writes_sha256_stamped_archives(tmp_path):
+    """Proves PIT institutional data collector writes SHA-256 stamped JSONL snapshots for all 3 NSE feeds."""
+    from src.pit_data_collector import collect_daily_pit_snapshots
+
+    res = collect_daily_pit_snapshots(
+        archive_dir=tmp_path / "pit",
+        events_path=tmp_path / "events.jsonl",
+        feeds_override={
+            "nse_pit_insider": [{"symbol": "INFY", "acqMode": "Market Purchase"}],
+            "nse_sast_reg29": [{"symbol": "TCS", "acqSale": "Acquisition"}],
+            "nse_corp_actions": [{"symbol": "ITC", "subject": "Demerger"}],
+        },
+    )
+    assert res["total_records"] == 3
+    assert all(len(h) == 64 for h in res["hashes"].values())
+    assert len(list((tmp_path / "pit").glob("*.jsonl"))) == 3
+
+
+def test_81_pan_wide_sec70_stcl_offset_and_cash_transfers(tmp_path):
+    """Proves PAN-wide tax summary separates accepted buyback gains from unaccepted STCL and applies Sec 70 offset."""
+    from src.dual_demat_2d import compute_pan_wide_tax_summary, record_cash_transfer
+
+    v5a_sched = [{"fy": "FY2026-27", "gross_stcg_inr": 10_000.0}]
+    settled = [
+        {
+            "buy_price": 100.0,
+            "accepted_qty": 500,
+            "accepted_price": 120.0,      # +10,000 STCG
+            "unaccepted_qty": 500,
+            "unaccepted_exit_price": 90.0,  # -5,000 STCL
+        }
+    ]
+    pan = compute_pan_wide_tax_summary(v5a_sched, settled)
+    assert pan["pan_gross_stcg_inr"] == 20_000.0
+    assert pan["pan_gross_stcl_inr"] == 5_000.0
+    assert pan["sec70_stcl_offset_inr"] == 5_000.0
+    assert pan["net_taxable_stcg_inr"] == 15_000.0
+    assert pan["tax_saved_via_sec70_inr"] == 1040.0
+
+    xf = record_cash_transfer("DEMAT1_TO_BANK", 185_000.0, "Buyback funding", state_path=tmp_path / "dual.json")
+    assert xf["direction"] == "DEMAT1_TO_BANK"
+    assert xf["amount_inr"] == 185_000.0
+
+
+def test_82_daemon_includes_1920_pit_collector_slot():
+    """Proves apex_india_daemon SCHEDULE_WINDOWS includes the 19:20 IST PIT institutional data collector slot."""
+    from src.apex_india_daemon import SCHEDULE_WINDOWS
+
+    slots = [s[0] for s in SCHEDULE_WINDOWS]
+    assert "19:20" in slots
+
+
+
 
