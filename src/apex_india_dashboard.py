@@ -2461,7 +2461,7 @@ def build_api_state(auth_enabled: bool = False) -> dict[str, Any]:
     for tr in state["tracks"].values():
         watch.update(s for s in tr["positions"].keys() if s != "ARB_FUND_V5")
     live_ltps = fetch_kite_ltps(sorted(watch)) if kite.get("connected") else {}
-    as_of = state.get("last_bhavcopy_date") or "2026-12-22"
+    as_of = state.get("last_bhavcopy_date") or dt.datetime.now(IST).date().isoformat()
     live_ltps["ARB_FUND_V5"] = arb_fund_nav_as_of(as_of)
 
     tracks_out = {
@@ -2742,7 +2742,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             now_ts = time.time()
             cache = getattr(self.server, "_ipo_radar_cache", None)
-            if not cache or (now_ts - float(cache.get("ts", 0.0))) > 900.0:
+            ttl = 900.0 if (cache and (cache.get("data") or {}).get("feed_ok", True)) else 60.0
+            if not cache or (now_ts - float(cache.get("ts", 0.0))) > ttl:
                 res = scan_asba_ipo_radar(send_telegram=False)
                 cache = {"ts": now_ts, "data": res}
                 setattr(self.server, "_ipo_radar_cache", cache)
@@ -2951,7 +2952,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/kite_token":
-            self._send_json(exchange_kite_request_token(str(body.get("request_token", ""))))
+            res = exchange_kite_request_token(str(body.get("request_token", "")))
+            if res.get("ok"):
+                _invalidate_api_state_cache()
+                self._send_json(res, code=200)
+            else:
+                self._send_json(res, code=400)
         elif path == "/api/dual_demat/deal":
             from src.dual_demat_2d import build_dual_demat_state, record_dual_demat_deal
             from src.notification_prefs import should_notify
@@ -2964,18 +2970,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     0.0,
                     float(cur_dual["demat1"]["available_arb_mf_inr"]) - float(cur_dual["combined"]["capital_in_transit_inr"]),
                 )
+                raw_offer = body.get("offer_price")
+                raw_acc = body.get("est_acceptance")
                 deal = record_dual_demat_deal(
                     symbol=str(body.get("symbol", "")),
                     deal_type=str(body.get("deal_type", "TENDER_BUYBACK")),
                     qty=int(body.get("qty", 0)),
                     buy_price=float(body.get("buy_price", 0.0)),
                     ex_date=str(body.get("ex_date", "")),
-                    offer_price=float(body["offer_price"]) if body.get("offer_price") else None,
-                    est_acceptance=float(body["est_acceptance"]) if body.get("est_acceptance") else None,
+                    offer_price=float(raw_offer) if raw_offer not in (None, "") else None,
+                    est_acceptance=float(raw_acc) if raw_acc not in (None, "") else None,
                     funding_source=str(body.get("funding_source", "DEMAT1_ARB_MF")),
                     demat1_holdings=v5a_holdings,
                     available_cash_inr=effective_idle_cash,
+                    disallow_past_ex_date=True,
                 )
+                _invalidate_api_state_cache()
                 if should_notify("DUAL_2D", "order_fills"):
                     try:
                         send_telegram_alert(
@@ -3000,6 +3010,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     unaccepted_exit_price=float(body.get("unaccepted_exit_price", 0.0)),
                     charges_inr=float(body.get("charges_inr", 120.0)),
                 )
+                _invalidate_api_state_cache()
                 if should_notify("DUAL_2D", "order_fills"):
                     try:
                         send_telegram_alert(
@@ -3021,8 +3032,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     deal_id=str(body.get("deal_id", "")),
                     reason=str(body.get("reason", "USER_VOID")),
                 )
+                _invalidate_api_state_cache()
                 snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=5.0)
                 self._send_json({"ok": True, "voided": voided, "dual_state": build_dual_demat_state(snap)})
+            except (ValueError, TypeError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, code=400)
+        elif path == "/api/dual_demat/transfer":
+            from src.dual_demat_2d import build_dual_demat_state, record_cash_transfer
+
+            try:
+                xfer = record_cash_transfer(
+                    direction=str(body.get("direction", "")),
+                    amount_inr=float(body.get("amount_inr", 0.0)),
+                    note=str(body.get("note", "")),
+                )
+                _invalidate_api_state_cache()
+                snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=5.0)
+                self._send_json({"ok": True, "transfer": xfer, "dual_state": build_dual_demat_state(snap)})
             except (ValueError, TypeError) as exc:
                 self._send_json({"ok": False, "error": str(exc)}, code=400)
         elif path == "/api/notifications/prefs":
@@ -3090,6 +3116,14 @@ _SSE_CACHE_TS: float = 0.0
 _SSE_CACHE_DATA: dict[str, Any] | None = None
 
 
+def _invalidate_api_state_cache() -> None:
+    """Immediately clear the shared SSE/API state cache after any mutating POST request."""
+    global _SSE_CACHE_TS, _SSE_CACHE_DATA
+    with _SSE_CACHE_LOCK:
+        _SSE_CACHE_TS = 0.0
+        _SSE_CACHE_DATA = None
+
+
 def _get_cached_api_state(auth_enabled: bool, ttl_seconds: float = 2.5) -> dict[str, Any]:
     """Thread-safe shared cache so N open SSE tabs make at most 1 Kite LTP call every 2.5s."""
     global _SSE_CACHE_TS, _SSE_CACHE_DATA
@@ -3121,6 +3155,7 @@ def create_dashboard_server(
         secrets_path=secrets_path,
     )
     srv = ThreadingHTTPServer((host, port), DashboardHandler)
+    srv.daemon_threads = True
     srv.auth_manager = auth_mgr  # type: ignore[attr-defined]
     return srv
 

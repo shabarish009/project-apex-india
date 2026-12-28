@@ -53,13 +53,25 @@ NSE_HOLIDAYS_ISO: frozenset[str] = frozenset(
         "2026-11-10",  # Diwali Balipratipada
         "2026-11-24",  # Prakash Gurpurb Sri Guru Nanak Dev
         "2026-12-25",  # Christmas
-        # 2027 (provisional standard fixed & lunar NSE holidays)
+        # 2027 (NSE CM fixed + lunar weekday holidays; overrideable via nse_holidays_override.json)
         "2027-01-26",  # Republic Day
+        "2027-03-06",  # Mahashivratri (Sat)
+        "2027-03-10",  # Id-Ul-Fitr (Ramzan Id)
+        "2027-03-22",  # Holi
         "2027-03-26",  # Good Friday
         "2027-04-14",  # Dr. Baba Saheb Ambedkar Jayanti
+        "2027-04-15",  # Shri Ram Navami
+        "2027-04-19",  # Shri Mahavir Jayanti
         "2027-05-01",  # Maharashtra Day (Sat)
+        "2027-05-17",  # Bakri Id
+        "2027-06-15",  # Muharram
         "2027-08-15",  # Independence Day (Sun)
+        "2027-09-04",  # Ganesh Chaturthi (Sat)
         "2027-10-02",  # Mahatma Gandhi Jayanti (Sat)
+        "2027-10-11",  # Dussehra
+        "2027-10-29",  # Diwali Laxmi Pujan
+        "2027-10-30",  # Diwali Balipratipada (Sat)
+        "2027-11-15",  # Prakash Gurpurb Sri Guru Nanak Dev
         "2027-12-25",  # Christmas (Sat)
     }
 )

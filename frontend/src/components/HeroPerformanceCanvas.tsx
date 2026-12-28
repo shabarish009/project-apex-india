@@ -172,6 +172,8 @@ export const HeroPerformanceCanvas: React.FC<Props> = ({
             className="open-chart-svg"
             onPointerDown={(e) => handleScrub(e.clientX)}
             onPointerMove={(e) => handleScrub(e.clientX)}
+            onPointerUp={() => setHoverIdx(null)}
+            onPointerCancel={() => setHoverIdx(null)}
             onPointerLeave={() => setHoverIdx(null)}
             aria-label="Interactive portfolio curve"
           >

@@ -86,13 +86,25 @@ def save_seen_events(seen: dict[str, dict[str, Any]], path: Path = RADAR_SEEN_PA
 
 
 def normalize_nse_date(raw_date: str | None) -> str:
-    """Normalize NSE/BSE date strings (e.g. '15-Jan-2026', '01 Dec 2026', '2026-01-15') to ISO YYYY-MM-DD."""
+    """Normalize NSE/BSE/IPO date strings (e.g. '15-Jan-2026', 'Dec 28, 2026', '2026-01-15') to ISO YYYY-MM-DD."""
     s = str(raw_date or "").strip()
     if not s:
         return ""
-    for fmt in ("%Y-%m-%d", "%d-%b-%Y", "%d-%B-%Y", "%d %b %Y", "%d %B %Y", "%d/%m/%Y", "%d-%m-%Y"):
+    for fmt in (
+        "%Y-%m-%d",
+        "%d-%b-%Y",
+        "%d-%B-%Y",
+        "%d %b %Y",
+        "%d %B %Y",
+        "%b %d, %Y",
+        "%B %d, %Y",
+        "%d %b, %Y",
+        "%d %B, %Y",
+        "%d/%m/%Y",
+        "%d-%m-%Y",
+    ):
         try:
-            return dt.datetime.strptime(s[:15].strip(), fmt).date().isoformat()
+            return dt.datetime.strptime(s[:20].strip(), fmt).date().isoformat()
         except ValueError:
             continue
     try:
@@ -342,7 +354,18 @@ def parse_nse_corporate_actions(
         if not sym or not subj:
             continue
         low = subj.lower()
-        if "buyback" in low or "buy back" in low or "buy-back" in low:
+        buyback_exclusions = (
+            "debenture",
+            "ncd",
+            "bond",
+            "post buyback",
+            "post-buyback",
+            "extinguishment",
+            "corrigendum",
+            "withdrawal",
+            "cancellation",
+        )
+        if ("buyback" in low or "buy back" in low or "buy-back" in low) and not any(ex in low for ex in buyback_exclusions):
             ev = evaluate_buyback_opportunity(
                 symbol=sym,
                 subject=subj,
@@ -442,29 +465,46 @@ def run_special_situations_scan(
         ltps = {}
 
     candidates = parse_nse_corporate_actions(raw_records, ltps=ltps)
-    seen = load_seen_events(seen_path)
+    from src.dual_demat_2d import advisory_file_lock
+
     new_alerts: list[dict[str, Any]] = []
+    with advisory_file_lock(seen_path):
+        seen = load_seen_events(seen_path)
+        mutated = False
+        for ev in candidates:
+            key = f"{ev['event_type']}:{ev['symbol']}:{ev.get('ex_date') or 'TBA'}"
+            prev = seen.get(key)
+            # Re-evaluate if previously saved without price/gate and now qualifies with live LTP
+            upgraded = bool(prev and not prev.get("passed_gate") and ev.get("passed_gate"))
+            if prev and not upgraded:
+                continue
+            tg_ok = True
+            if send_telegram:
+                tg_res = send_telegram_alert(format_deal_card_telegram(ev))
+                tg_ok = not (isinstance(tg_res, dict) and tg_res.get("ok") is False)
+                if not tg_ok:
+                    log_operational_event(
+                        "RADAR_TELEGRAM_ALERT_FAILED",
+                        {"key": key, "symbol": ev["symbol"], "error": str(tg_res)},
+                        severity="ERROR",
+                        events_path=events_path,
+                    )
+            if tg_ok:
+                seen[key] = {
+                    "seen_date": today_str,
+                    "event_type": ev["event_type"],
+                    "symbol": ev["symbol"],
+                    "ex_date": ev.get("ex_date") or "",
+                    "ltp": ev.get("ltp"),
+                    "offer_price": ev.get("offer_price"),
+                    "passed_gate": bool(ev.get("passed_gate", False)),
+                    "subject": ev.get("subject") or "",
+                }
+                mutated = True
+                new_alerts.append(ev)
 
-    for ev in candidates:
-        key = f"{ev['event_type']}:{ev['symbol']}:{ev.get('ex_date') or 'TBA'}"
-        if key in seen:
-            continue
-        seen[key] = {
-            "seen_date": today_str,
-            "event_type": ev["event_type"],
-            "symbol": ev["symbol"],
-            "ex_date": ev.get("ex_date") or "",
-            "ltp": ev.get("ltp"),
-            "offer_price": ev.get("offer_price"),
-            "passed_gate": bool(ev.get("passed_gate", False)),
-            "subject": ev.get("subject") or "",
-        }
-        new_alerts.append(ev)
-        if send_telegram:
-            send_telegram_alert(format_deal_card_telegram(ev))
-
-    if new_alerts:
-        save_seen_events(seen, seen_path)
+        if mutated:
+            save_seen_events(seen, seen_path)
 
     summary = {
         "date": today_str,
@@ -498,9 +538,11 @@ ASBA_IPO_LOT_INR = 15_000.0
 def _parse_float_safe(val: Any) -> float:
     if val is None:
         return 0.0
-    s = re.sub(r"[^0-9.\-]", "", str(val))
+    m = re.search(r"-?\d+(?:\.\d+)?", str(val).replace(",", ""))
+    if not m:
+        return 0.0
     try:
-        return float(s) if s else 0.0
+        return float(m.group(0))
     except ValueError:
         return 0.0
 
@@ -521,6 +563,11 @@ def evaluate_asba_ipo_candidates(
       - Qualifying gate: QIB subscription >= 25.0x (action window: Day-3 14:30 IST)
     """
     today = today_str or dt.datetime.now(IST).strftime("%Y-%m-%d")
+    try:
+        today_d = dt.date.fromisoformat(today[:10])
+    except ValueError:
+        today_d = dt.datetime.now(IST).date()
+        today = today_d.isoformat()
     qualifying: list[dict[str, Any]] = []
     watching: list[dict[str, Any]] = []
 
@@ -530,17 +577,22 @@ def evaluate_asba_ipo_candidates(
         name = _clean_html_text(rec.get("Company Name") or rec.get("Company") or rec.get("name"))
         if not name:
             continue
-        # Strictly exclude SME IPOs
+        # Strictly exclude SME IPOs using word boundaries (avoid excluding "Cosme"/"Jasmine")
         raw_blob = f"{name} {rec.get('SME Exchange', '')} {rec.get('Category', '')} {rec.get('~urlrewrite_folder_name', '')}".lower()
-        if "sme" in raw_blob:
+        if re.search(r"\bsme\b", raw_blob):
             continue
 
         open_dt = normalize_nse_date(str(rec.get("~issue_open_date") or rec.get("Opening Date") or rec.get("Open Date") or ""))
         close_dt = normalize_nse_date(str(rec.get("~issue_close_date") or rec.get("Closing Date") or rec.get("Close Date") or ""))
         if not open_dt or not close_dt:
             continue
-        # Keep only currently open Mainboard IPOs (open_dt <= today <= close_dt)
-        if not (open_dt <= today <= close_dt):
+        try:
+            open_d = dt.date.fromisoformat(open_dt[:10])
+            close_d = dt.date.fromisoformat(close_dt[:10])
+        except ValueError:
+            continue
+        # Keep only currently open Mainboard IPOs (open_d <= today_d <= close_d)
+        if not (open_d <= today_d <= close_d):
             continue
 
         qib_x = _parse_float_safe(rec.get("QIB (x)") or rec.get("QIB") or rec.get("qib_x"))

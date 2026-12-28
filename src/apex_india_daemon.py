@@ -264,6 +264,27 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         return
 
     if slot_id == "08:45":
+        # 1. Fire deduplicated Dual Demat lifecycle alerts (T-4 Arb MF redeem, T-1 buy, Ex-Date, Mar 31 FY, Advance Tax)
+        try:
+            from src.dual_demat_2d import check_dual_demat_lifecycle_alerts
+            from src.notification_prefs import should_notify
+
+            if should_notify("DUAL_2D", "critical_deadlines"):
+                for alert in check_dual_demat_lifecycle_alerts(dt.date.fromisoformat(dstr)):
+                    send_telegram_alert(alert["message"])
+                    log_operational_event(
+                        "DUAL_DEMAT_LIFECYCLE_ALERT",
+                        {"date": dstr, "key": alert["key"], "title": alert["title"]},
+                        events_path=VP_EVENTS_PATH,
+                    )
+        except Exception as exc:
+            log_operational_event(
+                "DAEMON_0845_LIFECYCLE_ALERT_ERROR",
+                {"date": dstr, "error": str(exc)[:200]},
+                severity="WARNING",
+                events_path=VP_EVENTS_PATH,
+            )
+
         ks = check_kite_status()
         if ks.get("connected"):
             log_operational_event("DAEMON_0845_AUTH_OK", {"date": dstr}, events_path=VP_EVENTS_PATH)
@@ -301,7 +322,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         ok, out = run_broker_subprocess(["--cycle-mode", "morning_open", "--send-telegram", "--execution-date", dstr])
         if not ok:
             log_operational_event("DAEMON_0915_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
-            send_telegram_alert(f"*APEX-INDIA 09:15 IST Morning Open Error:* `{out[:250]}`")
+            raise RuntimeError(f"09:15 morning_open failed: {out[:200]}")
         return
 
     if slot_id == "09:20":
@@ -314,7 +335,9 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
 
                 j = json.loads(out.splitlines()[-1])
                 if int(j.get("fills_count", 0)) > 0 and (
-                    should_notify("V4_4POD", "order_fills") or should_notify("V3_FROZEN", "order_fills")
+                    should_notify("V4_4POD", "order_fills")
+                    or should_notify("V3_FROZEN", "order_fills")
+                    or should_notify("DUAL_2D", "critical_deadlines")
                 ):
                     send_telegram_alert(
                         f"*APEX-INDIA 09:20 IST Pod 3 Exit* (`{dstr}`)\n"
@@ -326,10 +349,10 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
                 ok_m, out_m = run_broker_subprocess(["--cycle-mode", "morning_open", "--send-telegram", "--execution-date", dstr])
                 if not ok_m:
                     log_operational_event("DAEMON_0921_MORNING_OPEN_ERROR", {"date": dstr, "error": out_m}, severity="ERROR", events_path=VP_EVENTS_PATH)
-                    send_telegram_alert(f"*APEX-INDIA 09:21 IST Post-Pod3 Morning Open Error:* `{out_m[:250]}`")
+                    raise RuntimeError(f"09:21 post-pod3 morning_open failed: {out_m[:200]}")
         else:
             log_operational_event("DAEMON_0920_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
-            send_telegram_alert(f"*APEX-INDIA 09:20 IST Pod 3 Exit Error:* `{out[:250]}`")
+            raise RuntimeError(f"09:20 pod3_exit failed: {out[:200]}")
         return
 
     if slot_id == "15:20":
@@ -338,7 +361,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         )
         if not ok:
             log_operational_event("DAEMON_1520_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
-            send_telegram_alert(f"*APEX-INDIA 15:20 IST Error:* `{out[:250]}`")
+            raise RuntimeError(f"15:20 intraday_close failed: {out[:200]}")
         return
 
     if slot_id == "19:00":
@@ -348,7 +371,7 @@ def _execute_slot(slot_id: str, dstr: str) -> None:
         )
         if not ok:
             log_operational_event("DAEMON_1900_ERROR", {"date": dstr, "error": out}, severity="ERROR", events_path=VP_EVENTS_PATH)
-            send_telegram_alert(f"*APEX-INDIA 19:00 IST EOD Bhavcopy Sync Error:* `{out[:250]}`")
+            raise RuntimeError(f"19:00 eod_sync failed: {out[:200]}")
         else:
             # Off-box WORM-like backup of paper state, SHA-256 blotters & organized YYYY-MM daily snapshot to GitHub
             try:
@@ -499,7 +522,15 @@ def main() -> None:
                 chat_id = str((msg.get("chat") or {}).get("id", "")).strip()
                 txt = msg.get("text") or ""
                 if chat_id == auth_chat_id and txt:
-                    handle_telegram_message(txt)
+                    try:
+                        handle_telegram_message(txt)
+                    except Exception as tg_exc:
+                        log_operational_event(
+                            "TELEGRAM_HANDLER_ERROR",
+                            {"error": str(tg_exc)[:250]},
+                            severity="ERROR",
+                            events_path=VP_EVENTS_PATH,
+                        )
         else:
             time.sleep(15)
 

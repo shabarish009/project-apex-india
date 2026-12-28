@@ -800,6 +800,11 @@ def apply_corporate_action_adjustments(
         p["avg_price"] = round(old_avg / eff_ratio, 4)
         p["last_price"] = round(ex_prev, 2)
         p["last_corp_action_date"] = as_of_date
+        if sym == "GOLDBEES":
+            if int(track.get("pod1_gold_qty") or 0) > 0:
+                track["pod1_gold_qty"] = max(1, int(round(int(track["pod1_gold_qty"]) * eff_ratio)))
+            if int(track.get("pod4_gold_qty") or 0) > 0:
+                track["pod4_gold_qty"] = max(1, int(round(int(track["pod4_gold_qty"]) * eff_ratio)))
 
         if sym in tax_lots:
             for lot in tax_lots[sym]:
@@ -1248,7 +1253,7 @@ def _execute_virtual_rebalance(
             is_arb_mf = sym == "ARB_FUND_V5"
             is_etf = sym in ("GOLDBEES", "JUNIORBEES", "NIFTYBEES", "BANKBEES", "MON100", "LIQUIDCASE", "LIQUIDBEES")
             rate = 0.0 if is_arb_mf else (ETF_ONE_WAY_COST if is_etf else STOCK_ONE_WAY_COST)
-            avail_buy_cash = max(0.0, float(track["cash_inr"])) + (epi_usable_remaining if enforce_t1_settlement else 0.0)
+            avail_buy_cash = max(0.0, float(track["cash_inr"]) + (epi_usable_remaining if enforce_t1_settlement else 0.0))
             max_aff = int(math.floor(avail_buy_cash / (px * (1.0 + rate))))
             buy_q = min(buy_q, max_aff)
             if buy_q <= 0:
@@ -1278,6 +1283,8 @@ def _execute_virtual_rebalance(
                 pos[sym]["avg_price"] = round((old_q * old_avg + buy_q * px) / new_q, 2)
                 pos[sym]["last_price"] = round(px, 2)
                 pos[sym]["tax_asset_class"] = tax_ac
+                if targets[sym].get("pod") == "POD1":
+                    pos[sym]["pod"] = "POD1"
                 pos[sym].pop("suspended", None)
             else:
                 pos[sym] = {
@@ -1658,12 +1665,17 @@ def run_shadow_cycle(
                 if cycle_mode == "intraday_close":
                     # Preserve Pod 1 holdings untouched at 15:20 IST (Pod 1 trades at 09:15 NEXT_OPEN!)
                     p1_targets = _preserve_positions_as_targets(tr, prices, include_pods={"POD1"})
-                    if "GOLDBEES" in p1_targets and tr.get("pod1_gold_qty") is not None:
-                        p1_g_q = int(tr.get("pod1_gold_qty", 0))
-                        if p1_g_q > 0:
-                            p1_targets["GOLDBEES"]["qty"] = p1_g_q
-                        else:
-                            p1_targets.pop("GOLDBEES", None)
+                    p1_g_q = int(tr.get("pod1_gold_qty") or 0)
+                    if p1_g_q > 0 and "GOLDBEES" in prices:
+                        p1_targets["GOLDBEES"] = {
+                            "qty": p1_g_q,
+                            "price": float(prices["GOLDBEES"]),
+                            "pod": "POD1",
+                            "is_equity_stt": False,
+                            "tax_asset_class": "GOLD_ETF",
+                        }
+                    else:
+                        p1_targets.pop("GOLDBEES", None)
                 else:
                     # Direct 56% NAV sizing (0.70 * 0.80 * nav == 0.56 * nav) -> eliminates double-truncation cash drag!
                     had_prior_state = tr.get("shadow_state") is not None
@@ -1705,19 +1717,24 @@ def run_shadow_cycle(
                     else:
                         # Non-rebalance day (Tue-Fri): carry existing Pod 1 integer shares unchanged (zero DP/STCG micro-churn!)
                         p1_targets = _preserve_positions_as_targets(tr, prices, include_pods={"POD1"})
-                        if "GOLDBEES" in p1_targets and tr.get("pod1_gold_qty") is not None:
-                            p1_g_q = int(tr.get("pod1_gold_qty", 0))
-                            if p1_g_q > 0:
-                                p1_targets["GOLDBEES"]["qty"] = p1_g_q
-                            else:
-                                p1_targets.pop("GOLDBEES", None)
+                        p1_g_q = int(tr.get("pod1_gold_qty") or 0)
+                        if p1_g_q > 0 and "GOLDBEES" in prices:
+                            p1_targets["GOLDBEES"] = {
+                                "qty": p1_g_q,
+                                "price": float(prices["GOLDBEES"]),
+                                "pod": "POD1",
+                                "is_equity_stt": False,
+                                "tax_asset_class": "GOLD_ETF",
+                            }
+                        else:
+                            p1_targets.pop("GOLDBEES", None)
 
                 # Compute Pod 1 invested value STRICTLY BEFORE merging Pod 4 Gold (fixes Gold double-count bug!)
                 p1_tgt_val = sum(v["qty"] * v["price"] for v in p1_targets.values())
                 targets.update(p1_targets)
 
                 if cycle_mode == "morning_open":
-                    # Preserve 15:20-scheduled sleeves (Pod 2, Pod 4, LIQUIDCASE) untouched at 09:15 IST
+                    # Preserve 15:20-scheduled sleeves (Pod 2, Pod 4, treasury) untouched at 09:15 IST
                     non_p1 = _preserve_positions_as_targets(tr, prices, exclude_pods={"POD1"})
                     for sym, info in non_p1.items():
                         if sym == "GOLDBEES":
@@ -1741,13 +1758,52 @@ def run_shadow_cycle(
                                 "is_equity_stt": False,
                                 "tax_asset_class": "GOLD_ETF",
                             }
+                    # Redeem exact shortfall from idle treasury (ARB_FUND_V5 / LIQUIDCASE) so Pod 1 buys never starve
+                    cur_pos = tr.get("positions") or {}
+                    est_buy_cash = 0.0
+                    est_sell_epi = 0.0
+                    for sym_k in set(cur_pos.keys()) | set(targets.keys()):
+                        if sym_k in ("ARB_FUND_V5", "LIQUIDCASE"):
+                            continue
+                        cq = int(cur_pos.get(sym_k, {}).get("qty", 0))
+                        tq = int(targets.get(sym_k, {}).get("qty", 0))
+                        spx = float(targets.get(sym_k, {}).get("price") or prices.get(sym_k) or cur_pos.get(sym_k, {}).get("last_price") or 0.0)
+                        if tq > cq:
+                            est_buy_cash += (tq - cq) * spx * (1.0 + STOCK_ONE_WAY_COST)
+                        elif tq < cq:
+                            est_sell_epi += (cq - tq) * spx * 0.795
+                    avail_now = max(0.0, float(tr.get("cash_inr") or 0.0) + est_sell_epi)
+                    shortfall = est_buy_cash - avail_now
+                    if shortfall > 1.0:
+                        for treas_sym in ("ARB_FUND_V5", "LIQUIDCASE"):
+                            if shortfall <= 1.0:
+                                break
+                            if treas_sym in targets and int(targets[treas_sym].get("qty", 0)) > 0:
+                                tpx = float(targets[treas_sym]["price"])
+                                if tpx > 0:
+                                    # Account for 80% EPI credit on same-day treasury redemption
+                                    need_units = int(math.ceil(shortfall / (tpx * 0.80)))
+                                    have_units = int(targets[treas_sym]["qty"])
+                                    sell_units = min(have_units, need_units)
+                                    rem_units = have_units - sell_units
+                                    if rem_units > 0:
+                                        targets[treas_sym]["qty"] = rem_units
+                                    else:
+                                        targets.pop(treas_sym, None)
+                                    shortfall -= sell_units * tpx * 0.80
                 else:
                     # Dedicated V4 Pod 2 target generator (T-2 15:20 -> T+5 15:20)
-                    # Preserve existing integer shares while inside the same SIP window (zero daily ±1 share churn!)
-                    p2_v4 = compute_v4_pod2_target(exec_dt, cal, nav, float(prices["JUNIORBEES"]), weight=0.24)
+                    # Preserve existing integer shares while inside the same SIP window once >= 95% filled
+                    jb_px = float(prices.get("JUNIORBEES") or 0.0)
+                    p2_v4 = compute_v4_pod2_target(exec_dt, cal, nav, jb_px, weight=0.24) if jb_px > 0 else {}
                     if "JUNIORBEES" in p2_v4:
                         existing_jb = tr.get("positions", {}).get("JUNIORBEES")
-                        if existing_jb and str(existing_jb.get("pod", "")) == "POD2" and int(existing_jb.get("qty", 0)) > 0:
+                        tgt_jb_q = int(p2_v4["JUNIORBEES"]["qty"])
+                        if (
+                            existing_jb
+                            and str(existing_jb.get("pod", "")) == "POD2"
+                            and int(existing_jb.get("qty", 0)) >= int(tgt_jb_q * 0.95)
+                        ):
                             p2_v4["JUNIORBEES"]["qty"] = int(existing_jb["qty"])
                     targets.update(p2_v4)
 
@@ -1758,9 +1814,9 @@ def run_shadow_cycle(
                         tr["pod4_gold_active"] = bool(gold_diag_up)
                         tr["pod4_rebalance_date"] = trade_date
                         tr["pod4_gold_qty"] = 0
-                        if tr["pod4_gold_active"]:
-                            g_px = float(prices["GOLDBEES"])
-                            tr["pod4_gold_qty"] = int(math.floor((nav * 0.20) / g_px))
+                        g_px_chk = float(prices.get("GOLDBEES") or 0.0)
+                        if tr["pod4_gold_active"] and g_px_chk > 0:
+                            tr["pod4_gold_qty"] = int(math.floor((nav * 0.20) / g_px_chk))
 
                     g_q = int(tr.get("pod4_gold_qty", 0)) if tr.get("pod4_gold_active") else 0
                     if g_q > 0 and "GOLDBEES" in prices:
@@ -1878,13 +1934,22 @@ def run_shadow_cycle(
         try:
             from src.dual_demat_2d import build_dual_demat_state
 
-            d2_snap = build_dual_demat_state({"tracks": summaries, "last_bhavcopy_date": trade_date})
+            d2_snap = build_dual_demat_state(
+                {"tracks": summaries, "last_bhavcopy_date": trade_date},
+                state_path=state_path.parent / "dual_demat_2d_state.json",
+                as_of_date=exec_dt.date(),
+            )
             comb = d2_snap.get("combined") or {}
             if comb.get("total_nav_inr") is not None:
                 d2_nav_inr = round(float(comb["total_nav_inr"]), 2)
                 d2_ret_pct = round(float(comb.get("total_return_pct", d2_ret_pct)), 2)
-        except Exception:
-            pass
+        except Exception as exc:
+            log_operational_event(
+                "DYNAMIC_2D_NAV_FALLBACK",
+                {"trade_date": trade_date, "error": str(exc)},
+                severity="WARNING",
+                events_path=events_path,
+            )
 
         nav_entry = {
             "date": trade_date,
@@ -1905,13 +1970,26 @@ def run_shadow_cycle(
             "passive_nav_inr": summaries["PASSIVE_80_20"]["nav_inr"],
             "passive_ret_pct": summaries["PASSIVE_80_20"]["total_return_pct"],
         }
-        nav_path.parent.mkdir(parents=True, exist_ok=True)
-        existing_navs = []
-        if nav_path.exists():
-            existing_navs = [json.loads(ln) for ln in nav_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        existing_navs = [x for x in existing_navs if x.get("date") != trade_date]
-        existing_navs.append(nav_entry)
-        _atomic_write_text(nav_path, "\n".join(canonical_json(x) for x in existing_navs) + "\n")
+        skip_stale_eod_overwrite = (
+            cycle_mode == "eod_sync"
+            and execution_date is None
+            and cutoff_dt.date() < dt.datetime.now(IST).date()
+        )
+        if skip_stale_eod_overwrite:
+            log_operational_event(
+                "EOD_SYNC_BHAVCOPY_DELAYED",
+                {"cutoff_date": str(cutoff_dt.date()), "today_ist": dt.datetime.now(IST).date().isoformat()},
+                severity="WARNING",
+                events_path=events_path,
+            )
+        else:
+            nav_path.parent.mkdir(parents=True, exist_ok=True)
+            existing_navs = []
+            if nav_path.exists():
+                existing_navs = [json.loads(ln) for ln in nav_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            existing_navs = [x for x in existing_navs if x.get("date") != trade_date]
+            existing_navs.append(nav_entry)
+            _atomic_write_text(nav_path, "\n".join(canonical_json(x) for x in existing_navs) + "\n")
 
     log_operational_event(
         "SHADOW_CYCLE_COMPLETED",
@@ -1939,7 +2017,7 @@ def run_shadow_cycle(
         if enabled_tracks:
             fill_tracks = set(enabled_tracks) | ({"V5A_CORE"} if "DYNAMIC_2D" in enabled_tracks else set())
             relevant_fills = [f for f in all_fills if f.get("track") in fill_tracks]
-            if cycle_mode == "morning_open" and (not events.get("order_fills", True) or not relevant_fills):
+            if cycle_mode in ("morning_open", "intraday_close") and (not events.get("order_fills", True) or not relevant_fills):
                 enabled_tracks = []
 
         if enabled_tracks:

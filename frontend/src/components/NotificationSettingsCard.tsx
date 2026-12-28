@@ -40,6 +40,7 @@ export const NotificationSettingsCard: React.FC<Props> = ({ onToast }) => {
 
   const updateToggle = async (section: 'strategies' | 'events', key: string, nextVal: boolean) => {
     if (!prefs) return;
+    const prev = prefs;
     const optimistic: NotificationPrefs = {
       ...prefs,
       [section]: { ...prefs[section], [key]: nextVal },
@@ -52,14 +53,16 @@ export const NotificationSettingsCard: React.FC<Props> = ({ onToast }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ [section]: { [key]: nextVal } }),
       });
-      const j = await r.json();
-      if (j?.ok && j.prefs) {
+      const j = await r.json().catch(() => null);
+      if (r.ok && j?.ok && j.prefs) {
         setPrefs(j.prefs);
         onToast('Notification settings saved.');
       } else {
+        setPrefs(prev);
         onToast(j?.error || 'Could not save notification settings.');
       }
     } catch {
+      setPrefs(prev);
       onToast('Network error saving notification settings.');
     } finally {
       setSaving(false);

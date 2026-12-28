@@ -297,7 +297,7 @@ def test_74_gold_etf_ltcg_when_historical_rates_false():
     led.record_buy("GOLDBEES", pd.Timestamp("2025-01-01"), 100, 60.0, is_equity_stt=False, tax_asset_class="GOLD_ETF")
     evs = led.record_sell("GOLDBEES", pd.Timestamp("2026-06-01"), 100, 80.0)
     assert len(evs) == 1
-    assert evs[0].bucket == "GOLD_LTCG"
+    assert evs[0].bucket == "GOLD_LTCG_125"
 
 
 def test_75_dual_demat_rejects_invalid_est_acceptance(tmp_path):
@@ -535,6 +535,94 @@ def test_83_dynamic_idle_cash_cap_and_already_logged_guard(tmp_path):
     assert opp["already_logged"] is True
     assert opp["logged_qty"] == 412
     assert opp["pan_check"]["max_safe_qty"] == 0
+
+
+def test_84_gold_ltcg_125_and_leap_year_12m_rule():
+    """Proves Gold ETF >12m uses GOLD_LTCG_125 (not orphan GOLD_LTCG) and leap-year exact 12m is STCG."""
+    import pandas as pd
+    from src.india_tax_ledger import IndiaFIFOTaxLedger
+
+    led = IndiaFIFOTaxLedger(use_historical_rates=False)
+    # Gold ETF held > 12 months -> must land in GOLD_LTCG_125 and produce non-zero tax
+    led.record_buy("GOLDBEES", pd.Timestamp("2025-01-01"), 100, 50.0, is_equity_stt=False)
+    evs = led.record_sell("GOLDBEES", pd.Timestamp("2026-01-02"), 100, 70.0, strict_lots=True)
+    assert evs[0].bucket == "GOLD_LTCG_125"
+    sched = led.compute_fy_tax_schedule()
+    assert sched[0]["total_tax_inr"] > 0
+
+    # Leap-year exact 12 months (2023-05-01 -> 2024-05-01 = 366 days, NOT > 12 calendar months) -> STCG_111A
+    led2 = IndiaFIFOTaxLedger(use_historical_rates=False)
+    led2.record_buy("INFY", pd.Timestamp("2023-05-01"), 10, 1000.0, is_equity_stt=True)
+    evs2 = led2.record_sell("INFY", pd.Timestamp("2024-05-01"), 10, 1200.0, strict_lots=True)
+    assert evs2[0].bucket == "STCG_111A"
+
+
+def test_85_fy_grouped_pan_tax_no_carryback_and_nan_rejection(tmp_path):
+    """Proves PAN-wide tax never carries FY26-27 STCL backward to FY25-26 and rejects NaN/Inf inputs."""
+    from src.dual_demat_2d import compute_pan_wide_tax_summary, record_cash_transfer
+
+    v5a_sched = [{"fy": "FY2025-26", "gross_stcg_inr": 20_000.0}]
+    settled = [
+        {
+            "settled_date": "2026-05-15",  # FY2026-27
+            "buy_price": 100.0,
+            "accepted_qty": 0,
+            "accepted_price": 0.0,
+            "unaccepted_qty": 100,
+            "unaccepted_exit_price": 80.0,  # -2,000 STCL in FY2026-27
+            "charges_inr": 0.0,
+        }
+    ]
+    pan = compute_pan_wide_tax_summary(v5a_sched, settled)
+    # FY2026-27 loss MUST NOT offset FY2025-26 gain
+    assert pan["sec70_stcl_offset_inr"] == 0.0
+    assert pan["net_taxable_stcg_inr"] == 20_000.0
+    assert pan["cf_stcl_eoy_inr"] == 2_000.0
+
+    # NaN / Infinity must be rejected
+    with pytest.raises(ValueError, match="finite"):
+        record_cash_transfer("DEMAT1_TO_BANK", float("nan"), "bad", state_path=tmp_path / "dual.json")
+    with pytest.raises(ValueError, match="finite"):
+        record_dual_demat_deal("TCS", "TENDER_BUYBACK", 10, float("inf"), "2026-12-30", state_path=tmp_path / "dual.json")
+
+
+def test_86_dual_demat_lifecycle_alerts_and_settled_drag(tmp_path):
+    """Proves check_dual_demat_lifecycle_alerts fires deduplicated alerts and settle persists Arb MF drag."""
+    import json
+    from src.dual_demat_2d import check_dual_demat_lifecycle_alerts
+
+    st_path = tmp_path / "dual.json"
+    seen_path = tmp_path / "seen.json"
+    alerts_path = tmp_path / "alerts_seen.json"
+    seen_path.write_text(
+        json.dumps(
+            {
+                "BUYBACK:INFY:2026-12-30": {
+                    "symbol": "INFY",
+                    "ex_date": "2026-12-30",
+                    "seen_date": "2026-12-23",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    # T-1 before 2026-12-30 is 2026-12-29
+    alerts1 = check_dual_demat_lifecycle_alerts(
+        today_ist=dt.date(2026, 12, 29),
+        state_path=st_path,
+        radar_seen_path=seen_path,
+        alerts_seen_path=alerts_path,
+    )
+    assert any("BUY_T1" in a["key"] for a in alerts1)
+    # Second call same day must be deduplicated
+    alerts2 = check_dual_demat_lifecycle_alerts(
+        today_ist=dt.date(2026, 12, 29),
+        state_path=st_path,
+        radar_seen_path=seen_path,
+        alerts_seen_path=alerts_path,
+    )
+    assert len(alerts2) == 0
+
 
 
 

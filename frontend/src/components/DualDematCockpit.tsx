@@ -152,6 +152,8 @@ interface Props {
   refreshNonce?: number;
   onSelectHolding?: (h: Holding) => void;
   onSelectTrack?: (t: TrackKey) => void;
+  onNavigate?: (v: 'overview' | 'positions' | 'blotter' | 'tax') => void;
+  onDualMutated?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -163,6 +165,8 @@ export const DualDematCockpit: React.FC<Props> = ({
   refreshNonce = 0,
   onSelectHolding,
   onSelectTrack,
+  onNavigate,
+  onDualMutated,
   onToast,
 }) => {
   const [dual, setDual] = useState<DualDematState | null>(null);
@@ -184,7 +188,7 @@ export const DualDematCockpit: React.FC<Props> = ({
   // PAN-Level Deal Logger Form (strictly unlocked only when Radar suggestions exist)
   const [showLogForm, setShowLogForm] = useState(false);
   const [sym, setSym] = useState('');
-  const [dealType, setDealType] = useState<'TENDER_BUYBACK' | 'DEMERGER_SPINOFF'>('TENDER_BUYBACK');
+  const [dealType, setDealType] = useState<'TENDER_BUYBACK'>('TENDER_BUYBACK');
   const [buyPrice, setBuyPrice] = useState('');
   const [offerPrice, setOfferPrice] = useState('');
   const [qty, setQty] = useState('');
@@ -197,6 +201,34 @@ export const DualDematCockpit: React.FC<Props> = ({
   const [accQty, setAccQty] = useState('');
   const [accPrice, setAccPrice] = useState('');
   const [unaccPrice, setUnaccPrice] = useState('');
+
+  // Inter-Account Cash Transfer Modal State
+  const [showTransferForm, setShowTransferForm] = useState(false);
+  const [xferDir, setXferDir] = useState<'DEMAT1_TO_BANK' | 'BANK_TO_DEMAT2' | 'DEMAT2_TO_BANK' | 'BANK_TO_DEMAT1'>('DEMAT1_TO_BANK');
+  const [xferAmt, setXferAmt] = useState('');
+  const [xferNote, setXferNote] = useState('');
+
+  const todayIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+
+  // Lock background scroll & support Escape key while any modal sheet is open
+  useEffect(() => {
+    const anyModal = showLogForm || Boolean(settlingDeal) || showTransferForm;
+    if (!anyModal) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowLogForm(false);
+        setSettlingDeal(null);
+        setShowTransferForm(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [showLogForm, settlingDeal, showTransferForm]);
 
   const fetchDual = useCallback(async () => {
     abortRef.current?.abort();
@@ -321,6 +353,7 @@ export const DualDematCockpit: React.FC<Props> = ({
         setOfferPrice('');
         setQty('');
         setExDate('');
+        onDualMutated?.();
         onToast(`Logged paper deal ${j.deal.symbol} (${j.deal.qty} sh) in Demat 2`);
       } else {
         onToast(`Blocked: ${j.error}`);
@@ -335,6 +368,22 @@ export const DualDematCockpit: React.FC<Props> = ({
   const handleSettleDeal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settlingDeal) return;
+    const parsedAcc = parseInt(accQty, 10);
+    if (!Number.isInteger(parsedAcc) || parsedAcc < 0 || parsedAcc > settlingDeal.qty) {
+      onToast(`Accepted shares must be an integer between 0 and ${settlingDeal.qty}.`);
+      return;
+    }
+    const unaccQty = settlingDeal.qty - parsedAcc;
+    const parsedAccPx = parsedAcc > 0 ? parseFloat(accPrice) : 0;
+    const parsedUnaccPx = unaccQty > 0 ? parseFloat(unaccPrice) : 0;
+    if (parsedAcc > 0 && (!(parsedAccPx > 0) || !Number.isFinite(parsedAccPx))) {
+      onToast('Enter a valid Accepted Offer Price (> ₹0).');
+      return;
+    }
+    if (unaccQty > 0 && (!(parsedUnaccPx > 0) || !Number.isFinite(parsedUnaccPx))) {
+      onToast('Enter a valid Unaccepted Exit Price (> ₹0).');
+      return;
+    }
     setSubmitting(true);
     try {
       const r = await fetch('/api/dual_demat/settle', {
@@ -342,15 +391,20 @@ export const DualDematCockpit: React.FC<Props> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           deal_id: settlingDeal.deal_id,
-          accepted_qty: parseInt(accQty, 10),
-          accepted_price: parseFloat(accPrice),
-          unaccepted_exit_price: parseFloat(unaccPrice),
+          accepted_qty: parsedAcc,
+          accepted_price: parsedAccPx,
+          unaccepted_exit_price: parsedUnaccPx,
         }),
       });
-      const j = await r.json();
+      if (r.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
+      const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
       if (j.ok) {
         setDual(j.dual_state);
         setSettlingDeal(null);
+        onDualMutated?.();
         onToast(`Settled ${j.settled.symbol} · Net ${inr(j.settled.net_post_tax_pnl_inr)} returned to Demat 1`);
       } else {
         onToast(`Settle error: ${j.error}`);
@@ -376,12 +430,53 @@ export const DualDematCockpit: React.FC<Props> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ deal_id: dealId, reason: 'USER_VOID' }),
       });
-      const j = await r.json();
+      if (r.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
+      const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
       if (j.ok) {
         setDual(j.dual_state);
+        onDualMutated?.();
         onToast(`Voided ${j.voided.symbol} (logged to SHA-256 audit blotter)`);
       } else {
         onToast(`Void error: ${j.error}`);
+      }
+    } catch (ex) {
+      onToast(`Error: ${String(ex)}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRecordTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = parseFloat(xferAmt);
+    if (!(amt > 0) || !Number.isFinite(amt)) {
+      onToast('Enter a valid transfer amount (> ₹0).');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const r = await fetch('/api/dual_demat/transfer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ direction: xferDir, amount_inr: amt, note: xferNote.trim() }),
+      });
+      if (r.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
+      const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+      if (j.ok) {
+        setDual(j.dual_state);
+        setShowTransferForm(false);
+        setXferAmt('');
+        setXferNote('');
+        onDualMutated?.();
+        onToast(`Recorded ${xferDir} transfer (${inr(amt, 2)})`);
+      } else {
+        onToast(`Transfer error: ${j.error}`);
       }
     } catch (ex) {
       onToast(`Error: ${String(ex)}`);
@@ -538,12 +633,17 @@ export const DualDematCockpit: React.FC<Props> = ({
                   Order ({inr(plannedBuyInr)}) exceeds Account 1 idle cash ({inr(effectiveArbPool)}). Reduce quantity so V5A Core equities are not liquidated.
                 </div>
               )}
+              {!exceedsIdleCash && projectedPanInr > 185_000 && projectedPanInr < 200_000 && (
+                <div style={{ fontSize: 11.5, color: 'var(--amber)', marginTop: 4 }}>
+                  Above ₹1,85,000 safety buffer — a pre-Record-Date rally could breach the SEBI ₹2,00,000 small-shareholder cap.
+                </div>
+              )}
             </div>
 
             <form onSubmit={handleLogDeal} className="dual-form-grid">
               <label className="field-label">
-                <span>NSE Symbol</span>
-                <input className="input mono" placeholder="e.g. TCS" value={sym} onChange={(e) => setSym(e.target.value)} required />
+                <span>NSE Symbol (Radar-Locked)</span>
+                <input className="input mono" value={sym} readOnly style={{ opacity: 0.85, cursor: 'default' }} required />
               </label>
               <label className="field-label">
                 <span>Strategy Sleeve</span>
@@ -551,24 +651,34 @@ export const DualDematCockpit: React.FC<Props> = ({
               </label>
               <label className="field-label">
                 <span>Buy Price (₹)</span>
-                <input className="input mono" type="number" step="0.05" placeholder="0.00" value={buyPrice} onChange={(e) => setBuyPrice(e.target.value)} required />
+                <input className="input mono" type="number" min={0.05} step="0.05" placeholder="0.00" value={buyPrice} onChange={(e) => setBuyPrice(e.target.value)} required />
               </label>
               <label className="field-label">
                 <span>Offer Price (₹, optional)</span>
-                <input className="input mono" type="number" step="0.05" placeholder="0.00" value={offerPrice} onChange={(e) => setOfferPrice(e.target.value)} />
+                <input className="input mono" type="number" min={0.05} step="0.05" placeholder="Must exceed buy price" value={offerPrice} onChange={(e) => setOfferPrice(e.target.value)} />
               </label>
               <label className="field-label">
                 <span>{maxSafeQty > 0 ? `Quantity (Max Fundable: ${maxSafeQty})` : 'Quantity'}</span>
-                <input className="input mono" type="number" placeholder="0" value={qty} onChange={(e) => setQty(e.target.value)} required />
+                <input className="input mono" type="number" min={1} step={1} placeholder="0" value={qty} onChange={(e) => setQty(e.target.value)} required />
               </label>
               <label className="field-label">
                 <span>Ex-Date</span>
-                <input className="input mono" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} required />
+                <input className="input mono" type="date" min={todayIst} value={exDate} onChange={(e) => setExDate(e.target.value)} required />
               </label>
 
               <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
                 <button className="btn" type="button" onClick={() => setShowLogForm(false)}>Cancel</button>
-                <button className="btn btn-primary" type="submit" disabled={submitting || projectedPanInr >= 200_000 || exceedsIdleCash || plannedBuyInr <= 0}>
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={
+                    submitting
+                    || projectedPanInr >= 200_000
+                    || exceedsIdleCash
+                    || plannedBuyInr <= 0
+                    || (Boolean(offerPrice) && parseFloat(offerPrice) <= (parseFloat(buyPrice) || 0))
+                  }
+                >
                   {submitting ? 'Saving…' : 'Save Deal'}
                 </button>
               </div>
@@ -577,31 +687,112 @@ export const DualDematCockpit: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Modal Sheet: Settle Deal */}
-      {settlingDeal && (
-        <div className="sheet-backdrop" onClick={() => setSettlingDeal(null)}>
-          <section className="sheet-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Settle Deal">
+      {/* Modal Sheet: Settle Deal (Dynamic 0%/100% Acceptance + Live Tax/P&L Preview) */}
+      {settlingDeal && (() => {
+        const parsedAcc = accQty === '' ? NaN : parseInt(accQty, 10);
+        const validAcc = Number.isInteger(parsedAcc) && parsedAcc >= 0 && parsedAcc <= settlingDeal.qty;
+        const unaccQ = validAcc ? settlingDeal.qty - parsedAcc : 0;
+        const aPx = parseFloat(accPrice) || 0;
+        const uPx = parseFloat(unaccPrice) || 0;
+        const canPreview = validAcc && (parsedAcc === 0 || aPx > 0) && (unaccQ === 0 || uPx > 0);
+        const gross = canPreview ? parsedAcc * aPx + unaccQ * uPx : 0;
+        const preTax = canPreview ? gross - settlingDeal.deployed_inr - 120 : 0;
+        const estTax = canPreview ? Math.max(0, preTax) * 0.208 : 0;
+        const netPostTax = canPreview ? preTax - estTax : 0;
+        return (
+          <div className="sheet-backdrop" onClick={() => setSettlingDeal(null)}>
+            <section className="sheet-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Settle Deal">
+              <div className="card-header">
+                <div className="card-title">Settle {settlingDeal.symbol} &amp; Return Cash to Account 1</div>
+                <button className="btn" type="button" onClick={() => setSettlingDeal(null)}>Cancel</button>
+              </div>
+              <form onSubmit={handleSettleDeal} className="dual-form-grid">
+                <label className="field-label">
+                  <span>Accepted Shares (0 – {settlingDeal.qty})</span>
+                  <input className="input mono" type="number" min={0} max={settlingDeal.qty} step={1} placeholder={`e.g. ${settlingDeal.qty}`} value={accQty} onChange={(e) => setAccQty(e.target.value)} required />
+                </label>
+                <label className="field-label">
+                  <span>Accepted Offer Price (₹)</span>
+                  <input
+                    className="input mono"
+                    type="number"
+                    min={0.05}
+                    step="0.05"
+                    placeholder={parsedAcc === 0 ? 'Not needed (0 accepted)' : 'Offer price'}
+                    value={accPrice}
+                    onChange={(e) => setAccPrice(e.target.value)}
+                    disabled={validAcc && parsedAcc === 0}
+                    required={!validAcc || parsedAcc > 0}
+                  />
+                </label>
+                {(!validAcc || unaccQ > 0) && (
+                  <label className="field-label" style={{ gridColumn: '1 / -1' }}>
+                    <span>Unaccepted Exit Price (₹ · {validAcc ? `${unaccQ} sh returned` : 'if any unaccepted'})</span>
+                    <input className="input mono" type="number" min={0.05} step="0.05" placeholder="Actual morning sale price" value={unaccPrice} onChange={(e) => setUnaccPrice(e.target.value)} required={!validAcc || unaccQ > 0} />
+                  </label>
+                )}
+
+                {canPreview && (
+                  <div className="pan-meter" style={{ gridColumn: '1 / -1' }}>
+                    <div className="m-row" style={{ fontSize: 12 }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Split</span>
+                      <span className="mono">{parsedAcc} accepted · {unaccQ} unaccepted</span>
+                    </div>
+                    <div className="m-row" style={{ fontSize: 12 }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Est. Tax (20.8% STCG)</span>
+                      <span className="mono">{inr(estTax, 2)}</span>
+                    </div>
+                    <div className="m-row" style={{ fontSize: 12.5, fontWeight: 700 }}>
+                      <span>Net Post-Tax P&amp;L</span>
+                      <span className={`mono ${netPostTax >= 0 ? 'pos' : 'neg'}`}>
+                        {netPostTax >= 0 ? '+' : ''}{inr(netPostTax, 2)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                  <button className="btn" type="button" onClick={() => setSettlingDeal(null)}>Cancel</button>
+                  <button className="btn btn-primary" type="submit" disabled={submitting || !canPreview}>
+                    {submitting ? 'Settling…' : 'Confirm Settlement'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        );
+      })()}
+
+      {/* Modal Sheet: Record Inter-Account Cash Transfer */}
+      {showTransferForm && (
+        <div className="sheet-backdrop" onClick={() => setShowTransferForm(false)}>
+          <section className="sheet-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Record Cash Transfer">
             <div className="card-header">
-              <div className="card-title">Settle {settlingDeal.symbol} &amp; Return Cash to Account 1</div>
-              <button className="btn" type="button" onClick={() => setSettlingDeal(null)}>Cancel</button>
+              <div className="card-title">Record Inter-Account Cash Transfer</div>
+              <button className="btn" type="button" onClick={() => setShowTransferForm(false)}>Close</button>
             </div>
-            <form onSubmit={handleSettleDeal} className="dual-form-grid">
-              <label className="field-label">
-                <span>Accepted Shares (of {settlingDeal.qty})</span>
-                <input className="input mono" type="number" min={0} max={settlingDeal.qty} value={accQty} onChange={(e) => setAccQty(e.target.value)} required />
-              </label>
-              <label className="field-label">
-                <span>Accepted Offer Price (₹)</span>
-                <input className="input mono" type="number" step="0.05" value={accPrice} onChange={(e) => setAccPrice(e.target.value)} required />
-              </label>
+            <form onSubmit={handleRecordTransfer} className="dual-form-grid">
               <label className="field-label" style={{ gridColumn: '1 / -1' }}>
-                <span>Unaccepted Exit Price (₹)</span>
-                <input className="input mono" type="number" step="0.05" value={unaccPrice} onChange={(e) => setUnaccPrice(e.target.value)} required />
+                <span>Transfer Direction</span>
+                <select className="input" value={xferDir} onChange={(e) => setXferDir(e.target.value as typeof xferDir)}>
+                  <option value="DEMAT1_TO_BANK">Account 1 (Zerodha) → Bank</option>
+                  <option value="BANK_TO_DEMAT2">Bank → Account 2 (Buybacks)</option>
+                  <option value="DEMAT2_TO_BANK">Account 2 (Buybacks) → Bank</option>
+                  <option value="BANK_TO_DEMAT1">Bank → Account 1 (Zerodha)</option>
+                </select>
+              </label>
+              <label className="field-label">
+                <span>Amount (₹)</span>
+                <input className="input mono" type="number" min={1} step="0.01" placeholder="e.g. 140000" value={xferAmt} onChange={(e) => setXferAmt(e.target.value)} required />
+              </label>
+              <label className="field-label">
+                <span>Note (optional)</span>
+                <input className="input" placeholder="e.g. Arb MF redeem for buyback" value={xferNote} onChange={(e) => setXferNote(e.target.value)} maxLength={120} />
               </label>
               <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button className="btn" type="button" onClick={() => setSettlingDeal(null)}>Cancel</button>
-                <button className="btn btn-primary" type="submit" disabled={submitting}>
-                  {submitting ? 'Settling…' : 'Confirm Settlement'}
+                <button className="btn" type="button" onClick={() => setShowTransferForm(false)}>Cancel</button>
+                <button className="btn btn-primary" type="submit" disabled={submitting || !(parseFloat(xferAmt) > 0)}>
+                  {submitting ? 'Recording…' : 'Record Transfer'}
                 </button>
               </div>
             </form>
@@ -706,7 +897,7 @@ export const DualDematCockpit: React.FC<Props> = ({
                 <span className="split-tag">Zero-AMC · ₹0 Idle</span>
               </div>
               <div>
-                <div className="split-balance mono" style={{ color: combined.radar_net_profit_inr >= 0 ? 'var(--text)' : 'var(--crimson)' }}>
+                <div className="split-balance mono" style={{ color: combined.capital_in_transit_inr > 0 ? 'var(--gold)' : 'var(--text)' }}>
                   {combined.capital_in_transit_inr > 0 ? inr(combined.capital_in_transit_inr) : '₹0'}
                 </div>
                 <div className="mono" style={{ fontSize: 12, marginTop: 3, color: 'var(--text-muted)' }}>
@@ -721,8 +912,8 @@ export const DualDematCockpit: React.FC<Props> = ({
                   </strong>
                 </div>
                 <div className="split-row">
-                  <span className="split-row-label">Est. Tax (20.8% / Sec 70)</span>
-                  <span className="mono">{inr(dual.pan_tax?.est_pan_stcg_tax_inr ?? combined.radar_tax_inr, 2)}</span>
+                  <span className="split-row-label">Buyback Est. Tax (20.8%)</span>
+                  <span className="mono">{inr(combined.radar_tax_inr, 2)}</span>
                 </div>
                 <div className="split-row">
                   <span className="split-row-label">Deals Tracked</span>
@@ -838,10 +1029,14 @@ export const DualDematCockpit: React.FC<Props> = ({
 
                       <div className="opp-card-footer">
                         {isLogged ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--emerald)' }}>
-                            <CheckCircle2 size={14} />
-                            <span>Active in Account 2 · Settle or void under Holdings</span>
-                          </div>
+                          <button
+                            type="button"
+                            className="btn opp-cta-btn"
+                            style={{ color: 'var(--emerald)', borderColor: 'rgba(52, 211, 153, 0.35)' }}
+                            onClick={() => onNavigate?.('positions')}
+                          >
+                            <CheckCircle2 size={14} /> Manage in Holdings →
+                          </button>
                         ) : !canFund ? (
                           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                             Waiting for Account 1 idle cash ({inr(effectiveArbPool)} available) — V5A Core equities stay untouched.
@@ -940,43 +1135,55 @@ export const DualDematCockpit: React.FC<Props> = ({
                 <span className="badge badge-pod2">Sell Unaccepted Shares Immediately on Return</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {demat2.active_deals.map((d) => (
-                  <div key={d.deal_id} className="m-row" style={{ flexWrap: 'wrap', gap: 10, padding: '12px 14px', background: 'rgba(255,255,255,0.02)', borderRadius: 10, border: '1px solid var(--border)' }}>
-                    <div>
-                      <strong className="mono">{d.symbol}</strong>{' '}
-                      <span className="badge">{d.deal_type === 'TENDER_BUYBACK' ? 'BUYBACK' : 'DEMERGER'}</span>
-                      <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                        {d.qty} shares @ {inr(d.buy_price, 2)} = {inr(d.deployed_inr)} · Ex-Date: {d.ex_date}
-                        {d.offer_price ? ` · Offer: ${inr(d.offer_price, 2)}` : ''}
-                      </div>
-                      {d.fy_boundary_warning && (
-                        <div style={{ fontSize: 11, color: 'var(--amber)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <AlertTriangle size={12} /> Crosses March 31 tax year — sell unaccepted shares before Mar 31.
+                {demat2.active_deals.map((d) => {
+                  const exPassed = Boolean(d.ex_date && todayIst >= d.ex_date);
+                  const daysSinceEx = exPassed
+                    ? Math.max(0, Math.round((new Date(todayIst).getTime() - new Date(d.ex_date).getTime()) / 86_400_000))
+                    : 0;
+                  const phaseLabel = exPassed
+                    ? `Ex-Date +${daysSinceEx}d · Tender on Console & Sell Unaccepted at 09:15`
+                    : `Pre-Ex-Date · Hold through ${d.ex_date} for Record Date`;
+                  return (
+                    <div key={d.deal_id} className="m-row" style={{ flexWrap: 'wrap', gap: 10, padding: '12px 14px', background: 'rgba(255,255,255,0.02)', borderRadius: 10, border: '1px solid var(--border)' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong className="mono">{d.symbol}</strong>
+                          <span className="badge badge-pod2">Tender Buyback</span>
+                          <span className={`badge ${exPassed ? 'badge-liq' : ''}`}>{phaseLabel}</span>
                         </div>
-                      )}
+                        <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
+                          {d.qty} shares @ {inr(d.buy_price, 2)} = {inr(d.deployed_inr)} · Ex-Date: {d.ex_date}
+                          {d.offer_price ? ` · Offer: ${inr(d.offer_price, 2)}` : ''}
+                        </div>
+                        {d.fy_boundary_warning && (
+                          <div style={{ fontSize: 11, color: 'var(--amber)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <AlertTriangle size={12} /> Crosses March 31 tax year — sell unaccepted shares before Mar 31.
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => {
+                            setSettlingDeal(d);
+                            setAccQty('');
+                            setAccPrice(d.offer_price ? String(d.offer_price) : '');
+                            setUnaccPrice('');
+                          }}
+                        >
+                          <CheckCircle2 size={13} /> Settle &amp; Return Cash
+                        </button>
+                        <button
+                          className={`btn ${confirmVoidId === d.deal_id ? 'btn-danger' : ''}`}
+                          disabled={submitting}
+                          onClick={() => handleVoidDeal(d.deal_id)}
+                        >
+                          {confirmVoidId === d.deal_id ? 'Tap to Confirm Void' : 'Void'}
+                        </button>
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => {
-                          setSettlingDeal(d);
-                          setAccQty(String(Math.round(d.qty * 0.5)));
-                          setAccPrice(String(d.offer_price || d.buy_price));
-                          setUnaccPrice(String((d.buy_price * 0.95).toFixed(2)));
-                        }}
-                      >
-                        <CheckCircle2 size={13} /> Settle &amp; Return Cash
-                      </button>
-                      <button
-                        className={`btn ${confirmVoidId === d.deal_id ? 'btn-danger' : ''}`}
-                        disabled={submitting}
-                        onClick={() => handleVoidDeal(d.deal_id)}
-                      >
-                        {confirmVoidId === d.deal_id ? 'Tap to Confirm Void' : 'Void'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1263,36 +1470,60 @@ export const DualDematCockpit: React.FC<Props> = ({
             </div>
           </section>
 
-          {(cash_transfers || []).length > 0 && (
-            <section className="card">
-              <div className="card-header">
-                <div className="card-title">Inter-Account Cash Transfers ({cash_transfers!.length})</div>
-                <span className="split-tag">Demat 1 ⇄ Bank ⇄ Demat 2</span>
+          <section className="card">
+            <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <div className="card-title">Inter-Account Cash Transfers ({(cash_transfers || []).length})</div>
+              <button type="button" className="btn btn-primary" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => setShowTransferForm(true)}>
+                + Record Transfer
+              </button>
+            </div>
+            {(cash_transfers || []).length === 0 ? (
+              <div style={{ padding: '12px 0 4px', fontSize: 12.5, color: 'var(--text-muted)' }}>
+                No Demat 1 ⇄ Bank ⇄ Demat 2 transfers recorded yet. Log transfers here to keep daily cash reconciliation auditable.
               </div>
-              <div className="table-wrap" style={{ marginTop: 8 }}>
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Direction</th>
-                      <th className="num">Amount</th>
-                      <th>Note</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cash_transfers!.map((xf) => (
-                      <tr key={xf.transfer_id}>
-                        <td className="mono">{xf.date}</td>
-                        <td className="mono">{xf.direction}</td>
-                        <td className="num mono">{inr(xf.amount_inr, 2)}</td>
-                        <td style={{ color: 'var(--text-muted)' }}>{xf.note || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
+            ) : (
+              <>
+                <div className="desktop-table" style={{ marginTop: 8 }}>
+                  <div className="table-wrap">
+                    <table className="tbl">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Direction</th>
+                          <th className="num">Amount</th>
+                          <th>Note</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cash_transfers!.map((xf) => (
+                          <tr key={xf.transfer_id}>
+                            <td className="mono">{xf.date}</td>
+                            <td className="mono">{xf.direction}</td>
+                            <td className="num mono">{inr(xf.amount_inr, 2)}</td>
+                            <td style={{ color: 'var(--text-muted)' }}>{xf.note || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div className="mobile-cards" style={{ marginTop: 10 }}>
+                  {cash_transfers!.map((xf) => (
+                    <div key={xf.transfer_id} className="m-card">
+                      <div className="m-row">
+                        <strong className="mono" style={{ fontSize: 12.5 }}>{xf.direction.replace(/_/g, ' ')}</strong>
+                        <strong className="mono">{inr(xf.amount_inr, 2)}</strong>
+                      </div>
+                      <div className="m-row" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                        <span className="mono">{xf.date}</span>
+                        <span>{xf.note || '—'}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
 
           <section className="card">
             <div className="card-header">

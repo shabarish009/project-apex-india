@@ -75,7 +75,9 @@ export const App: React.FC = () => {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [tokenInput, setTokenInput] = useState('');
+  const [connectingKite, setConnectingKite] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [blotterFilter, setBlotterFilter] = useState('');
   const [portfolioTab, setPortfolioTab] = useState<'open' | 'closed'>('open');
   const [ledgerTab, setLedgerTab] = useState<'all' | 'cnc' | 'mtf'>('all');
@@ -88,7 +90,11 @@ export const App: React.FC = () => {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 4000);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4000);
   };
 
   const fetchState = useCallback(async () => {
@@ -195,19 +201,30 @@ export const App: React.FC = () => {
 
   const handleKiteToken = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tokenInput.trim()) return;
-    const r = await fetch('/api/kite_token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ request_token: tokenInput.trim() }),
-    });
-    const j = await r.json();
-    if (j.ok) {
-      setTokenInput('');
-      showToast('Kite Connect authenticated for today!');
-      await fetchState();
-    } else {
-      showToast(`Kite auth failed: ${j.error}`);
+    if (!tokenInput.trim() || connectingKite) return;
+    setConnectingKite(true);
+    try {
+      const r = await fetch('/api/kite_token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request_token: tokenInput.trim() }),
+      });
+      if (r.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
+      const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+      if (j.ok) {
+        setTokenInput('');
+        showToast('Kite Connect authenticated for today!');
+        await fetchState();
+      } else {
+        showToast(`Kite auth failed: ${j.error}`);
+      }
+    } catch {
+      showToast('Network error connecting Kite.');
+    } finally {
+      setConnectingKite(false);
     }
   };
 
@@ -595,6 +612,8 @@ export const App: React.FC = () => {
                 refreshNonce={refreshNonce}
                 onSelectHolding={setSelectedHolding}
                 onSelectTrack={selectShadowTrack}
+                onNavigate={setView}
+                onDualMutated={fetchState}
                 onToast={showToast}
               />
             </>
@@ -1132,9 +1151,11 @@ export const App: React.FC = () => {
                         <ExternalLink size={14} /> Open Zerodha Kite Login
                       </a>
                     )}
-                    <form onSubmit={handleKiteToken} style={{ display: 'flex', gap: 8 }}>
-                      <input className="input" placeholder="Paste redirect URL or token…" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} />
-                      <button className="btn btn-primary" type="submit">Connect</button>
+                    <form onSubmit={handleKiteToken} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <input className="input" style={{ flex: '1 1 200px' }} placeholder="Paste redirect URL or token…" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} disabled={connectingKite} />
+                      <button className="btn btn-primary" type="submit" disabled={connectingKite || !tokenInput.trim()}>
+                        {connectingKite ? 'Connecting…' : 'Connect'}
+                      </button>
                     </form>
                   </div>
 
@@ -1263,7 +1284,13 @@ export const App: React.FC = () => {
       />
 
       <PositionDrawer
-        holding={selectedHolding}
+        holding={
+          selectedHolding
+            ? ((appMode === 'dual' ? data?.tracks.V5A_CORE?.holdings : activeTrack?.holdings) || []).find(
+                (h) => h.symbol === selectedHolding.symbol && h.pod === selectedHolding.pod,
+              ) || selectedHolding
+            : null
+        }
         navInr={(appMode === 'dual' ? data?.tracks.V5A_CORE?.nav_inr : activeTrack?.nav_inr) || 0}
         blotter={(data?.blotter || []).filter((b) => b.track === (appMode === 'dual' ? 'V5A_CORE' : track))}
         onClose={() => setSelectedHolding(null)}

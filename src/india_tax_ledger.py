@@ -81,15 +81,15 @@ def infer_tax_asset_class(symbol: str, is_equity_stt: bool = True) -> str:
     """
     Deterministic tax asset class inference:
       - EQUITY_STT              : STT-paid NSE equities & equity ETFs (Sec 111A / 112A)
-      - SPECIFIED_DEBT_MF_50AA  : Liquid/TREPS/debt ETFs like LIQUIDCASE, LIQUIDBEES (Sec 50AA slab)
-      - GOLD_ETF                : Domestic Gold ETFs like GOLDBEES (Gold ETF LTCG/slab rules)
+      - GOLD_ETF                : Domestic Gold ETFs like GOLDBEES, GOLDCASE, GOLDSHARE, SETFGOLD
+      - SPECIFIED_DEBT_MF_50AA  : Liquid/TREPS/debt/international ETFs (Sec 50AA slab)
     """
     if is_equity_stt:
         return "EQUITY_STT"
     sym_u = str(symbol or "").strip().upper()
-    if sym_u.startswith("LIQUID"):
-        return "SPECIFIED_DEBT_MF_50AA"
-    return "GOLD_ETF"
+    if sym_u in {"GOLDBEES", "GOLDCASE", "GOLDSHARE", "SETFGOLD", "HDFCGOLD", "ICICIGOLD"} or "GOLD" in sym_u:
+        return "GOLD_ETF"
+    return "SPECIFIED_DEBT_MF_50AA"
 
 
 @dataclass
@@ -180,6 +180,11 @@ class IndiaFIFOTaxLedger:
             lot = q[0]
             take = min(rem, lot.qty)
             h_days = int((sell_dt - lot.buy_date).days)
+            if h_days < 0:
+                raise ValueError(
+                    f"Invalid FIFO sell date for {symbol}: sell_date={sell_dt.date()} precedes buy_date={lot.buy_date.date()}"
+                )
+            is_ltcg_12m = bool(sell_dt > (lot.buy_date + pd.DateOffset(months=12)))
             pnl = take * (float(price) - lot.buy_price)
             ac = getattr(lot, "tax_asset_class", None) or infer_tax_asset_class(symbol, is_equity_stt=lot.is_equity_stt)
             if ac == "SPECIFIED_DEBT_MF_50AA":
@@ -189,8 +194,8 @@ class IndiaFIFOTaxLedger:
                 if self.use_historical_rates:
                     bucket, _ = classify_gold_etf_bucket(sell_dt, h_days)
                 else:
-                    bucket = "GOLD_LTCG" if h_days > 365 else "SLAB_NON_EQUITY"
-            elif h_days > 365:
+                    bucket = "GOLD_LTCG_125" if is_ltcg_12m else "SLAB_NON_EQUITY"
+            elif is_ltcg_12m:
                 bucket = "LTCG_112A"
             else:
                 bucket = "STCG_111A"

@@ -18,12 +18,14 @@ Enforces all institutional guardrails:
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from src.apex_india_virtual_broker import IST, VP_DIR, _atomic_write_text
 from src.nse_holidays import is_nse_trading_day
@@ -36,9 +38,36 @@ from src.special_situations_radar import (
 )
 
 DUAL_DEMAT_STATE_PATH = VP_DIR / "dual_demat_2d_state.json"
+LIFECYCLE_ALERTS_SEEN_PATH = VP_DIR / "dual_demat_lifecycle_alerts_seen.json"
 SEBI_PAN_HARD_LIMIT_INR = 200_000.0
 PAN_SAFETY_BUFFER_INR = 195_000.0  # ₹5k buffer against pre-record-date rallies
 ARB_MF_ANNUAL_YIELD = 0.0685       # 6.85% p.a. opportunity cost while capital is in Demat 2 transit
+VALID_FUNDING_SOURCES = frozenset({"DEMAT1_ARB_MF", "DEMAT1_POD2_YIELD", "BANK_SETTLED_CASH"})
+
+
+@contextmanager
+def advisory_file_lock(target_path: Path) -> Iterator[None]:
+    """Cross-process exclusive advisory flock on a sibling .lock file for atomic Read-Modify-Write."""
+    lock_path = target_path.parent / f"{target_path.name}.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _indian_fy_date(d: dt.date) -> str:
+    start_yr = d.year if d.month >= 4 else d.year - 1
+    return f"FY{start_yr}-{(start_yr + 1) % 100:02d}"
+
+
+def _require_finite_float(val: Any, name: str) -> float:
+    f = float(val)
+    if not math.isfinite(f):
+        raise ValueError(f"{name} must be a finite number")
+    return f
 
 
 def _subtract_nse_trading_days(ref_dt: dt.date, n_days: int = 4) -> dt.date:
@@ -173,11 +202,7 @@ def compute_pan_safe_buyback_cap(
             t2_redeem_by = redeem_dt.isoformat()
             redeem_window_missed = today_ist > redeem_dt
             est_settle = ex_dt + dt.timedelta(days=int(lockup_days))
-            # Check if Ex-Date is in Feb/Mar and settlement crosses March 31
-            if ex_dt.month in (2, 3) and est_settle.month >= 4 and est_settle.year == ex_dt.year:
-                fy_boundary_warning = True
-            elif ex_dt.month == 3 and est_settle.day <= 15 and est_settle.month == 4:
-                fy_boundary_warning = True
+            fy_boundary_warning = _indian_fy_date(ex_dt) != _indian_fy_date(est_settle)
         except ValueError:
             pass
 
@@ -217,89 +242,102 @@ def record_dual_demat_deal(
     demat1_holdings: list[dict[str, Any]] | None = None,
     state_path: Path = DUAL_DEMAT_STATE_PATH,
     available_cash_inr: float | None = None,
+    disallow_past_ex_date: bool = False,
 ) -> dict[str, Any]:
-    """Log a new paper/tracking Radar deal with strict symbol, date, spread, idle-cash, and PAN-level ₹2L validation."""
+    """Log a new paper/tracking Radar deal with strict symbol, date, spread, finite-number, idle-cash, and PAN-level ₹2L validation."""
     import re
 
     sym_u = (symbol or "").strip().upper()
     if not sym_u or not re.fullmatch(r"[A-Z0-9&\-]{1,20}", sym_u):
         raise ValueError("Valid NSE symbol is required (letters/numbers only, e.g. TCS)")
-    if qty <= 0 or buy_price <= 0:
+    buy_px = _require_finite_float(buy_price, "buy_price")
+    qty_i = int(qty)
+    if qty_i <= 0 or buy_px <= 0:
         raise ValueError("Quantity and buy price must be positive")
     dtype = (deal_type or "TENDER_BUYBACK").strip().upper()
     if dtype not in ("TENDER_BUYBACK", "DEMERGER_SPINOFF"):
         raise ValueError("deal_type must be TENDER_BUYBACK or DEMERGER_SPINOFF")
+    fsrc = str(funding_source or "DEMAT1_ARB_MF").strip().upper()
+    if fsrc not in VALID_FUNDING_SOURCES:
+        raise ValueError(f"funding_source must be one of {sorted(VALID_FUNDING_SOURCES)}")
     ex_str = normalize_nse_date(ex_date)[:10]
     try:
-        dt.date.fromisoformat(ex_str)
+        ex_dt = dt.date.fromisoformat(ex_str)
     except ValueError as exc:
         raise ValueError("Valid Ex-Date (YYYY-MM-DD) is required") from exc
-    if dtype == "TENDER_BUYBACK" and offer_price is not None and float(offer_price) <= float(buy_price):
+    now_ist = dt.datetime.now(IST)
+    if disallow_past_ex_date and ex_dt < now_ist.date():
+        raise ValueError(f"Ex-Date ({ex_str}) has already passed (today is {now_ist.date().isoformat()})")
+
+    offer_px = _require_finite_float(offer_price, "offer_price") if offer_price is not None else None
+    if dtype == "TENDER_BUYBACK" and offer_px is not None and offer_px <= buy_px:
         raise ValueError("Tender Buyback Offer Price must be higher than Buy Price")
-    if est_acceptance is not None and not (0.0 <= float(est_acceptance) <= 1.0):
+    est_acc = _require_finite_float(est_acceptance, "est_acceptance") if est_acceptance is not None else None
+    if est_acc is not None and not (0.0 <= est_acc <= 1.0):
         raise ValueError("Estimated acceptance must be between 0.0 and 1.0")
 
-    deployed_inr = round(qty * buy_price, 2)
-    if available_cash_inr is not None and deployed_inr > float(available_cash_inr) + 1.0:
+    deployed_inr = round(qty_i * buy_px, 2)
+    avail_cash = _require_finite_float(available_cash_inr, "available_cash_inr") if available_cash_inr is not None else None
+    if avail_cash is not None and deployed_inr > avail_cash + 1.0:
         raise ValueError(
-            f"Insufficient idle cash in Account 1! Available idle cash is ₹{float(available_cash_inr):,.2f}, "
+            f"Insufficient idle cash in Account 1! Available idle cash is ₹{avail_cash:,.2f}, "
             f"but this order requires ₹{deployed_inr:,.2f}. Never force-sell V5A Core equities to fund a buyback."
         )
 
-    state = load_dual_demat_state(state_path)
-    existing_d2_sym_inr = sum(
-        float(d.get("deployed_inr") or 0.0)
-        for d in (state.get("active_deals") or [])
-        if str(d.get("symbol", "")).strip().upper() == sym_u
-    )
-    pan_check = compute_pan_safe_buyback_cap(
-        sym_u,
-        buy_price,
-        demat1_holdings or [],
-        ex_date=ex_str,
-        available_cash_inr=available_cash_inr,
-        existing_d2_symbol_inr=existing_d2_sym_inr,
-    )
-    total_pan_inr = deployed_inr + pan_check["demat1_overlap_inr"] + existing_d2_sym_inr
-    if dtype == "TENDER_BUYBACK" and total_pan_inr >= SEBI_PAN_HARD_LIMIT_INR:
-        raise ValueError(
-            f"PAN-level SEBI ₹2,00,000 limit breached! Demat 1 holds ₹{pan_check['demat1_overlap_inr']:,.0f} "
-            f"+ existing Demat 2 ₹{existing_d2_sym_inr:,.0f} + new ₹{deployed_inr:,.0f} >= ₹2,00,000."
+    with advisory_file_lock(state_path):
+        state = load_dual_demat_state(state_path)
+        existing_d2_sym_inr = sum(
+            float(d.get("deployed_inr") or 0.0)
+            for d in (state.get("active_deals") or [])
+            if str(d.get("symbol", "")).strip().upper() == sym_u
         )
-    now_ist = dt.datetime.now(IST)
-    deal_id = f"D2-{sym_u}-{now_ist.strftime('%Y%m%d%H%M%S%f')}"
-    deal = {
-        "deal_id": deal_id,
-        "symbol": sym_u,
-        "deal_type": dtype,
-        "qty": int(qty),
-        "buy_price": round(float(buy_price), 2),
-        "deployed_inr": deployed_inr,
-        "offer_price": round(float(offer_price), 2) if offer_price else None,
-        "est_acceptance": round(float(est_acceptance), 4) if est_acceptance is not None else None,
-        "ex_date": ex_str,
-        "entry_date": now_ist.date().isoformat(),
-        "funding_source": funding_source,
-        "demat1_overlap_inr": pan_check["demat1_overlap_inr"],
-        "fy_boundary_warning": pan_check["fy_boundary_warning"],
-        "status": "OPEN",
-    }
-    state["active_deals"].append(deal)
-    _append_blotter_entry(
-        state,
-        {
-            "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-            "action": "OPEN_DEAL",
+        pan_check = compute_pan_safe_buyback_cap(
+            sym_u,
+            buy_px,
+            demat1_holdings or [],
+            ex_date=ex_str,
+            available_cash_inr=avail_cash,
+            existing_d2_symbol_inr=existing_d2_sym_inr,
+        )
+        total_pan_inr = deployed_inr + pan_check["demat1_overlap_inr"] + existing_d2_sym_inr
+        if dtype == "TENDER_BUYBACK" and total_pan_inr >= SEBI_PAN_HARD_LIMIT_INR:
+            raise ValueError(
+                f"PAN-level SEBI ₹2,00,000 limit breached! Demat 1 holds ₹{pan_check['demat1_overlap_inr']:,.0f} "
+                f"+ existing Demat 2 ₹{existing_d2_sym_inr:,.0f} + new ₹{deployed_inr:,.0f} >= ₹2,00,000."
+            )
+        deal_id = f"D2-{sym_u}-{now_ist.strftime('%Y%m%d%H%M%S%f')}"
+        deal = {
             "deal_id": deal_id,
             "symbol": sym_u,
             "deal_type": dtype,
-            "qty": int(qty),
-            "price_inr": round(float(buy_price), 2),
-            "amount_inr": deployed_inr,
-        },
-    )
-    save_dual_demat_state(state, state_path)
-    return deal
+            "qty": qty_i,
+            "buy_price": round(buy_px, 2),
+            "deployed_inr": deployed_inr,
+            "offer_price": round(offer_px, 2) if offer_px is not None else None,
+            "est_acceptance": round(est_acc, 4) if est_acc is not None else None,
+            "ex_date": ex_str,
+            "entry_date": now_ist.date().isoformat(),
+            "funding_source": fsrc,
+            "demat1_overlap_inr": pan_check["demat1_overlap_inr"],
+            "fy_boundary_warning": pan_check["fy_boundary_warning"],
+            "status": "OPEN",
+        }
+        state["active_deals"].append(deal)
+        _append_blotter_entry(
+            state,
+            {
+                "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "action": "OPEN_DEAL",
+                "deal_id": deal_id,
+                "symbol": sym_u,
+                "deal_type": dtype,
+                "qty": qty_i,
+                "price_inr": round(buy_px, 2),
+                "amount_inr": deployed_inr,
+            },
+        )
+        save_dual_demat_state(state, state_path)
+        return deal
 
 
 def void_dual_demat_deal(
@@ -308,26 +346,27 @@ def void_dual_demat_deal(
     state_path: Path = DUAL_DEMAT_STATE_PATH,
 ) -> dict[str, Any]:
     """Cancel/void a mistakenly logged open deal while preserving a SHA-256 VOID_DEAL audit record."""
-    state = load_dual_demat_state(state_path)
-    idx = next((i for i, d in enumerate(state["active_deals"]) if d.get("deal_id") == deal_id), None)
-    if idx is None:
-        raise ValueError(f"Active deal '{deal_id}' not found")
-    deal = state["active_deals"].pop(idx)
-    deal["status"] = "VOIDED"
-    _append_blotter_entry(
-        state,
-        {
-            "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-            "action": "VOID_DEAL",
-            "deal_id": deal_id,
-            "symbol": deal["symbol"],
-            "qty": int(deal.get("qty") or 0),
-            "amount_inr": float(deal.get("deployed_inr") or 0.0),
-            "reason": str(reason or "USER_VOID")[:80],
-        },
-    )
-    save_dual_demat_state(state, state_path)
-    return deal
+    with advisory_file_lock(state_path):
+        state = load_dual_demat_state(state_path)
+        idx = next((i for i, d in enumerate(state["active_deals"]) if d.get("deal_id") == deal_id), None)
+        if idx is None:
+            raise ValueError(f"Active deal '{deal_id}' not found")
+        deal = state["active_deals"].pop(idx)
+        deal["status"] = "VOIDED"
+        _append_blotter_entry(
+            state,
+            {
+                "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "action": "VOID_DEAL",
+                "deal_id": deal_id,
+                "symbol": deal["symbol"],
+                "qty": int(deal.get("qty") or 0),
+                "amount_inr": float(deal.get("deployed_inr") or 0.0),
+                "reason": str(reason or "USER_VOID")[:80],
+            },
+        )
+        save_dual_demat_state(state, state_path)
+        return deal
 
 
 def settle_dual_demat_deal(
@@ -340,72 +379,91 @@ def settle_dual_demat_deal(
 ) -> dict[str, Any]:
     """
     Settle an open Radar deal (accepted shares + immediate morning exit of unaccepted shares),
-    compute Post-Budget 2026 20.8% STCG on net profit, and return principal + net profit.
+    compute Post-Budget 2026 20.8% STCG on net profit, persist accrued Arb MF opportunity drag,
+    and return principal + net profit.
     """
-    state = load_dual_demat_state(state_path)
-    idx = next((i for i, d in enumerate(state["active_deals"]) if d.get("deal_id") == deal_id), None)
-    if idx is None:
-        raise ValueError(f"Active deal '{deal_id}' not found")
+    acc_px = _require_finite_float(accepted_price, "accepted_price")
+    unacc_px = _require_finite_float(unaccepted_exit_price, "unaccepted_exit_price")
+    chg = _require_finite_float(charges_inr, "charges_inr")
 
-    deal = state["active_deals"][idx]
-    total_qty = int(deal["qty"])
-    acc_q = int(accepted_qty)
-    if acc_q < 0 or acc_q > total_qty:
-        raise ValueError(f"accepted_qty ({acc_q}) must be between 0 and {total_qty}")
-    unacc_q = total_qty - acc_q
-    if float(accepted_price) < 0 or float(unaccepted_exit_price) < 0 or float(charges_inr) < 0:
-        raise ValueError("Settlement prices and charges must be non-negative")
-    if acc_q > 0 and float(accepted_price) <= 0:
-        raise ValueError("Accepted Offer Price must be positive when accepted_qty > 0")
-    if unacc_q > 0 and float(unaccepted_exit_price) <= 0:
-        raise ValueError("Unaccepted Exit Price must be positive when unaccepted shares > 0")
-    deal = state["active_deals"].pop(idx)
+    with advisory_file_lock(state_path):
+        state = load_dual_demat_state(state_path)
+        idx = next((i for i, d in enumerate(state["active_deals"]) if d.get("deal_id") == deal_id), None)
+        if idx is None:
+            raise ValueError(f"Active deal '{deal_id}' not found")
 
-    gross_proceeds = acc_q * float(accepted_price) + unacc_q * float(unaccepted_exit_price)
-    net_pre_tax_pnl = gross_proceeds - float(deal["deployed_inr"]) - float(charges_inr)
-    tax_inr = round(max(0.0, net_pre_tax_pnl) * POST_BUDGET_2026_STCG_RATE, 2)
-    net_post_tax_pnl = round(net_pre_tax_pnl - tax_inr, 2)
-    returned_to_demat1_inr = round(float(deal["deployed_inr"]) + net_post_tax_pnl, 2)
+        deal = state["active_deals"][idx]
+        total_qty = int(deal["qty"])
+        acc_q = int(accepted_qty)
+        if acc_q < 0 or acc_q > total_qty:
+            raise ValueError(f"accepted_qty ({acc_q}) must be between 0 and {total_qty}")
+        unacc_q = total_qty - acc_q
+        if acc_px < 0 or unacc_px < 0 or chg < 0:
+            raise ValueError("Settlement prices and charges must be non-negative")
+        if acc_q > 0 and acc_px <= 0:
+            raise ValueError("Accepted Offer Price must be positive when accepted_qty > 0")
+        if unacc_q > 0 and unacc_px <= 0:
+            raise ValueError("Unaccepted Exit Price must be positive when unaccepted shares > 0")
+        deal = state["active_deals"].pop(idx)
 
-    settled = dict(deal)
-    settled.update(
-        {
-            "status": "SETTLED",
-            "settled_date": dt.datetime.now(IST).date().isoformat(),
-            "accepted_qty": acc_q,
-            "unaccepted_qty": unacc_q,
-            "accepted_price": round(float(accepted_price), 2),
-            "unaccepted_exit_price": round(float(unaccepted_exit_price), 2),
-            "charges_inr": round(float(charges_inr), 2),
-            "pre_tax_pnl_inr": round(net_pre_tax_pnl, 2),
-            "tax_inr": tax_inr,
-            "net_post_tax_pnl_inr": net_post_tax_pnl,
-            "returned_to_demat1_inr": returned_to_demat1_inr,
-        }
-    )
-    state["settled_deals"].insert(0, settled)
-    state["total_radar_net_profit_inr"] = round(
-        float(state.get("total_radar_net_profit_inr") or 0.0) + net_post_tax_pnl, 2
-    )
-    state["total_radar_tax_inr"] = round(
-        float(state.get("total_radar_tax_inr") or 0.0) + tax_inr, 2
-    )
-    _append_blotter_entry(
-        state,
-        {
-            "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-            "action": "SETTLE_DEAL",
-            "deal_id": deal_id,
-            "symbol": deal["symbol"],
-            "accepted_qty": acc_q,
-            "unaccepted_qty": unacc_q,
-            "net_post_tax_pnl_inr": net_post_tax_pnl,
-            "tax_inr": tax_inr,
-            "returned_to_demat1_inr": returned_to_demat1_inr,
-        },
-    )
-    save_dual_demat_state(state, state_path)
-    return settled
+        settled_dt = dt.datetime.now(IST).date()
+        try:
+            entry_dt = dt.date.fromisoformat(str(deal.get("entry_date") or settled_dt.isoformat())[:10])
+            hold_days = max(0, (settled_dt - entry_dt).days)
+        except ValueError:
+            hold_days = 0
+        settled_arb_drag = round(float(deal["deployed_inr"]) * ARB_MF_ANNUAL_YIELD * (hold_days / 365.0), 2)
+
+        gross_proceeds = acc_q * acc_px + unacc_q * unacc_px
+        net_pre_tax_pnl = gross_proceeds - float(deal["deployed_inr"]) - chg
+        tax_inr = round(max(0.0, net_pre_tax_pnl) * POST_BUDGET_2026_STCG_RATE, 2)
+        net_post_tax_pnl = round(net_pre_tax_pnl - tax_inr, 2)
+        returned_to_demat1_inr = round(float(deal["deployed_inr"]) + net_post_tax_pnl, 2)
+
+        settled = dict(deal)
+        settled.update(
+            {
+                "status": "SETTLED",
+                "settled_date": settled_dt.isoformat(),
+                "accepted_qty": acc_q,
+                "unaccepted_qty": unacc_q,
+                "accepted_price": round(acc_px, 2),
+                "unaccepted_exit_price": round(unacc_px, 2),
+                "charges_inr": round(chg, 2),
+                "settled_arb_drag_inr": settled_arb_drag,
+                "pre_tax_pnl_inr": round(net_pre_tax_pnl, 2),
+                "tax_inr": tax_inr,
+                "net_post_tax_pnl_inr": net_post_tax_pnl,
+                "returned_to_demat1_inr": returned_to_demat1_inr,
+            }
+        )
+        state["settled_deals"].insert(0, settled)
+        state["total_radar_net_profit_inr"] = round(
+            float(state.get("total_radar_net_profit_inr") or 0.0) + net_post_tax_pnl, 2
+        )
+        state["total_radar_tax_inr"] = round(
+            float(state.get("total_radar_tax_inr") or 0.0) + tax_inr, 2
+        )
+        state["total_settled_arb_drag_inr"] = round(
+            float(state.get("total_settled_arb_drag_inr") or 0.0) + settled_arb_drag, 2
+        )
+        _append_blotter_entry(
+            state,
+            {
+                "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "action": "SETTLE_DEAL",
+                "deal_id": deal_id,
+                "symbol": deal["symbol"],
+                "accepted_qty": acc_q,
+                "unaccepted_qty": unacc_q,
+                "net_post_tax_pnl_inr": net_post_tax_pnl,
+                "tax_inr": tax_inr,
+                "settled_arb_drag_inr": settled_arb_drag,
+                "returned_to_demat1_inr": returned_to_demat1_inr,
+            },
+        )
+        save_dual_demat_state(state, state_path)
+        return settled
 
 
 def _compute_transit_arb_drag_inr(active_deals: list[dict[str, Any]], as_of: dt.date) -> float:
@@ -435,53 +493,113 @@ def compute_pan_wide_tax_summary(
 ) -> dict[str, Any]:
     """
     PAN-wide unified tax summary across Demat 1 (V5A Core) + Demat 2 (Buybacks: accepted vs unaccepted
-    lots separated) applying Indian Income Tax Act Sec 70 intra-year STCL set-off against STCG.
+    lots separated) grouped strictly by Indian Financial Year (Sec 70 intra-year STCL set-off + Sec 74
+    forward-only STCL carry-forward; never carries losses backward across FYs).
     """
-    d1_stcg = sum(max(0.0, float(r.get("gross_stcg_inr") or 0.0)) for r in (v5a_tax_schedule or []))
-    d1_stcl = sum(abs(min(0.0, float(r.get("gross_stcg_inr") or 0.0))) for r in (v5a_tax_schedule or []))
+    fy_buckets: dict[str, dict[str, float]] = {}
 
-    d2_acc_gain = 0.0
-    d2_acc_loss = 0.0
-    d2_unacc_gain = 0.0
-    d2_unacc_loss = 0.0
+    def _bucket(fy: str) -> dict[str, float]:
+        return fy_buckets.setdefault(
+            fy,
+            {
+                "d1_stcg": 0.0,
+                "d1_stcl": 0.0,
+                "d2_acc_gain": 0.0,
+                "d2_acc_loss": 0.0,
+                "d2_unacc_gain": 0.0,
+                "d2_unacc_loss": 0.0,
+                "d2_charges": 0.0,
+            },
+        )
+
+    default_fy = _indian_fy_date(dt.datetime.now(IST).date())
+    for r in v5a_tax_schedule or []:
+        fy = str(r.get("fy") or default_fy)
+        b = _bucket(fy)
+        val = float(r.get("gross_stcg_inr") or 0.0)
+        if val >= 0:
+            b["d1_stcg"] += val
+        else:
+            b["d1_stcl"] += abs(val)
 
     for d in settled_deals or []:
+        s_date_raw = str(d.get("settled_date") or d.get("entry_date") or "")[:10]
+        try:
+            fy = _indian_fy_date(dt.date.fromisoformat(s_date_raw))
+        except ValueError:
+            fy = default_fy
+        b = _bucket(fy)
         buy_px = float(d.get("buy_price") or 0.0)
         acc_qty = int(d.get("accepted_qty") or 0)
         unacc_qty = int(d.get("unaccepted_qty") or 0)
         acc_px = float(d.get("accepted_price") or buy_px)
         unacc_px = float(d.get("unaccepted_exit_price") or buy_px)
+        chg = max(0.0, float(d.get("charges_inr") or 0.0))
+        b["d2_charges"] += chg
         acc_pnl = acc_qty * (acc_px - buy_px)
         unacc_pnl = unacc_qty * (unacc_px - buy_px)
         if acc_pnl >= 0:
-            d2_acc_gain += acc_pnl
+            b["d2_acc_gain"] += acc_pnl
         else:
-            d2_acc_loss += abs(acc_pnl)
+            b["d2_acc_loss"] += abs(acc_pnl)
         if unacc_pnl >= 0:
-            d2_unacc_gain += unacc_pnl
+            b["d2_unacc_gain"] += unacc_pnl
         else:
-            d2_unacc_loss += abs(unacc_pnl)
+            b["d2_unacc_loss"] += abs(unacc_pnl)
 
-    pan_gross_stcg = round(d1_stcg + d2_acc_gain + d2_unacc_gain, 2)
-    pan_gross_stcl = round(d1_stcl + d2_acc_loss + d2_unacc_loss, 2)
-    sec70_offset = round(min(pan_gross_stcg, pan_gross_stcl), 2)
-    net_taxable_stcg = round(max(0.0, pan_gross_stcg - sec70_offset), 2)
-    tax_saved_sec70 = round(sec70_offset * stcg_rate, 2)
-    est_pan_stcg_tax = round(net_taxable_stcg * stcg_rate, 2)
+    # Process FYs in strict chronological order (forward-only Sec 74 STCL carry-forward, zero carry-back)
+    cf_stcl = 0.0
+    tot_d1_stcg = tot_d1_stcl = tot_d2_acc_gain = tot_d2_unacc_loss = 0.0
+    tot_pan_stcg = tot_pan_stcl = tot_sec70_offset = tot_net_taxable = tot_tax = 0.0
+    by_fy: list[dict[str, Any]] = []
+
+    for fy in sorted(fy_buckets.keys()):
+        b = fy_buckets[fy]
+        fy_stcg = max(0.0, b["d1_stcg"] + b["d2_acc_gain"] + b["d2_unacc_gain"] - b["d2_charges"])
+        fy_stcl = b["d1_stcl"] + b["d2_acc_loss"] + b["d2_unacc_loss"]
+        avail_loss = fy_stcl + cf_stcl
+        offset = min(fy_stcg, avail_loss)
+        net_taxable = max(0.0, fy_stcg - offset)
+        cf_stcl = max(0.0, avail_loss - offset)
+        fy_tax = round(net_taxable * stcg_rate, 2)
+
+        tot_d1_stcg += b["d1_stcg"]
+        tot_d1_stcl += b["d1_stcl"]
+        tot_d2_acc_gain += b["d2_acc_gain"]
+        tot_d2_unacc_loss += b["d2_unacc_loss"]
+        tot_pan_stcg += fy_stcg
+        tot_pan_stcl += fy_stcl
+        tot_sec70_offset += offset
+        tot_net_taxable += net_taxable
+        tot_tax += fy_tax
+
+        by_fy.append(
+            {
+                "fy": fy,
+                "pan_gross_stcg_inr": round(fy_stcg, 2),
+                "pan_gross_stcl_inr": round(fy_stcl, 2),
+                "sec70_stcl_offset_inr": round(offset, 2),
+                "net_taxable_stcg_inr": round(net_taxable, 2),
+                "est_stcg_tax_inr": fy_tax,
+                "cf_stcl_eoy_inr": round(cf_stcl, 2),
+            }
+        )
 
     return {
-        "demat1_gross_stcg_inr": round(d1_stcg, 2),
-        "demat1_gross_stcl_inr": round(d1_stcl, 2),
-        "demat2_accepted_gain_inr": round(d2_acc_gain, 2),
-        "demat2_unaccepted_loss_inr": round(d2_unacc_loss, 2),
-        "pan_gross_stcg_inr": pan_gross_stcg,
-        "pan_gross_stcl_inr": pan_gross_stcl,
-        "sec70_stcl_offset_inr": sec70_offset,
-        "net_taxable_stcg_inr": net_taxable_stcg,
-        "est_pan_stcg_tax_inr": est_pan_stcg_tax,
-        "tax_saved_via_sec70_inr": tax_saved_sec70,
+        "demat1_gross_stcg_inr": round(tot_d1_stcg, 2),
+        "demat1_gross_stcl_inr": round(tot_d1_stcl, 2),
+        "demat2_accepted_gain_inr": round(tot_d2_acc_gain, 2),
+        "demat2_unaccepted_loss_inr": round(tot_d2_unacc_loss, 2),
+        "pan_gross_stcg_inr": round(tot_pan_stcg, 2),
+        "pan_gross_stcl_inr": round(tot_pan_stcl, 2),
+        "sec70_stcl_offset_inr": round(tot_sec70_offset, 2),
+        "net_taxable_stcg_inr": round(tot_net_taxable, 2),
+        "est_pan_stcg_tax_inr": round(tot_tax, 2),
+        "tax_saved_via_sec70_inr": round(tot_sec70_offset * stcg_rate, 2),
+        "cf_stcl_eoy_inr": round(cf_stcl, 2),
+        "by_fy": by_fy,
         "stcg_rate_assumption_pct": round(stcg_rate * 100.0, 2),
-        "scenario_note": "Scenario assumption: 20.8% STCG (20% + 4% cess, Post-Budget 2026); consult CA for final ITR.",
+        "scenario_note": "Scenario assumption: 20.8% STCG (20% + 4% cess, Post-Budget 2026), FY-grouped Sec 70/74; consult CA for final ITR.",
     }
 
 
@@ -496,27 +614,40 @@ def record_cash_transfer(
     d = str(direction or "").strip().upper()
     if d not in valid_dirs:
         raise ValueError(f"Transfer direction must be one of {valid_dirs}")
-    amt = round(float(amount_inr), 2)
+    amt = round(_require_finite_float(amount_inr, "amount_inr"), 2)
     if amt <= 0:
         raise ValueError("Transfer amount must be positive")
-    st = load_dual_demat_state(state_path)
-    now_ist = dt.datetime.now(IST)
-    entry = {
-        "transfer_id": f"XFER_{now_ist.strftime('%Y%m%d_%H%M%S_%f')}",
-        "date": now_ist.date().isoformat(),
-        "direction": d,
-        "amount_inr": amt,
-        "note": str(note or "")[:160],
-    }
-    st.setdefault("cash_transfers", []).append(entry)
-    save_dual_demat_state(st, state_path)
-    return entry
+    with advisory_file_lock(state_path):
+        st = load_dual_demat_state(state_path)
+        now_ist = dt.datetime.now(IST)
+        entry = {
+            "transfer_id": f"XFER_{now_ist.strftime('%Y%m%d_%H%M%S_%f')}",
+            "date": now_ist.date().isoformat(),
+            "direction": d,
+            "amount_inr": amt,
+            "note": str(note or "")[:160],
+        }
+        st.setdefault("cash_transfers", []).append(entry)
+        _append_blotter_entry(
+            st,
+            {
+                "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "action": "CASH_TRANSFER",
+                "deal_id": entry["transfer_id"],
+                "symbol": d,
+                "amount_inr": amt,
+                "note": entry["note"],
+            },
+        )
+        save_dual_demat_state(st, state_path)
+        return entry
 
 
 def build_dual_demat_state(
     api_state: dict[str, Any],
     state_path: Path = DUAL_DEMAT_STATE_PATH,
     radar_seen_path: Path = RADAR_SEEN_PATH,
+    as_of_date: dt.date | None = None,
 ) -> dict[str, Any]:
     """Assemble full Dual Demat (Dynamic 2D) cockpit payload from live V5A_CORE + Demat 2 ledger."""
     dual = load_dual_demat_state(state_path)
@@ -538,7 +669,7 @@ def build_dual_demat_state(
     )
 
     available_arb_pool = round(free_cash + arb_mf_val, 2)
-    today_ist = dt.datetime.now(IST).date()
+    today_ist = as_of_date or dt.datetime.now(IST).date()
     sip_active = _is_sip_window_approx(today_ist) or (pod2_val > 0)
 
     active_deals = dual.get("active_deals") or []
@@ -547,8 +678,11 @@ def build_dual_demat_state(
     radar_net_profit = float(dual.get("total_radar_net_profit_inr") or 0.0)
     radar_tax = float(dual.get("total_radar_tax_inr") or 0.0)
     transit_arb_drag = _compute_transit_arb_drag_inr(active_deals, today_ist)
+    settled_arb_drag = float(dual.get("total_settled_arb_drag_inr") or 0.0)
+    total_arb_drag = round(transit_arb_drag + settled_arb_drag, 2)
+    capital_overallocated = bool(capital_in_transit > 0 and available_arb_pool + 1.0 < capital_in_transit)
 
-    combined_nav = round(v5a_nav + radar_net_profit - transit_arb_drag, 2)
+    combined_nav = round(v5a_nav + radar_net_profit - total_arb_drag, 2)
     combined_pnl = round(combined_nav - v5a_start, 2)
     combined_ret_pct = round((combined_pnl / v5a_start) * 100.0, 2) if v5a_start > 0 else 0.0
     pan_tax = compute_pan_wide_tax_summary(v5a.get("tax_schedule") or [], settled_deals)
@@ -568,6 +702,14 @@ def build_dual_demat_state(
         ltp = float(ev.get("ltp") or 0.0)
         ex_iso = normalize_nse_date(ev.get("ex_date"))
         sym_deals = active_by_symbol.get(sym, [])
+        is_logged = len(sym_deals) > 0
+        # Prune expired unlogged events whose Ex-Date has already passed
+        if ex_iso and not is_logged:
+            try:
+                if dt.date.fromisoformat(ex_iso[:10]) < today_ist:
+                    continue
+            except ValueError:
+                pass
         existing_sym_inr = round(sum(float(d.get("deployed_inr") or 0.0) for d in sym_deals), 2)
         pan_info = compute_pan_safe_buyback_cap(
             sym,
@@ -587,7 +729,7 @@ def build_dual_demat_state(
                 "offer_price": ev.get("offer_price"),
                 "passed_gate": bool(ev.get("passed_gate", False)),
                 "seen_date": ev.get("seen_date") or "",
-                "already_logged": len(sym_deals) > 0,
+                "already_logged": is_logged,
                 "logged_deployed_inr": existing_sym_inr,
                 "logged_qty": sum(int(d.get("qty") or 0) for d in sym_deals),
                 "pan_check": pan_info,
@@ -605,6 +747,8 @@ def build_dual_demat_state(
             "total_return_pct": combined_ret_pct,
             "capital_in_transit_inr": capital_in_transit,
             "transit_arb_drag_inr": transit_arb_drag,
+            "total_arb_drag_inr": total_arb_drag,
+            "capital_overallocated": capital_overallocated,
             "radar_net_profit_inr": round(radar_net_profit, 2),
             "radar_tax_inr": round(radar_tax, 2),
             "advance_tax": compute_quarterly_advance_tax_info(today_ist),
@@ -636,3 +780,107 @@ def build_dual_demat_state(
         },
         "radar_opportunities": radar_opps,
     }
+
+
+def check_dual_demat_lifecycle_alerts(
+    today_ist: dt.date | None = None,
+    state_path: Path = DUAL_DEMAT_STATE_PATH,
+    radar_seen_path: Path = RADAR_SEEN_PATH,
+    alerts_seen_path: Path = LIFECYCLE_ALERTS_SEEN_PATH,
+) -> list[dict[str, str]]:
+    """
+    Generate deduplicated critical lifecycle alerts for the daemon:
+      1. T-4 Arb MF redemption deadline for upcoming qualifying buybacks
+      2. T-1 last day to buy before Ex-Date
+      3. Ex-Date passed on an active deal -> Tender on Broker Console & prepare 09:15 unaccepted exit
+      4. March 31 FY-boundary STCL harvest warning (active deal with fy_boundary_warning in March)
+      5. Quarterly Advance Tax countdown (<= 5 days remaining)
+    """
+    today = today_ist or dt.datetime.now(IST).date()
+    today_s = today.isoformat()
+    dual = load_dual_demat_state(state_path)
+    seen_opps = load_seen_events(radar_seen_path)
+
+    with advisory_file_lock(alerts_seen_path):
+        sent_map: dict[str, str] = {}
+        if alerts_seen_path.exists():
+            try:
+                raw = json.loads(alerts_seen_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    sent_map = raw
+            except Exception:
+                sent_map = {}
+
+        alerts: list[dict[str, str]] = []
+
+        def _emit(key: str, title: str, body: str) -> None:
+            if key in sent_map:
+                return
+            sent_map[key] = today_s
+            alerts.append({"key": key, "title": title, "message": f"*{title}*\n{body}"})
+
+        # 1 & 2: Upcoming buyback opportunities (T-4 Arb MF redeem & T-1 buy cutoff)
+        active_syms = {str(d.get("symbol") or "").upper() for d in (dual.get("active_deals") or [])}
+        for okey, ev in seen_opps.items():
+            sym = str(ev.get("symbol") or "").upper()
+            ex_iso = normalize_nse_date(ev.get("ex_date"))
+            if not sym or not ex_iso or sym in active_syms:
+                continue
+            try:
+                ex_dt = dt.date.fromisoformat(ex_iso[:10])
+            except ValueError:
+                continue
+            if ex_dt < today:
+                continue
+            redeem_dt = _subtract_nse_trading_days(ex_dt, 4)
+            buy_cutoff_dt = _subtract_nse_trading_days(ex_dt, 1)
+            if today == redeem_dt:
+                _emit(
+                    f"REDEEM_T4|{okey}|{today_s}",
+                    f"APEX-INDIA: Redeem Arbitrage MF Today ({sym})",
+                    f"`{sym}` Buyback Ex-Date is `{ex_iso}`.\nRedeem Arbitrage MF on Zerodha Coin today so T+2 bank cash clears before `{buy_cutoff_dt.isoformat()}`.",
+                )
+            elif today == buy_cutoff_dt:
+                _emit(
+                    f"BUY_T1|{okey}|{today_s}",
+                    f"APEX-INDIA: Last Day to Buy {sym} for Buyback",
+                    f"`{sym}` goes Ex-Buyback tomorrow (`{ex_iso}`).\nBuy within your Account 1 idle-cash & SEBI ₹1.85L PAN cap in Account 2 before `15:30 IST` today.",
+                )
+
+        # 3 & 4: Active Demat 2 deals (Ex-Date passed -> Tender / Unaccepted exit; Mar-31 FY warning)
+        for d in dual.get("active_deals") or []:
+            did = str(d.get("deal_id") or "")
+            sym = str(d.get("symbol") or "").upper()
+            ex_iso = str(d.get("ex_date") or "")[:10]
+            try:
+                ex_dt = dt.date.fromisoformat(ex_iso)
+            except ValueError:
+                continue
+            if today == ex_dt:
+                _emit(
+                    f"EX_DATE|{did}",
+                    f"APEX-INDIA: {sym} Ex-Buyback Today",
+                    f"`{sym}` (`{d.get('qty')} sh`) is Ex-Buyback today (`{ex_iso}`).\nWatch for Tender Window opening on your Account 2 Broker Console and prepare to sell 100% of unaccepted shares immediately upon demat credit.",
+                )
+            if d.get("fy_boundary_warning") and today.month == 3 and today.day >= 20:
+                _emit(
+                    f"MAR31_FY|{did}|{today.year}",
+                    f"APEX-INDIA: March 31 Tax Boundary Warning ({sym})",
+                    f"Active buyback `{sym}` crosses the March 31 FY boundary.\nSell unaccepted shares before March 31 if possible so STCL offsets same-year STCG under Section 70.",
+                )
+
+        # 5: Advance Tax countdown (<= 5 days)
+        adv = compute_quarterly_advance_tax_info(today)
+        if adv["days_remaining"] <= 5:
+            _emit(
+                f"ADV_TAX|{adv['next_due_date']}",
+                f"APEX-INDIA: Advance Tax Due in {adv['days_remaining']}d",
+                f"Quarterly Advance Tax `{adv['quarter_label']}` due on `{adv['next_due_date']}` (`{adv['cumulative_pct']}%` cumulative).",
+            )
+
+        if alerts:
+            # Keep last 200 alert keys
+            trimmed = dict(list(sent_map.items())[-200:])
+            _atomic_write_text(alerts_seen_path, json.dumps(trimmed, indent=2))
+        return alerts
+

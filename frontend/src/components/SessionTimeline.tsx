@@ -3,11 +3,11 @@ import { Clock } from 'lucide-react';
 
 const SLOTS = [
   { id: '06:05', label: 'API Reset', mins: 6 * 60 + 5 },
-  { id: '08:45', label: 'Auth Check', mins: 8 * 60 + 45 },
-  { id: '09:15', label: 'Pod 1 Open', mins: 9 * 60 + 15 },
-  { id: '09:20', label: 'Pod 3 Exit', mins: 9 * 60 + 20 },
-  { id: '15:20', label: 'VWAP & P3', mins: 15 * 60 + 20 },
-  { id: '19:00', label: 'EOD Sync', mins: 19 * 60 },
+  { id: '08:45', label: 'Auth & Alerts', mins: 8 * 60 + 45 },
+  { id: '09:15', label: 'Market Open', mins: 9 * 60 + 15 },
+  { id: '14:30', label: 'IPO ASBA', mins: 14 * 60 + 30 },
+  { id: '15:20', label: 'Rebalance', mins: 15 * 60 + 20 },
+  { id: '19:10', label: 'Buyback Radar', mins: 19 * 60 + 10 },
 ];
 
 export const SessionTimeline: React.FC = () => {
@@ -23,12 +23,12 @@ export const SessionTimeline: React.FC = () => {
     weekday: 'short',
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).formatToParts(now);
 
   const wd = istParts.find((p) => p.type === 'weekday')?.value || '';
   const isWeekend = wd === 'Sat' || wd === 'Sun';
-  const hh = Number(istParts.find((p) => p.type === 'hour')?.value || 0);
+  const hh = Number(istParts.find((p) => p.type === 'hour')?.value || 0) % 24;
   const mm = Number(istParts.find((p) => p.type === 'minute')?.value || 0);
   const curMins = hh * 60 + mm;
 

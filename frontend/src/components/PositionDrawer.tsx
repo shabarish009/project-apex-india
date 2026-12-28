@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import type { BlotterEntry, Holding } from '../types';
 
@@ -21,14 +21,30 @@ const podBadgeClass = (pod: string) => {
 };
 
 export const PositionDrawer: React.FC<Props> = ({ holding, navInr, blotter, onClose }) => {
+  useEffect(() => {
+    if (!holding) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [holding, onClose]);
+
   if (!holding) return null;
 
   const weightPct = navInr > 0 ? (holding.value_inr / navInr) * 100 : 0;
   const symU = holding.symbol.toUpperCase();
+  const podU = holding.pod.toUpperCase();
   const is50aa = symU.startsWith('LIQUID');
-  const isGold = symU === 'GOLDBEES';
-  const ltcgProgress = Math.min(100, (holding.holding_days / 365) * 100);
-  const daysLeft = Math.max(0, 365 - holding.holding_days);
+  const isGold = symU.includes('GOLD') || podU.includes('GOLD');
+  const LTCG_DAYS = 366;
+  const ltcgProgress = Math.min(100, (holding.holding_days / LTCG_DAYS) * 100);
+  const daysLeft = Math.max(0, LTCG_DAYS - holding.holding_days);
   const symFills = blotter.filter((b) => b.symbol === holding.symbol).slice(0, 12);
 
   const taxLabel = is50aa

@@ -78,18 +78,21 @@ def save_notification_prefs(
     update: dict[str, Any],
     path: Path = NOTIFICATION_PREFS_PATH,
 ) -> dict[str, Any]:
-    prefs = load_notification_prefs(path)
-    if isinstance(update.get("strategies"), dict):
-        for k in VALID_STRATEGIES:
-            if k in update["strategies"]:
-                prefs["strategies"][k] = bool(update["strategies"][k])
-    if isinstance(update.get("events"), dict):
-        for k in VALID_EVENTS:
-            if k in update["events"]:
-                prefs["events"][k] = bool(update["events"][k])
-    prefs["updated_utc"] = dt.datetime.now(dt.timezone.utc).isoformat()
-    _atomic_write_text(path, json.dumps(prefs, indent=2, sort_keys=True) + "\n")
-    return prefs
+    from src.dual_demat_2d import advisory_file_lock
+
+    with advisory_file_lock(path):
+        prefs = load_notification_prefs(path)
+        if isinstance(update.get("strategies"), dict):
+            for k in VALID_STRATEGIES:
+                if k in update["strategies"]:
+                    prefs["strategies"][k] = bool(update["strategies"][k])
+        if isinstance(update.get("events"), dict):
+            for k in VALID_EVENTS:
+                if k in update["events"]:
+                    prefs["events"][k] = bool(update["events"][k])
+        prefs["updated_utc"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        _atomic_write_text(path, json.dumps(prefs, indent=2, sort_keys=True) + "\n")
+        return prefs
 
 
 def should_notify(
@@ -99,6 +102,7 @@ def should_notify(
 ) -> bool:
     """Return True iff both the strategy and event_type are enabled in user prefs."""
     prefs = load_notification_prefs(path)
-    strat_ok = bool(prefs["strategies"].get(strategy, False))
+    norm_strat = "DUAL_2D" if strategy == "DYNAMIC_2D" else strategy
+    strat_ok = bool(prefs["strategies"].get(norm_strat, False))
     event_ok = bool(prefs["events"].get(event_type, True))
     return strat_ok and event_ok

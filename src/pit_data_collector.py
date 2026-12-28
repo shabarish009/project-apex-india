@@ -38,8 +38,8 @@ PIT_FEEDS: dict[str, str] = {
 }
 
 
-def _fetch_nse_feed(url: str, timeout: int = 12) -> list[dict[str, Any]]:
-    """Fetch an official NSE JSON feed with cookie warm-up; fails closed to []."""
+def _fetch_nse_feed(url: str, timeout: int = 12) -> tuple[list[dict[str, Any]], str]:
+    """Fetch an official NSE JSON feed with cookie warm-up; returns (rows, status)."""
     try:
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
         try:
@@ -52,15 +52,15 @@ def _fetch_nse_feed(url: str, timeout: int = 12) -> list[dict[str, Any]]:
         with opener.open(req, timeout=timeout) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
         if isinstance(raw, list):
-            return [r for r in raw if isinstance(r, dict)]
+            return ([r for r in raw if isinstance(r, dict)], "OK")
         if isinstance(raw, dict):
             for key in ("data", "rows", "records"):
                 val = raw.get(key)
                 if isinstance(val, list):
-                    return [r for r in val if isinstance(r, dict)]
-        return []
-    except Exception:
-        return []
+                    return ([r for r in val if isinstance(r, dict)], "OK")
+        return ([], "OK_EMPTY")
+    except Exception as exc:
+        return ([], f"ERROR:{type(exc).__name__}")
 
 
 def collect_daily_pit_snapshots(
@@ -72,6 +72,7 @@ def collect_daily_pit_snapshots(
     """
     Collect and archive today's immutable Point-in-Time regulatory snapshots.
     Each feed writes a single SHA-256 stamped JSON line to `<archive_dir>/<feed>_YYYY-MM.jsonl`.
+    Deduplicates same-day OK snapshots and tags WAF/timeout errors without poisoning the archive.
     """
     now_ist = dt.datetime.now(IST)
     now_utc = dt.datetime.now(dt.timezone.utc)
@@ -83,28 +84,47 @@ def collect_daily_pit_snapshots(
     archive_dir.mkdir(parents=True, exist_ok=True)
     counts: dict[str, int] = {}
     hashes: dict[str, str] = {}
+    statuses: dict[str, str] = {}
 
     for feed_name, url in PIT_FEEDS.items():
         if feeds_override is not None:
             rows = list(feeds_override.get(feed_name, []))
+            status = "OK"
         else:
-            rows = _fetch_nse_feed(url)
+            rows, status = _fetch_nse_feed(url)
 
         payload_bytes = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode("utf-8")
         digest = hashlib.sha256(payload_bytes).hexdigest()
         counts[feed_name] = len(rows)
         hashes[feed_name] = digest
+        statuses[feed_name] = status
+
+        out_file = archive_dir / f"{feed_name}_{ym}.jsonl"
+        already_ok_today = False
+        if out_file.exists():
+            try:
+                for ln in out_file.read_text(encoding="utf-8").splitlines():
+                    if not ln.strip():
+                        continue
+                    rec = json.loads(ln)
+                    if rec.get("date") == dstr and str(rec.get("fetch_status", "OK")).startswith("OK"):
+                        already_ok_today = True
+                        break
+            except Exception:
+                pass
+        if already_ok_today or status.startswith("ERROR:"):
+            continue
 
         entry = {
             "date": dstr,
             "feed": feed_name,
+            "fetch_status": status,
             "observed_as_of_ist": observed_ist,
             "retrieved_utc": retrieved_utc,
             "record_count": len(rows),
             "sha256": digest,
             "records": rows,
         }
-        out_file = archive_dir / f"{feed_name}_{ym}.jsonl"
         with out_file.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, sort_keys=True) + "\n")
 
@@ -115,6 +135,7 @@ def collect_daily_pit_snapshots(
         "retrieved_utc": retrieved_utc,
         "counts": counts,
         "hashes": hashes,
+        "statuses": statuses,
         "total_records": total_records,
     }
     log_operational_event(
