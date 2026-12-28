@@ -14,7 +14,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { ApiState, Holding, TrackKey, ViewKey } from './types';
-import { EquityChart } from './components/EquityChart';
+import { HeroPerformanceCanvas } from './components/HeroPerformanceCanvas';
 import { CommandPalette } from './components/CommandPalette';
 import { PositionDrawer } from './components/PositionDrawer';
 import { SessionTimeline } from './components/SessionTimeline';
@@ -564,7 +564,7 @@ export const App: React.FC = () => {
         </header>
 
         <main className="content">
-          {toast && <div className="pill pill-cyan" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>{toast}</div>}
+          {toast && <div className="floating-toast">{toast}</div>}
           {err && <div className="pill pill-err" style={{ alignSelf: 'flex-start', padding: '6px 12px' }}>Error: {err}</div>}
 
           {appMode === 'dual' && view !== 'system' ? (
@@ -589,10 +589,12 @@ export const App: React.FC = () => {
 
               <DualDematCockpit
                 activeView={view}
+                apiState={data}
                 v5aBlotter={(data?.blotter || []).filter((b) => b.track === 'V5A_CORE')}
                 navHistory={data?.nav_history || []}
                 refreshNonce={refreshNonce}
                 onSelectHolding={setSelectedHolding}
+                onSelectTrack={selectShadowTrack}
                 onToast={showToast}
               />
             </>
@@ -622,235 +624,219 @@ export const App: React.FC = () => {
                   </div>
                 </div>
               )}
-              {/* VIEW 1: OVERVIEW */}
+              {/* VIEW 1: OVERVIEW (MAGHAWON V3 OPEN CANVAS) */}
               {view === 'overview' && (
                 <>
-                  {/* Full-Width Hero NAV Card */}
-                  <section className="hero-card">
-                    <div className="hero-top">
+                  <HeroPerformanceCanvas
+                    title={
+                      track === 'APEX_LTCG_15'
+                        ? 'APEX-LTCG-15 · Quarterly 0× LTCG Core'
+                        : track === 'V5A_CORE'
+                          ? 'V5A Core · Single-Demat 0× Control'
+                          : 'Passive 80/20 · Buy & Hold Hurdle'
+                    }
+                    subtitle={
+                      track === 'APEX_LTCG_15'
+                        ? 'Quarterly 0× LTCG · 1 Demat Paper Shadow'
+                        : track === 'PASSIVE_80_20'
+                          ? '80% JUNIORBEES / 20% GOLDBEES · 0% Turnover'
+                          : `${humanRegime(activeTrack.regime?.label)} · 1 Demat Paper Shadow`
+                    }
+                    liveNavInr={activeTrack.nav_inr}
+                    startingCapitalInr={activeTrack.starting_capital_inr}
+                    livePnlInr={activeTrack.total_pnl_inr}
+                    liveReturnPct={activeTrack.total_return_pct}
+                    history={data.nav_history}
+                    track={track}
+                    statusText={
+                      otherTrack
+                        ? `${otherTrack.track_id === 'PASSIVE_80_20' ? '80/20' : 'V5A Core'}: ${inr(otherTrack.nav_inr, 2)} · Since ${data.forward_test_start_date || '2026-12-23'}`
+                        : `Forward test since ${data.forward_test_start_date || '2026-12-23'}`
+                    }
+                  />
+
+                  {/* Single Hairline Invested vs Cash Bar */}
+                  {(() => {
+                    const invPct = (activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100;
+                    const cashPct = Math.max(0, 100 - invPct);
+                    return (
+                      <div className="slim-alloc">
+                        <div className="slim-alloc-bar">
+                          <div style={{ width: `${Math.max(1, invPct)}%`, background: 'var(--steel)' }} />
+                          <div style={{ width: `${Math.max(1, cashPct)}%`, background: 'var(--emerald)' }} />
+                        </div>
+                        <div className="slim-alloc-legend">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                            <span className="alloc-item">
+                              <span className="alloc-dot" style={{ background: 'var(--steel)' }} />
+                              <span>Invested</span>
+                              <strong className="mono" style={{ color: 'var(--text)' }}>{invPct.toFixed(0)}%</strong>
+                            </span>
+                            <span className="alloc-item">
+                              <span className="alloc-dot" style={{ background: 'var(--emerald)' }} />
+                              <span>Free Cash</span>
+                              <strong className="mono" style={{ color: 'var(--text)' }}>{cashPct.toFixed(0)}%</strong>
+                            </span>
+                          </div>
+                          <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
+                            {activeTrack.holdings.length} positions · {activeTrack.combined_leverage.toFixed(2)}× (0× MTF)
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Unified Hairline-Divided Ledger: Capital & Friction | Strategy Rules & Regime */}
+                  <section className="split-panel">
+                    <div className="split-col">
+                      <div className="split-head">
+                        <span className="split-title">Capital &amp; Friction Ledger</span>
+                        <span className="split-tag">1 Demat · 0× Cash</span>
+                      </div>
                       <div>
-                        <div className="card-title">
-                          {track === 'APEX_LTCG_15'
-                            ? 'APEX-LTCG-15 · Quarterly 0× LTCG Core'
-                            : track === 'V5A_CORE'
-                              ? 'V5A Core · Single-Demat 0× Control'
-                              : 'Passive 80/20 · Buy & Hold Hurdle'}
+                        <div className="split-balance mono">{inr(activeTrack.core_invested_inr, 2)}</div>
+                        <div className={`mono ${activeTrack.unrealised_pnl_inr >= 0 ? 'pos' : 'neg'}`} style={{ fontSize: 12, marginTop: 3 }}>
+                          Unrealised P&amp;L: {activeTrack.unrealised_pnl_inr >= 0 ? '+' : ''}{inr(activeTrack.unrealised_pnl_inr, 2)}
                         </div>
-                        <div className="hero-nav" style={{ marginTop: 6 }}>{inr(activeTrack.nav_inr, 2)}</div>
-                        <div className="kpi-sub mono" style={{ marginTop: 6 }}>
-                          <span className={`pill ${activeTrack.total_pnl_inr >= 0 ? 'pill-shadow' : 'pill-err'}`}>
-                            {activeTrack.total_pnl_inr >= 0 ? '+' : ''}
-                            {inr(activeTrack.total_pnl_inr, 2)} ({pct(activeTrack.total_return_pct)})
-                          </span>
-                          <span style={{ fontSize: 11.5 }}>
-                            {otherTrack
-                              ? `${otherTrack.track_id === 'PASSIVE_80_20' ? '80/20' : 'V5A Core'}: ${inr(otherTrack.nav_inr)}`
-                              : ''}
+                      </div>
+                      <div className="split-rows">
+                        <div className="split-row">
+                          <span className="split-row-label">Settled Free Cash</span>
+                          <strong className="mono" style={{ color: 'var(--emerald)' }}>{inr(activeTrack.free_cash_inr, 2)}</strong>
+                        </div>
+                        <div className="split-row">
+                          <span className="split-row-label">Unsettled Cash</span>
+                          <span className="mono">{inr(activeTrack.unsettled_cash_inr, 2)}</span>
+                        </div>
+                        <div className="split-row">
+                          <span className="split-row-label">Tax Accrued / Fees</span>
+                          <span className="mono">
+                            {inr(activeTrack.total_tax_accrued_inr)} / {inr(activeTrack.total_charges_inr + activeTrack.total_dp_inr, 2)}
                           </span>
                         </div>
                       </div>
-                      <span className="pill pill-cyan">
-                        {track === 'APEX_LTCG_15'
-                          ? 'Quarterly 0× LTCG'
-                          : track === 'PASSIVE_80_20'
-                            ? 'Buy & Hold Hurdle'
-                            : humanRegime(activeTrack.regime?.label)}
-                      </span>
                     </div>
 
-                    <div className="hero-metrics">
-                      <div className="metric-box">
-                        <div className="metric-label">Core Invested</div>
-                        <div className="metric-val">{inr(activeTrack.core_invested_inr)}</div>
-                        <div className={`metric-sub mono ${activeTrack.unrealised_pnl_inr >= 0 ? 'pos' : 'neg'}`}>
-                          P&amp;L: {activeTrack.unrealised_pnl_inr >= 0 ? '+' : ''}{inr(activeTrack.unrealised_pnl_inr, 2)}
-                        </div>
-                      </div>
-                      <div className="metric-box">
-                        <div className="metric-label">Settled Free Cash</div>
-                        <div className="metric-val">{inr(activeTrack.free_cash_inr)}</div>
-                        <div className="metric-sub mono">Unsettled: {inr(activeTrack.unsettled_cash_inr)}</div>
-                      </div>
-                      <div className="metric-box">
-                        <div className="metric-label">Forward Test Start</div>
-                        <div className="metric-val">{data.forward_test_start_date || '2026-12-23'}</div>
-                        <div className="metric-sub mono">Leverage: {activeTrack.combined_leverage.toFixed(2)}× (0× MTF)</div>
-                      </div>
-                      <div className="metric-box">
-                        <div className="metric-label">Tax &amp; Fees</div>
-                        <div className="metric-val">{inr(activeTrack.total_tax_accrued_inr)}</div>
-                        <div className="metric-sub mono">Fees: {inr(activeTrack.total_charges_inr + activeTrack.total_dp_inr, 2)}</div>
-                      </div>
-                    </div>
-                  </section>
-
-                  <div className="grid-2">
-                    <EquityChart history={data.nav_history} track={track} />
-
-                    <div className="card">
-                      <div className="card-header">
-                        <div className="card-title">
+                    <div className="split-col">
+                      <div className="split-head">
+                        <span className="split-title">
                           {track === 'APEX_LTCG_15'
                             ? 'LTCG Tax Shield & Rules'
                             : track === 'PASSIVE_80_20'
                               ? 'Passive 80/20 Hurdle'
                               : 'Regime & Crash Shield'}
-                        </div>
-                        <span className="pill pill-shadow" style={{ fontSize: 10.5 }}>PAPER ONLY</span>
+                        </span>
+                        <span className="split-tag">PAPER ONLY</span>
                       </div>
-                      {track === 'APEX_LTCG_15' ? (
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                          <div className="metric-box">
-                            <div className="metric-label">Rebalance Cadence</div>
-                            <div className="metric-val pos">Quarterly (4×/yr)</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-label">Winner Lock</div>
-                            <div className="metric-val">366d (0 STCG)</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-label">Target Allocation</div>
-                            <div className="metric-val">80% Eq / 20% Gold</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-label">Total Invested</div>
-                            <div className="metric-val">
-                              {((activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100).toFixed(1)}%
-                            </div>
-                          </div>
-                        </div>
-                      ) : track === 'PASSIVE_80_20' ? (
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                          <div className="metric-box">
-                            <div className="metric-label">Equity Sleeve</div>
-                            <div className="metric-val">80% JUNIORBEES</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-label">Gold Hedge</div>
-                            <div className="metric-val">20% GOLDBEES</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-label">Annual Turnover</div>
-                            <div className="metric-val pos">0% Buy &amp; Hold</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-label">Total Invested</div>
-                            <div className="metric-val">
-                              {((activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100).toFixed(1)}%
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                          <div className="metric-box">
-                            <div className="metric-label">Nifty &gt; 200 DMA</div>
-                            <div className={`metric-val ${activeTrack.regime?.nifty_above_200dma ? 'pos' : 'neg'}`}>
-                              {activeTrack.regime?.nifty_above_200dma ? 'Bullish' : 'Bearish'}
-                            </div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-label">Ex-Top30 Breadth</div>
-                            <div className="metric-val">{activeTrack.regime?.ex_top30_breadth_pct ?? '—'}%</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-label">Idle Treasury</div>
-                            <div className="metric-val mono">
-                              {activeTrack.holdings.some((h) => h.symbol === 'ARB_FUND_V5')
-                                ? 'Arb MF (6.85%)'
-                                : 'Free Cash'}
-                            </div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-label">Total Invested</div>
-                            <div className="metric-val">
-                              {((activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100).toFixed(1)}%
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
                       <div>
-                        <div className="bar-track">
-                          <div className="bar-seg" style={{ width: `${(activeTrack.core_invested_inr / Math.max(activeTrack.nav_inr, 1)) * 100}%`, background: 'var(--cyan)' }} />
-                          <div className="bar-seg" style={{ width: `${(activeTrack.free_cash_inr / Math.max(activeTrack.nav_inr, 1)) * 100}%`, background: 'var(--emerald)' }} />
+                        <div className="split-balance mono">
+                          {track === 'APEX_LTCG_15'
+                            ? 'Quarterly 4×/yr'
+                            : track === 'PASSIVE_80_20'
+                              ? '0% Turnover'
+                              : activeTrack.regime?.nifty_above_200dma ? 'Bullish Regime' : 'Defensive Regime'}
                         </div>
-                        <div className="kpi-sub mono" style={{ fontSize: 11, marginTop: 6 }}>
-                          <span style={{ color: 'var(--cyan)' }}>● Invested</span>
-                          <span style={{ color: 'var(--emerald)' }}>● Free Cash</span>
+                        <div className="mono" style={{ fontSize: 12, marginTop: 3, color: 'var(--text-muted)' }}>
+                          {track === 'APEX_LTCG_15'
+                            ? '366-day winner lock · 0 STCG churn'
+                            : track === 'PASSIVE_80_20'
+                              ? '80% JUNIORBEES + 20% GOLDBEES'
+                              : `Ex-Top30 Breadth: ${activeTrack.regime?.ex_top30_breadth_pct ?? '—'}%`}
+                        </div>
+                      </div>
+                      <div className="split-rows">
+                        {track === 'APEX_LTCG_15' ? (
+                          <>
+                            <div className="split-row">
+                              <span className="split-row-label">Target Mix</span>
+                              <span className="mono">80% Equity / 20% Gold</span>
+                            </div>
+                            <div className="split-row">
+                              <span className="split-row-label">Winner Lock</span>
+                              <span className="mono">366d Calendar Rule</span>
+                            </div>
+                          </>
+                        ) : track === 'PASSIVE_80_20' ? (
+                          <>
+                            <div className="split-row">
+                              <span className="split-row-label">Equity Sleeve</span>
+                              <span className="mono">80% JUNIORBEES</span>
+                            </div>
+                            <div className="split-row">
+                              <span className="split-row-label">Gold Hedge</span>
+                              <span className="mono">20% GOLDBEES</span>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="split-row">
+                              <span className="split-row-label">Nifty 200-DMA Filter</span>
+                              <span className={`mono ${activeTrack.regime?.nifty_above_200dma ? 'pos' : 'neg'}`}>
+                                {activeTrack.regime?.nifty_above_200dma ? 'Above 200 DMA' : 'Below 200 DMA'}
+                              </span>
+                            </div>
+                            <div className="split-row">
+                              <span className="split-row-label">Idle Treasury</span>
+                              <span className="mono">
+                                {activeTrack.holdings.some((h) => h.symbol === 'ARB_FUND_V5') ? 'Arb MF (~6.85%)' : 'Free Cash'}
+                              </span>
+                            </div>
+                          </>
+                        )}
+                        <div className="split-row">
+                          <span className="split-row-label">Forward-Test Start</span>
+                          <span className="mono">{data.forward_test_start_date || '2026-12-23'}</span>
                         </div>
                       </div>
                     </div>
-                  </div>
-                  <SessionTimeline />
+                  </section>
 
-                  {/* 4-Strategy Curated Forward-Test Arena */}
-                  <div className="card">
-                    <div className="card-header">
-                      <div className="card-title">
-                        Strategy Arena · 4 Parallel Forward Tests (Since {data.forward_test_start_date || '2026-12-23'})
-                      </div>
+                  {/* 1-Row 4-Strategy Live Scoreboard */}
+                  <section className="scoreboard-panel">
+                    <div className="scoreboard-head">
+                      <span>
+                        <strong style={{ color: 'var(--text)' }}>Live Forward-Test Scoreboard</strong> · Parity since {data.forward_test_start_date || '2026-12-23'}
+                      </span>
                       {data.tracks.PASSIVE_80_20 && (() => {
-                        const hurdle = data.tracks.PASSIVE_80_20;
-                        const spread = activeTrack.nav_inr - hurdle.nav_inr;
+                        const spread = activeTrack.nav_inr - data.tracks.PASSIVE_80_20.nav_inr;
                         return (
-                          <span className={`pill ${spread >= 0 ? 'pill-cyan' : 'pill-warn'}`}>
-                            vs 80/20: {spread >= 0 ? '+' : ''}
-                            {inr(spread, 2)}
+                          <span className={`mono ${spread >= 0 ? 'pos' : 'neg'}`}>
+                            vs 80/20: {spread >= 0 ? '+' : ''}{inr(spread, 2)}
                           </span>
                         );
                       })()}
                     </div>
-                    <div className="arena-grid">
+                    <div className="scoreboard-grid">
                       {data.dual_demat_summary && (
-                        <div
-                          className="metric-box"
-                          style={{ cursor: 'pointer', borderColor: 'rgba(214, 179, 106, 0.35)' }}
-                          onClick={selectDynamic2D}
-                        >
-                          <div className="m-row">
-                            <span className="badge badge-pod2">V5A + BUYBACKS (2D)</span>
-                            <span className={`mono ${data.dual_demat_summary.total_return_pct >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
-                              {pct(data.dual_demat_summary.total_return_pct)}
-                            </span>
-                          </div>
-                          <div className="metric-val" style={{ marginTop: 6 }}>{inr(data.dual_demat_summary.total_nav_inr, 2)}</div>
-                          <div className="metric-sub mono">
-                            Primary · 2 Demats + ASBA IPO
-                          </div>
-                        </div>
+                        <button type="button" className="scoreboard-cell" onClick={selectDynamic2D}>
+                          <span className="scoreboard-name">V5A + Buybacks</span>
+                          <span className="scoreboard-val mono">{inr(data.dual_demat_summary.total_nav_inr, 2)}</span>
+                          <span className={`scoreboard-ret mono ${data.dual_demat_summary.total_return_pct >= 0 ? 'pos' : 'neg'}`}>
+                            {pct(data.dual_demat_summary.total_return_pct)}
+                          </span>
+                        </button>
                       )}
-                      {(
-                        [
-                          ['V5A_CORE', 'V5A CORE · 1D', 'badge-pod1'],
-                          ['APEX_LTCG_15', 'LTCG-15 · 0×', 'badge-liq'],
-                          ['PASSIVE_80_20', '80/20 · PASSIVE', 'badge-pod4'],
-                        ] as const
-                      )
-                        .filter(([k]) => Boolean(data.tracks[k]))
-                        .map(([k, label, badgeCls]) => {
-                          const tr = data.tracks[k]!;
-                          return (
-                            <div
-                              key={k}
-                              className="metric-box"
-                              style={{ cursor: 'pointer', borderColor: track === k ? 'var(--gold)' : undefined }}
-                              onClick={() => selectShadowTrack(k)}
-                            >
-                              <div className="m-row">
-                                <span className={`badge ${badgeCls}`}>{label}</span>
-                                <span className={`mono ${tr.total_return_pct >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>
-                                  {pct(tr.total_return_pct)}
-                                </span>
-                              </div>
-                              <div className="metric-val" style={{ marginTop: 6 }}>{inr(tr.nav_inr, 2)}</div>
-                              <div className="metric-sub mono">
-                                0× Cash · Tax {inr(tr.total_tax_accrued_inr)}
-                              </div>
-                            </div>
-                          );
-                        })}
+                      {(['V5A_CORE', 'APEX_LTCG_15', 'PASSIVE_80_20'] as TrackKey[]).map((tk) => {
+                        const tr = data.tracks[tk];
+                        if (!tr) return null;
+                        const label = tk === 'V5A_CORE' ? 'V5A Core' : tk === 'APEX_LTCG_15' ? 'LTCG-15' : '80/20 Passive';
+                        return (
+                          <button
+                            key={tk}
+                            type="button"
+                            className={`scoreboard-cell ${track === tk ? 'active' : ''}`}
+                            onClick={() => selectShadowTrack(tk)}
+                          >
+                            <span className="scoreboard-name">{label}</span>
+                            <span className="scoreboard-val mono">{inr(tr.nav_inr, 2)}</span>
+                            <span className={`scoreboard-ret mono ${tr.total_return_pct >= 0 ? 'pos' : 'neg'}`}>
+                              {pct(tr.total_return_pct)}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
-                  </div>
+                  </section>
                 </>
               )}
 
@@ -1170,6 +1156,8 @@ export const App: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                <SessionTimeline />
 
                 <NotificationSettingsCard onToast={showToast} />
 

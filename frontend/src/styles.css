@@ -1234,3 +1234,401 @@ input[type='date'].input {
     color: var(--gold);
   }
 }
+
+/* ======================== MAGHAWON v3 · OPEN-CANVAS PRIVATE WEALTH ======================== */
+.open-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 6px 2px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.open-hero-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.open-hero-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.eyebrow-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--gold);
+  opacity: 0.85;
+}
+
+.eyebrow-sub {
+  color: var(--text-dim);
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-weight: 500;
+}
+
+.open-hero-balance {
+  margin-top: 6px;
+  font-size: clamp(32px, 4.4vw, 46px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--ivory);
+}
+
+.open-hero-delta {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.delta-sep {
+  color: var(--text-dim);
+}
+
+.delta-context {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.open-hero-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.open-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.open-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.open-chart-empty {
+  padding: 36px 0;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.open-chart-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.045);
+}
+
+.chart-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chart-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 8px;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.chart-tab:hover {
+  color: var(--text);
+}
+
+.chart-tab.active {
+  color: var(--gold);
+  border-bottom-color: var(--gold);
+}
+
+.chart-tab-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--border-strong);
+  margin: 0 6px;
+}
+
+.chart-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11.5px;
+}
+
+/* Single hairline allocation bar */
+.slim-alloc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.slim-alloc-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.slim-alloc-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Unified Hairline Divided Two-Account Ledger */
+.split-panel {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: rgba(12, 16, 23, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.split-col {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.split-col + .split-col {
+  border-left: 1px solid var(--border);
+}
+
+.split-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.split-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.split-tag {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-family: var(--mono);
+}
+
+.split-balance {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.split-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.split-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.split-row-label {
+  color: var(--text-muted);
+}
+
+/* Compact 44px Opportunity Radar Strip (expands only when alerts trigger) */
+.radar-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 16px;
+  border-radius: 12px;
+  background: rgba(12, 16, 23, 0.58);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.radar-strip.has-alert {
+  border-color: rgba(214, 179, 106, 0.42);
+  background: rgba(214, 179, 106, 0.06);
+}
+
+.radar-strip-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.status-dot-ok {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--emerald);
+  flex-shrink: 0;
+}
+
+.status-dot-gold {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--gold);
+  flex-shrink: 0;
+}
+
+/* 1-Row 4-Strategy Live Scoreboard + Kill-Switch Bar */
+.scoreboard-panel {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(12, 16, 23, 0.65);
+  overflow: hidden;
+}
+
+.scoreboard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.scoreboard-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.scoreboard-cell {
+  background: transparent;
+  border: none;
+  padding: 14px 18px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: background 0.14s ease;
+}
+
+.scoreboard-cell + .scoreboard-cell {
+  border-left: 1px solid var(--border);
+}
+
+.scoreboard-cell:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.scoreboard-cell.active {
+  background: rgba(214, 179, 106, 0.055);
+}
+
+.scoreboard-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.scoreboard-val {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.015em;
+}
+
+.scoreboard-ret {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Floating Bottom-Right Toast (Zero Layout Shift) */
+.floating-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 60;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(16, 22, 32, 0.96);
+  border: 1px solid rgba(214, 179, 106, 0.4);
+  color: var(--ivory);
+  font-size: 12.5px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(12px);
+}
+
+@media (max-width: 900px) {
+  .split-panel {
+    grid-template-columns: 1fr;
+  }
+  .split-col + .split-col {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .scoreboard-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .scoreboard-cell:nth-child(3) {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .scoreboard-cell:nth-child(4) {
+    border-top: 1px solid var(--border);
+  }
+  .floating-toast {
+    left: 16px;
+    right: 16px;
+    bottom: 76px;
+    text-align: center;
+  }
+}
+

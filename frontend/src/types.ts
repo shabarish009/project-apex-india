@@ -124,6 +124,13 @@ export interface ApiState {
   last_bhavcopy_date: string | null;
   forward_test_start_date?: string;
   active_strategies?: string[];
+  execution_telemetry?: {
+    v5a_fill_count: number;
+    v5a_gross_volume_inr: number;
+    v5a_charges_inr: number;
+    v5a_dp_inr: number;
+    effective_friction_bps: number;
+  };
   tracks: {
     V4_4POD?: TrackValuation;
     V3_FROZEN?: TrackValuation;
