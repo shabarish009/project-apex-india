@@ -1,0 +1,79 @@
+{
+  "period": "2008-01-15 -> 2014-12-31",
+  "strategies": {
+    "V5A_Core_OOS": {
+      "cagr_pct": 6.33,
+      "vol_pct": 15.11,
+      "ex_sharpe": 0.07,
+      "mdd_pct": -42.82,
+      "calmar": 0.15,
+      "t_ex_hac": 0.21,
+      "p_ex_hac": 0.8366,
+      "alpha_ann_pct": 0.9,
+      "beta": 0.267,
+      "p_alpha_hac": 0.86
+    },
+    "APEX_LTCG_15_OOS": {
+      "cagr_pct": -5.46,
+      "vol_pct": 17.02,
+      "ex_sharpe": -0.61,
+      "mdd_pct": -60.58,
+      "calmar": -0.09,
+      "t_ex_hac": -1.37,
+      "p_ex_hac": 0.1707,
+      "alpha_ann_pct": -10.64,
+      "beta": 0.343,
+      "p_alpha_hac": 0.0928
+    },
+    "Passive_80_20_OOS": {
+      "cagr_pct": 6.68,
+      "vol_pct": 19.3,
+      "ex_sharpe": 0.11,
+      "mdd_pct": -55.61,
+      "calmar": 0.12,
+      "t_ex_hac": 0.3,
+      "p_ex_hac": 0.7619,
+      "alpha_ann_pct": 1.63,
+      "beta": 0.526,
+      "p_alpha_hac": 0.6957
+    },
+    "NIFTYBEES_OOS": {
+      "cagr_pct": 4.38,
+      "vol_pct": 24.52,
+      "ex_sharpe": 0.04,
+      "mdd_pct": -57.86,
+      "calmar": 0.08,
+      "t_ex_hac": 0.13,
+      "p_ex_hac": 0.8971,
+      "alpha_ann_pct": 0.0,
+      "beta": 1.0,
+      "p_alpha_hac": 1.0
+    }
+  },
+  "crises": {
+    "2008_GFC_Crash": {
+      "V5A_Core_OOS": -34.4,
+      "APEX_LTCG_15_OOS": -53.21,
+      "Passive_80_20_OOS": -47.21,
+      "NIFTYBEES_OOS": -51.64
+    },
+    "2009_2010_Recovery": {
+      "V5A_Core_OOS": 45.7,
+      "APEX_LTCG_15_OOS": 17.32,
+      "Passive_80_20_OOS": 107.98,
+      "NIFTYBEES_OOS": 104.18
+    },
+    "2011_2013_Stagflation": {
+      "V5A_Core_OOS": 11.62,
+      "APEX_LTCG_15_OOS": 15.79,
+      "Passive_80_20_OOS": 4.97,
+      "NIFTYBEES_OOS": -10.99
+    },
+    "2014_Breakout": {
+      "V5A_Core_OOS": 30.06,
+      "APEX_LTCG_15_OOS": 7.57,
+      "Passive_80_20_OOS": 22.44,
+      "NIFTYBEES_OOS": 31.57
+    }
+  }
+}

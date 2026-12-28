@@ -1,24 +1,24 @@
-# Project APEX-India — Systematic ₹3,00,000 INR Multi-Pod Alpha Engine
+# Project APEX-India — Systematic ₹3,00,000 INR Multi-Strategy Engine
 
-> **Research Status:** Formally Frozen (**Rounds 1–20 + V5.0 + Live-Verified Zerodha Reality Audit Complete** · `57/57` pytest invariants PASS · `0.00e+00` full-input causality drift)  
-> **Live Paper Terminal:** **MaghaWon Institutional Terminal v2.1** (React 19 + TypeScript + 3s SSE Stream · `https://shabarish009.github.io/MaghaWon/`)  
-> **Governance:** Strict Prospective Shadow / Paper Only · Zero Live Orders · Zero Committed Credentials · Zero Edits to Frozen V3.0 or Canonical V4.0  
-> **100% Lossless Local Data Sync (`origin/data-cache`, `105 MB`, SHA-256 Verified):** `5,080,982` complete official NSE EQ Bhavcopy rows (`3,908` listed & delisted symbols, `2015–2026`) + `442,433` Kite 5m ETF/Index bars (`2021–2026`) + `1,054,672` Kite 5m 29-stock intraday bars (`2025–2026`) + Split-Adjusted Kite Daily ETFs + Official Nifty 50 Index History.
+> **Production Status:** Live on Oracle Cloud VPS (`132.226.191.11`, **4 curated zero-leverage forward tests aligned from `2026-12-23`**) · **`82/82` pytest invariants PASS** · `tsc -b && vite build` **`0` TS errors** · `0.00e+00` full-input causality drift  
+> **Primary Live Arsenal:** **`V5A + Buybacks (Dynamic 2D)`** (`0×` V5A Core + `6.85%` Arbitrage MF + Post-Budget 2026 `< ₹1.85L` Tender Buybacks + `14:30 IST` ASBA IPO Radar + `19:20 IST` PIT Institutional Data Collector)  
+> **24-Year Untouched Validation (`2003–2026`):** `V5A Core` delivered `15.39%/yr` (`2003–2014` untouched OOS, `α = +4.78%`, `β = 0.33`) and `14.74%/yr` (`2016–2026`, `α = +5.99%`, `β = 0.38`) on 100% survivorship-free official NSE Bhavcopy archives.  
+> **Governance:** Strict Prospective Paper Shadow Only · Zero Live Orders · Zero Committed Credentials · Zero Edits to Frozen V3.0 or Canonical V4.0
 
 ---
 
-## Start Here — Chronological Documentation Index (`docs/`)
+## Start Here — Complete Repository & Research Map
 
-| Phase | Document | What It Covers |
+| Entry Point | Document | What It Covers |
 | :---: | :--- | :--- |
-| **AUDIT** | **[`CHATGPT_ADVERSARIAL_REVIEW_HANDOVER_2026_12_24.md`](docs/CHATGPT_ADVERSARIAL_REVIEW_HANDOVER_2026_12_24.md)** | **Latest Adversarial Review Handover (2026-12-24):** Live-verified Zerodha Reality audit (`V3/V4/V5/Pod2-MTF/Dual-Metals`), broker tariff audit, all mistakes caught & fixed, and open critique questions. |
-| **MASTER** | **[`MASTER_CHRONICLE_FAILURES_SUCCESSES_V1_TO_V5.md`](docs/MASTER_CHRONICLE_FAILURES_SUCCESSES_V1_TO_V5.md)** | **Complete unfiltered history:** Prop-firm & intraday failure autopsy across all repos, V1→V5 evolution, V3/V4/V5/Brutal-Reality tables + YoY (`2016–2026`), and the complete 14-item forensic fault register. |
-| **V1–V3** | [`PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md`](docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md) | Rounds 1–14 chronicle, exact mathematical formulas, and V3.0 ChatGPT re-audit remediation. |
-| **V4.0** | [`APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md`](docs/APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md) | Rounds 15–20 challenger graveyard (`23/25` killed), Pod 2 `T-2 15:20` VWAP, Pod 4 `GOLDBEES`, and unified FIFO post-tax audit. |
-| **Ops** | [`PROJECT_APEX_INDIA_FULL_IMPLEMENTATION_CRITIQUE.md`](docs/PROJECT_APEX_INDIA_FULL_IMPLEMENTATION_CRITIQUE.md) | Complete post-research deployment critique (`F-001`–`F-017`), MaghaWon v2.1 terminal, and honest live caveats. |
-| **Intraday** | [`V5_AND_INTRADAY_AUTOPSY_HANDOVER_2026_12_23.md`](docs/V5_AND_INTRADAY_AUTOPSY_HANDOVER_2026_12_23.md) | `1.05M`-bar NSE intraday stat-arb (`30/30` killed) & 6-family order-flow autopsy (`7/7` killed vs `11.17 bps` Zerodha MIS friction). |
-| **V5 + Sync** | [`V5_UNIFIED_AND_DATA_SYNC_HANDOVER_2026_12_23.md`](docs/V5_UNIFIED_AND_DATA_SYNC_HANDOVER_2026_12_23.md) | `origin/data-cache` SHA-256 sync architecture and initial V5 Core/Unified audit handover. |
-| **Access** | [`REMOTE_DASHBOARD_ACCESS.md`](docs/REMOTE_DASHBOARD_ACCESS.md) | Zero-port Cloudflare HTTPS phone/browser login & Face ID / Passkey runbook. |
+| **START HERE** | **[`docs/MASTER_AUDIT_AND_PRODUCTION_DOSSIER_2026_12_25.md`](docs/MASTER_AUDIT_AND_PRODUCTION_DOSSIER_2026_12_25.md)** | **Complete Master Dossier (2026-12-28):** Every success, every failure, 24-year untouched OOS (`2003–2026`), exact historical-tax buybacks, `p`-values / DSR / Bootstrap, CRO crisis & slippage audits, ChatGPT adversarial review & fixes, and live Oracle VPS state. |
+| **INDEX** | **[`docs/INDEX.md`](docs/INDEX.md)** | **Full Repository Directory:** Maps every doc, live production module (`src/` & `frontend/`), research script (`research/`), and verified result (`results/`). |
+| **OPS** | [`docs/CLOUD_HANDOVER_2026_12_24.md`](docs/CLOUD_HANDOVER_2026_12_24.md) | Dynamic 2D architecture, 9 non-negotiable live operational & tax rules, and Oracle VPS deployment state. |
+| **CHRONICLE** | [`docs/MASTER_CHRONICLE_FAILURES_SUCCESSES_V1_TO_V5.md`](docs/MASTER_CHRONICLE_FAILURES_SUCCESSES_V1_TO_V5.md) | Complete unfiltered history of Rounds 1–20, prop-firm & intraday failure autopsies, and V1→V5 evolution. |
+| **V1–V3** | [`docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md`](docs/PROJECT_APEX_INDIA_GRANDMASTER_HANDOVER.md) | Rounds 1–14 chronicle, exact mathematical formulas, and V3.0 re-audit remediation. |
+| **V4.0** | [`docs/APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md`](docs/APEX_INDIA_V4_ADVERSARIAL_AUDIT_HANDOVER.md) | Rounds 15–20 challenger graveyard (`23/25` killed), Pod 2 `T-2 15:20` VWAP, Pod 4 `GOLDBEES`, and unified FIFO post-tax audit. |
+| **INTRADAY** | [`docs/V5_AND_INTRADAY_AUTOPSY_HANDOVER_2026_12_23.md`](docs/V5_AND_INTRADAY_AUTOPSY_HANDOVER_2026_12_23.md) | `1.05M`-bar NSE intraday stat-arb (`30/30` killed) & orderflow (`7/7` killed vs `11.17 bps` Zerodha MIS friction). |
+| **ACCESS** | [`docs/REMOTE_DASHBOARD_ACCESS.md`](docs/REMOTE_DASHBOARD_ACCESS.md) | Zero-port Cloudflare HTTPS phone/browser login & Face ID / Passkey runbook. |
 
 ---
 

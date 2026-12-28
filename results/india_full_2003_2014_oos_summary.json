@@ -1,0 +1,143 @@
+{
+  "earliest_start": "2003-03-03",
+  "windows": {
+    "2003-2007_SuperBull": {
+      "V5A_Core": {
+        "cagr_pct": 31.65,
+        "vol_pct": 17.04,
+        "ex_sharpe": 1.33,
+        "mdd_pct": -26.05,
+        "calmar": 1.21,
+        "p_ex_hac": 0.0086,
+        "alpha_ann_pct": 9.34,
+        "beta": 0.403,
+        "p_alpha_hac": 0.1331
+      },
+      "APEX_LTCG_15": {
+        "cagr_pct": 38.23,
+        "vol_pct": 23.88,
+        "ex_sharpe": 1.22,
+        "mdd_pct": -38.69,
+        "calmar": 0.99,
+        "p_ex_hac": 0.0248,
+        "alpha_ann_pct": 9.63,
+        "beta": 0.581,
+        "p_alpha_hac": 0.3312
+      },
+      "Passive_80_20": {
+        "cagr_pct": 0.0,
+        "vol_pct": 0.0,
+        "ex_sharpe": 0.0,
+        "mdd_pct": 0.0,
+        "calmar": 0.0,
+        "p_ex_hac": 0.0,
+        "alpha_ann_pct": -6.06,
+        "beta": 0.0,
+        "p_alpha_hac": 0.0
+      },
+      "NIFTYBEES": {
+        "cagr_pct": 44.32,
+        "vol_pct": 24.59,
+        "ex_sharpe": 1.36,
+        "mdd_pct": -29.92,
+        "calmar": 1.48,
+        "p_ex_hac": 0.0019,
+        "alpha_ann_pct": 0.0,
+        "beta": 1.0,
+        "p_alpha_hac": 1.0
+      }
+    },
+    "2008-2014_GFC_Stagflation": {
+      "V5A_Core": {
+        "cagr_pct": 5.22,
+        "vol_pct": 15.54,
+        "ex_sharpe": 0.0,
+        "mdd_pct": -47.13,
+        "calmar": 0.11,
+        "p_ex_hac": 0.9694,
+        "alpha_ann_pct": -0.13,
+        "beta": 0.272,
+        "p_alpha_hac": 0.9807
+      },
+      "APEX_LTCG_15": {
+        "cagr_pct": -8.45,
+        "vol_pct": 14.85,
+        "ex_sharpe": -0.94,
+        "mdd_pct": -63.99,
+        "calmar": -0.13,
+        "p_ex_hac": 0.0383,
+        "alpha_ann_pct": -14.22,
+        "beta": 0.331,
+        "p_alpha_hac": 0.0078
+      },
+      "Passive_80_20": {
+        "cagr_pct": 0.0,
+        "vol_pct": 0.0,
+        "ex_sharpe": 0.0,
+        "mdd_pct": 0.0,
+        "calmar": 0.0,
+        "p_ex_hac": 0.0,
+        "alpha_ann_pct": -6.06,
+        "beta": -0.0,
+        "p_alpha_hac": 0.0
+      },
+      "NIFTYBEES": {
+        "cagr_pct": 4.5,
+        "vol_pct": 24.51,
+        "ex_sharpe": 0.05,
+        "mdd_pct": -59.71,
+        "calmar": 0.08,
+        "p_ex_hac": 0.8869,
+        "alpha_ann_pct": 0.0,
+        "beta": 1.0,
+        "p_alpha_hac": 1.0
+      }
+    },
+    "2003-2014_Full_12y_OOS": {
+      "V5A_Core": {
+        "cagr_pct": 15.39,
+        "vol_pct": 16.19,
+        "ex_sharpe": 0.58,
+        "mdd_pct": -47.13,
+        "calmar": 0.33,
+        "p_ex_hac": 0.063,
+        "alpha_ann_pct": 4.78,
+        "beta": 0.327,
+        "p_alpha_hac": 0.2571
+      },
+      "APEX_LTCG_15": {
+        "cagr_pct": 8.47,
+        "vol_pct": 19.13,
+        "ex_sharpe": 0.19,
+        "mdd_pct": -63.99,
+        "calmar": 0.13,
+        "p_ex_hac": 0.5621,
+        "alpha_ann_pct": -2.47,
+        "beta": 0.436,
+        "p_alpha_hac": 0.6466
+      },
+      "Passive_80_20": {
+        "cagr_pct": 0.0,
+        "vol_pct": 0.0,
+        "ex_sharpe": 0.0,
+        "mdd_pct": 0.0,
+        "calmar": 0.0,
+        "p_ex_hac": 0.0,
+        "alpha_ann_pct": -6.06,
+        "beta": 0.0,
+        "p_alpha_hac": 0.0
+      },
+      "NIFTYBEES": {
+        "cagr_pct": 19.35,
+        "vol_pct": 24.56,
+        "ex_sharpe": 0.59,
+        "mdd_pct": -59.71,
+        "calmar": 0.32,
+        "p_ex_hac": 0.041,
+        "alpha_ann_pct": 0.0,
+        "beta": 1.0,
+        "p_alpha_hac": 1.0
+      }
+    }
+  }
+}

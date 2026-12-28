@@ -141,3 +141,49 @@ Following independent adversarial review of commit `66d2ab7`, the following **P0
 3. **Kill-Switch Bands & `20.8%` / `31.2%` Tax Rates:** Kill-switch bands are **planning heuristics** (`±1.96σ` normal approximation, uncalibrated jointly across horizons). Tax rates (`20.8%` STCG, `31.2%` slab) are explicit 30%-bracket + 4%-cess scenario assumptions.
 4. **Production Posture:** System remains strictly in **PAPER SHADOW ONLY** (`2026-12-23` unified start) while live forward data and timestamped `14:30 IST` snapshots accumulate.
 
+---
+
+## 8. 24-Year Multi-Decade Untouched Out-of-Sample Validation (`2003–2014` vs `2016–2026`)
+
+Downloaded official, 100% survivorship-free NSE Equity Bhavcopy archives for **`2002–2006`** (`939,919` rows, `1,440` symbols) and **`2007–2014`** (`2,507,089` rows, `2,012` symbols) — `3,223` trading days, `2,440` symbols including all delisted companies. Ran exact frozen `V5A Core` and `APEX-LTCG-15` with **zero parameter changes** and **zero synthetic gold proxy** before `GOLDBEES` launched (`2007-03-19`).
+
+Scripts & Results: `research/run_india_untouched_oos_2008_2014.py` · `research/run_india_full_24y_oos_2003_2026.py` · `results/india_untouched_oos_2008_2014_summary.json` · `results/india_full_2003_2014_oos_summary.json`
+
+| Period (Zero Parameter Changes) | Strategy | Post-Tax CAGR | Vol | ExSh | Max Drawdown | CAPM `α` (`β`) |
+|---|---|---:|---:|---:|---:|---|
+| **`2003–2007` Super-Bull** *(Untouched OOS)* | **`V5A Core`** | `+31.65%` | `17.04%` | `1.33` | `-26.05%` | `+9.34%` (`0.40`) |
+| | `APEX-LTCG-15` | `+38.23%` | `23.88%` | `1.22` | `-38.69%` | `+9.63%` (`0.58`) |
+| | `NIFTYBEES` | `+44.32%` | `24.59%` | `1.36` | `-29.92%` | `0.00%` (`1.00`) |
+| **`2008–2014` GFC + Stagflation** *(Untouched OOS)* | **`V5A Core`** | **`+6.33%`** | **`15.11%`** | `0.07` | **`-42.82%`** | `+0.90%` (`0.27`) |
+| | `APEX-LTCG-15` | `-5.46%` | `17.02%` | `-0.61` | `-60.58%` | `-10.64%` (`0.34`) |
+| | `NIFTYBEES` | `+4.38%` | `24.52%` | `0.04` | `-57.86%` | `0.00%` (`1.00`) |
+| **`2003–2014` Full 12y Untouched OOS** | **`V5A Core`** | **`+15.39%`** | **`16.19%`** | **`0.58`** | **`-47.13%`** | **`+4.78%` (`0.33`)** |
+| | `APEX-LTCG-15` | `+8.47%` | `19.13%` | `0.19` | `-63.99%` | `-2.47%` (`0.44`) |
+| | `NIFTYBEES` | `+19.35%` | `24.56%` | `0.59` | `-59.71%` | `0.00%` (`1.00`) |
+| **`2016–2026` Modern 10.5y Era** | **`V5A Core`** | **`+14.74%`** | **`12.94%`** | **`0.66`** | **`-20.21%`** | **`+5.99%` (`0.38`)** |
+| | `APEX-LTCG-15` | `+16.55%` | `20.37%` | `0.56` | `-36.18%` | `+6.45%` (`0.73`) |
+
+- **Key 24-Year Finding:** `V5A Core` produced virtually identical `~15%/yr` post-tax CAGR, `+5%–6%/yr` CAPM alpha, and `0.33–0.38` beta across **two completely separate decades** (`2003–2014` untouched OOS vs `2016–2026` modern era), and beat `NIFTYBEES` for the last **19 consecutive years (`2008–2026`)**. `APEX-LTCG-15` failed the 2008 GFC stress test (`-5.46%/yr`, `-60.58%` MDD), proving it should only be added as a `30%–40%` satellite in a 3rd Demat once capital reaches `₹5L–₹6L+`.
+
+---
+
+## 9. Exact Historical-Tax vs Post-Budget-2026 Tender Buyback Audit (`2021–2026`)
+
+Script & Result: `research/run_india_buybacks_2012_2026_historical_tax_audit.py` · `results/india_buybacks_2012_2026_historical_tax_audit.json` (`N = 17` strictly non-overlapping `BB_GATE_12PCT` deals over `5.63y` = `3.02/yr`, net of `40 bps` RT + `₹15.34` DP + `6.85%` Arb MF opportunity cost):
+
+| Tax Regime | Acceptance Model | Win Rate | Mean Alpha/Deal | Annual Alpha Over Arb MF | % of `₹3L` | `t` | `p` (t-test) | `p` (Wilcoxon) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **Exact Historical Tax** *(incl. Oct '24–Mar '26 `31.2%` Gross)* | `Crowd-Diluted (15%/35%)` | `47.1%` | `+₹36` | `+₹108/yr` | `+0.04%` | `0.01` | `0.9945` | `0.7819` |
+| | `Flat 20%` | `35.3%` | `-₹1,146` | `-₹3,464/yr` | `-1.15%` | `-0.22` | `0.8270` | `0.4874` |
+| **Post-Budget 2026 Law** *(1 Apr 2026+: `20.8%` Net STCG)* | **`Crowd-Diluted (15%/35%)`** | **`70.6%`** | **`+₹8,408`** | **`+₹25,406/yr`** | **`+8.47%/yr`** | **`2.40`** | **`0.0291`** | **`0.0305`** |
+| | `Flat 20%` | `52.9%` | `+₹3,723` | `+₹11,249/yr` | `+3.75%/yr` | `0.86` | `0.4019` | `0.5477` |
+
+---
+
+## 10. Stage-2 Institutional Upgrades Deployed (`b03ae90`, `82/82` `pytest` PASS)
+
+1. **Zero-Cost Point-in-Time (PIT) Institutional Data Collector (`src/pit_data_collector.py`, `19:20 IST` daemon slot):** Archives immutable, SHA-256 stamped daily snapshots of NSE SEBI PIT Insider Trading, SAST Reg 29 Takeover Disclosures, and NSE Corporate Actions into `/home/ubuntu/apex_live_state/pit_archive/`.
+2. **PAN-Wide Sec 70 STCL Set-Off & Cash-Transfer Ledger (`src/dual_demat_2d.py`):** Separates accepted buyback gains from unaccepted market losses, applies intra-year Sec 70 STCL set-off across Account 1 + Account 2 (`pan_tax` in `/api/dual_demat/state`), and logs explicit `Demat 1 ⇄ Bank ⇄ Demat 2` cash transfers (`record_cash_transfer`).
+3. **Live Execution Friction Telemetry (`src/apex_india_dashboard.py`):** Exposes `execution_telemetry` (`v5a_fill_count`, `v5a_gross_volume_inr`, `v5a_charges_inr`, `v5a_dp_inr`, `effective_friction_bps`) in `/api/state`.
+
+

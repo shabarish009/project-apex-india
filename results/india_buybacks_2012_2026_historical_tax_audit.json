@@ -1,0 +1,58 @@
+{
+  "years_span": 5.63,
+  "matched_total": 63,
+  "results": {
+    "EXACT_HISTORICAL_TAX": {
+      "FLAT_20PCT": {
+        "n_deals": 17,
+        "deals_per_yr": 3.02,
+        "win_rate_pct": 35.3,
+        "mean_alpha_per_deal_inr": -1146.0,
+        "ann_alpha_over_arb_inr": -3464.0,
+        "ann_alpha_pct_of_3l": -1.15,
+        "t_stat": -0.22,
+        "p_ttest": 0.82696,
+        "p_wilcoxon": 0.48738,
+        "p_binomial": 0.92827
+      },
+      "CROWD_DILUTED_15_35": {
+        "n_deals": 17,
+        "deals_per_yr": 3.02,
+        "win_rate_pct": 47.1,
+        "mean_alpha_per_deal_inr": 36.0,
+        "ann_alpha_over_arb_inr": 108.0,
+        "ann_alpha_pct_of_3l": 0.04,
+        "t_stat": 0.01,
+        "p_ttest": 0.99454,
+        "p_wilcoxon": 0.78191,
+        "p_binomial": 0.68547
+      }
+    },
+    "POST_BUDGET_2026_COUNTERFACTUAL": {
+      "FLAT_20PCT": {
+        "n_deals": 17,
+        "deals_per_yr": 3.02,
+        "win_rate_pct": 52.9,
+        "mean_alpha_per_deal_inr": 3723.0,
+        "ann_alpha_over_arb_inr": 11249.0,
+        "ann_alpha_pct_of_3l": 3.75,
+        "t_stat": 0.86,
+        "p_ttest": 0.40186,
+        "p_wilcoxon": 0.54767,
+        "p_binomial": 0.5
+      },
+      "CROWD_DILUTED_15_35": {
+        "n_deals": 17,
+        "deals_per_yr": 3.02,
+        "win_rate_pct": 70.6,
+        "mean_alpha_per_deal_inr": 8408.0,
+        "ann_alpha_over_arb_inr": 25406.0,
+        "ann_alpha_pct_of_3l": 8.47,
+        "t_stat": 2.4,
+        "p_ttest": 0.02909,
+        "p_wilcoxon": 0.03052,
+        "p_binomial": 0.07173
+      }
+    }
+  }
+}
