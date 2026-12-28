@@ -56,6 +56,15 @@ interface DualDeal {
   net_post_tax_pnl_inr?: number;
   tax_inr?: number;
   returned_to_demat1_inr?: number;
+  lifecycle?: {
+    stage: string;
+    stage_index: number;
+    can_settle: boolean;
+    est_tender_open: string | null;
+    est_tender_close: string | null;
+    est_settlement_date: string | null;
+    next_action: string;
+  };
 }
 
 interface RadarOpp {
@@ -1128,65 +1137,111 @@ export const DualDematCockpit: React.FC<Props> = ({
       {/* ===================== VIEW 2: HOLDINGS ===================== */}
       {activeView === 'positions' && (
         <>
-          {demat2.active_deals.length > 0 && (
-            <section className="card">
-              <div className="card-header">
-                <div className="card-title">Active Buyback Deals ({demat2.active_deals.length})</div>
-                <span className="badge badge-pod2">Sell Unaccepted Shares Immediately on Return</span>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {demat2.active_deals.map((d) => {
-                  const exPassed = Boolean(d.ex_date && todayIst >= d.ex_date);
-                  const daysSinceEx = exPassed
-                    ? Math.max(0, Math.round((new Date(todayIst).getTime() - new Date(d.ex_date).getTime()) / 86_400_000))
-                    : 0;
-                  const phaseLabel = exPassed
-                    ? `Ex-Date +${daysSinceEx}d · Tender on Console & Sell Unaccepted at 09:15`
-                    : `Pre-Ex-Date · Hold through ${d.ex_date} for Record Date`;
-                  return (
-                    <div key={d.deal_id} className="m-row" style={{ flexWrap: 'wrap', gap: 10, padding: '12px 14px', background: 'rgba(255,255,255,0.02)', borderRadius: 10, border: '1px solid var(--border)' }}>
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <strong className="mono">{d.symbol}</strong>
-                          <span className="badge badge-pod2">Tender Buyback</span>
-                          <span className={`badge ${exPassed ? 'badge-liq' : ''}`}>{phaseLabel}</span>
+          {demat2.active_deals.length > 0 && (() => {
+            const anyReady = demat2.active_deals.some((d) => d.lifecycle?.can_settle);
+            return (
+              <section className="card">
+                <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <div className="card-title">Active Buyback Deals ({demat2.active_deals.length})</div>
+                  <span className={`badge ${anyReady ? 'badge-liq' : 'badge-pod2'}`}>
+                    {anyReady ? 'Action: Sell Unaccepted & Settle' : 'SEBI 4-Stage Tracker'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {demat2.active_deals.map((d) => {
+                    const lc = d.lifecycle;
+                    const stageIdx = lc?.stage_index ?? (d.ex_date && todayIst >= d.ex_date ? 2 : 1);
+                    const canSettle = lc ? lc.can_settle : false;
+                    const isHold = stageIdx === 1;
+                    const steps = [
+                      { n: 1, label: 'Hold', date: d.ex_date },
+                      { n: 2, label: 'Tender', date: lc?.est_tender_open ? `~${lc.est_tender_open.slice(5)}` : 'T+4d' },
+                      { n: 3, label: 'RTA', date: lc?.est_tender_close ? `~${lc.est_tender_close.slice(5)}` : 'T+9d' },
+                      { n: 4, label: 'Settle', date: lc?.est_settlement_date ? `~${lc.est_settlement_date.slice(5)}` : 'T+14d' },
+                    ];
+                    return (
+                      <div key={d.deal_id} className="opp-card">
+                        <div className="opp-card-top">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <strong className="mono" style={{ fontSize: 15 }}>{d.symbol}</strong>
+                            <span className="badge badge-pod2">Tender Buyback</span>
+                          </div>
+                          <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            {d.qty} sh @ {inr(d.buy_price, 2)} = <strong style={{ color: 'var(--text)' }}>{inr(d.deployed_inr)}</strong>
+                          </span>
                         </div>
-                        <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
-                          {d.qty} shares @ {inr(d.buy_price, 2)} = {inr(d.deployed_inr)} · Ex-Date: {d.ex_date}
-                          {d.offer_price ? ` · Offer: ${inr(d.offer_price, 2)}` : ''}
+
+                        {/* 4-Stage SEBI Statutory Progress Bar */}
+                        <div className="sebi-steps" aria-label="SEBI Buyback Lifecycle">
+                          {steps.map((st) => {
+                            const done = stageIdx > st.n;
+                            const active = stageIdx === st.n;
+                            return (
+                              <div key={st.n} className={`sebi-step ${done ? 'done' : ''} ${active ? 'active' : ''}`}>
+                                <span className="sebi-step-label">{st.n}. {st.label}</span>
+                                <span className="sebi-step-date mono">{st.date}</span>
+                              </div>
+                            );
+                          })}
                         </div>
+
+                        <div style={{ fontSize: 12.5, color: canSettle ? 'var(--emerald)' : 'var(--text-muted)', lineHeight: 1.45 }}>
+                          <strong style={{ color: canSettle ? 'var(--emerald)' : 'var(--text)' }}>Next:</strong>{' '}
+                          {lc?.next_action || `Hold through ${d.ex_date} for Record Date.`}
+                        </div>
+
                         {d.fy_boundary_warning && (
-                          <div style={{ fontSize: 11, color: 'var(--amber)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <div style={{ fontSize: 11.5, color: 'var(--amber)', display: 'flex', alignItems: 'center', gap: 5 }}>
                             <AlertTriangle size={12} /> Crosses March 31 tax year — sell unaccepted shares before Mar 31.
                           </div>
                         )}
+
+                        <div className="opp-card-footer" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                          {isHold ? (
+                            <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
+                              Settle unlocks ~{lc?.est_settlement_date || 'post-RTA'}
+                            </span>
+                          ) : canSettle ? (
+                            <button
+                              className="btn btn-primary"
+                              onClick={() => {
+                                setSettlingDeal(d);
+                                setAccQty('');
+                                setAccPrice(d.offer_price ? String(d.offer_price) : '');
+                                setUnaccPrice('');
+                              }}
+                            >
+                              <CheckCircle2 size={13} /> Settle &amp; Return Cash
+                            </button>
+                          ) : (
+                            <button
+                              className="btn"
+                              style={{ fontSize: 12 }}
+                              onClick={() => {
+                                setSettlingDeal(d);
+                                setAccQty('');
+                                setAccPrice(d.offer_price ? String(d.offer_price) : '');
+                                setUnaccPrice('');
+                              }}
+                            >
+                              Early Settle (Est. {lc?.est_settlement_date || 'T+14d'})
+                            </button>
+                          )}
+                          <button
+                            className={`btn ${confirmVoidId === d.deal_id ? 'btn-danger' : ''}`}
+                            disabled={submitting}
+                            onClick={() => handleVoidDeal(d.deal_id)}
+                          >
+                            {confirmVoidId === d.deal_id ? 'Tap to Confirm Void' : 'Void'}
+                          </button>
+                        </div>
                       </div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        <button
-                          className="btn btn-primary"
-                          onClick={() => {
-                            setSettlingDeal(d);
-                            setAccQty('');
-                            setAccPrice(d.offer_price ? String(d.offer_price) : '');
-                            setUnaccPrice('');
-                          }}
-                        >
-                          <CheckCircle2 size={13} /> Settle &amp; Return Cash
-                        </button>
-                        <button
-                          className={`btn ${confirmVoidId === d.deal_id ? 'btn-danger' : ''}`}
-                          disabled={submitting}
-                          onClick={() => handleVoidDeal(d.deal_id)}
-                        >
-                          {confirmVoidId === d.deal_id ? 'Tap to Confirm Void' : 'Void'}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })()}
 
           <section className="card">
             <div className="card-header">
@@ -1275,33 +1330,53 @@ export const DualDematCockpit: React.FC<Props> = ({
                 No completed buybacks yet. Settled deals will appear here with exact tax and net profit.
               </div>
             ) : (
-              <div className="table-wrap" style={{ marginTop: 10 }}>
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>Stock</th>
-                      <th>Settled</th>
-                      <th className="num">Accepted / Returned</th>
-                      <th className="num">Tax (20.8%)</th>
-                      <th className="num">Net Profit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {demat2.settled_deals.map((d) => (
-                      <tr key={d.deal_id}>
-                        <td><strong className="mono">{d.symbol}</strong></td>
-                        <td className="mono">{d.settled_date || '—'}</td>
-                        <td className="num mono">{d.accepted_qty ?? 0} / {d.unaccepted_qty ?? 0}</td>
-                        <td className="num mono">{inr(d.tax_inr || 0, 2)}</td>
-                        <td className="num mono" style={{ color: (d.net_post_tax_pnl_inr || 0) >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
-                          {(d.net_post_tax_pnl_inr || 0) >= 0 ? '+' : ''}
-                          {inr(d.net_post_tax_pnl_inr || 0, 2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div className="desktop-table">
+                  <div className="table-wrap" style={{ marginTop: 10 }}>
+                    <table className="tbl">
+                      <thead>
+                        <tr>
+                          <th>Stock</th>
+                          <th>Settled</th>
+                          <th className="num">Accepted / Returned</th>
+                          <th className="num">Tax (20.8%)</th>
+                          <th className="num">Net Profit</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {demat2.settled_deals.map((d) => (
+                          <tr key={d.deal_id}>
+                            <td><strong className="mono">{d.symbol}</strong></td>
+                            <td className="mono">{d.settled_date || '—'}</td>
+                            <td className="num mono">{d.accepted_qty ?? 0} / {d.unaccepted_qty ?? 0}</td>
+                            <td className="num mono">{inr(d.tax_inr || 0, 2)}</td>
+                            <td className="num mono" style={{ color: (d.net_post_tax_pnl_inr || 0) >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
+                              {(d.net_post_tax_pnl_inr || 0) >= 0 ? '+' : ''}
+                              {inr(d.net_post_tax_pnl_inr || 0, 2)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div className="mobile-cards" style={{ marginTop: 10 }}>
+                  {demat2.settled_deals.map((d) => (
+                    <div key={d.deal_id} className="m-card">
+                      <div className="m-row">
+                        <strong className="mono">{d.symbol}</strong>
+                        <strong className="mono" style={{ color: (d.net_post_tax_pnl_inr || 0) >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
+                          {(d.net_post_tax_pnl_inr || 0) >= 0 ? '+' : ''}{inr(d.net_post_tax_pnl_inr || 0, 2)}
+                        </strong>
+                      </div>
+                      <div className="m-row mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                        <span>{d.settled_date || '—'} · Acc {d.accepted_qty ?? 0} / Ret {d.unaccepted_qty ?? 0}</span>
+                        <span>Tax {inr(d.tax_inr || 0, 2)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </section>
 
@@ -1313,40 +1388,67 @@ export const DualDematCockpit: React.FC<Props> = ({
             {(demat2.blotter || []).length === 0 ? (
               <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>No buyback entries logged yet.</div>
             ) : (
-              <div className="table-wrap" style={{ marginTop: 10 }}>
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Action</th>
-                      <th>Stock</th>
-                      <th className="num">Amount / Net P&amp;L</th>
-                      <th className="num">Audit Hash</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(demat2.blotter || []).map((b) => (
-                      <tr key={b.entry_hash}>
-                        <td className="mono">{(b.timestamp_utc || '').slice(0, 10)}</td>
-                        <td>
+              <>
+                <div className="desktop-table">
+                  <div className="table-wrap" style={{ marginTop: 10 }}>
+                    <table className="tbl">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Action</th>
+                          <th>Stock</th>
+                          <th className="num">Amount / Net P&amp;L</th>
+                          <th className="num">Audit Hash</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(demat2.blotter || []).map((b) => (
+                          <tr key={b.entry_hash}>
+                            <td className="mono">{(b.timestamp_utc || '').slice(0, 10)}</td>
+                            <td>
+                              <span className="badge">
+                                {b.action === 'OPEN_DEAL' ? 'BUY' : b.action === 'VOID_DEAL' ? 'VOID' : b.action === 'CASH_TRANSFER' ? 'XFER' : 'SETTLE'}
+                              </span>
+                            </td>
+                            <td><strong className="mono">{b.symbol}</strong></td>
+                            <td className="num mono">
+                              {b.action === 'OPEN_DEAL' || b.action === 'VOID_DEAL' || b.action === 'CASH_TRANSFER'
+                                ? inr(b.amount_inr || 0)
+                                : inr(b.net_post_tax_pnl_inr || 0, 2)}
+                            </td>
+                            <td className="num mono" style={{ color: 'var(--text-dim)', fontSize: 11 }}>
+                              {b.entry_hash.slice(0, 10)}…
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div className="mobile-cards" style={{ marginTop: 10 }}>
+                  {(demat2.blotter || []).map((b) => (
+                    <div key={b.entry_hash} className="m-card">
+                      <div className="m-row">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span className="badge">
-                            {b.action === 'OPEN_DEAL' ? 'BUY' : b.action === 'VOID_DEAL' ? 'VOID' : 'SETTLE'}
+                            {b.action === 'OPEN_DEAL' ? 'BUY' : b.action === 'VOID_DEAL' ? 'VOID' : b.action === 'CASH_TRANSFER' ? 'XFER' : 'SETTLE'}
                           </span>
-                        </td>
-                        <td><strong className="mono">{b.symbol}</strong></td>
-                        <td className="num mono">
-                          {b.action === 'OPEN_DEAL' || b.action === 'VOID_DEAL'
+                          <strong className="mono">{b.symbol}</strong>
+                        </div>
+                        <strong className="mono">
+                          {b.action === 'OPEN_DEAL' || b.action === 'VOID_DEAL' || b.action === 'CASH_TRANSFER'
                             ? inr(b.amount_inr || 0)
                             : inr(b.net_post_tax_pnl_inr || 0, 2)}
-                        </td>
-                        <td className="num mono" style={{ color: 'var(--text-dim)', fontSize: 11 }}>
-                          {b.entry_hash.slice(0, 10)}…
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        </strong>
+                      </div>
+                      <div className="m-row mono" style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
+                        <span>{(b.timestamp_utc || '').slice(0, 10)}</span>
+                        <span>#{b.entry_hash.slice(0, 10)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </section>
 
@@ -1358,30 +1460,51 @@ export const DualDematCockpit: React.FC<Props> = ({
             {v5aBlotter.length === 0 ? (
               <div style={{ padding: '14px 0', color: 'var(--text-muted)', fontSize: 13 }}>No Zerodha trades recorded yet.</div>
             ) : (
-              <div className="table-wrap" style={{ marginTop: 10 }}>
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Side</th>
-                      <th>Stock</th>
-                      <th className="num">Qty</th>
-                      <th className="num">Price</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {v5aBlotter.slice(0, 25).map((b, i) => (
-                      <tr key={`${b.entry_hash || i}`}>
-                        <td className="mono">{b.trade_date}</td>
-                        <td><span className="badge">{b.side}</span></td>
-                        <td><strong className="mono">{b.symbol}</strong></td>
-                        <td className="num mono">{b.qty}</td>
-                        <td className="num mono">{inr(b.fill_price_inr, 2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div className="desktop-table">
+                  <div className="table-wrap" style={{ marginTop: 10 }}>
+                    <table className="tbl">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Side</th>
+                          <th>Stock</th>
+                          <th className="num">Qty</th>
+                          <th className="num">Price</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {v5aBlotter.slice(0, 25).map((b, i) => (
+                          <tr key={`${b.entry_hash || i}`}>
+                            <td className="mono">{b.trade_date}</td>
+                            <td><span className="badge">{b.side}</span></td>
+                            <td><strong className="mono">{b.symbol}</strong></td>
+                            <td className="num mono">{b.qty}</td>
+                            <td className="num mono">{inr(b.fill_price_inr, 2)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div className="mobile-cards" style={{ marginTop: 10 }}>
+                  {v5aBlotter.slice(0, 25).map((b, i) => (
+                    <div key={`${b.entry_hash || i}`} className="m-card">
+                      <div className="m-row">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span className="badge">{b.side}</span>
+                          <strong className="mono">{b.symbol}</strong>
+                        </div>
+                        <strong className="mono">{b.qty} @ {inr(b.fill_price_inr, 2)}</strong>
+                      </div>
+                      <div className="m-row mono" style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
+                        <span>{b.trade_date}</span>
+                        <span>{plainBucket(b.pod)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </section>
         </>

@@ -80,6 +80,79 @@ def _subtract_nse_trading_days(ref_dt: dt.date, n_days: int = 4) -> dt.date:
     return cur
 
 
+def _add_nse_trading_days(ref_dt: dt.date, n_days: int = 1) -> dt.date:
+    cur = ref_dt
+    rem = max(0, int(n_days))
+    while rem > 0:
+        cur += dt.timedelta(days=1)
+        if cur.weekday() < 5 and is_nse_trading_day(cur.isoformat()):
+            rem -= 1
+    return cur
+
+
+def compute_buyback_lifecycle(ex_date_str: str, today_ist: dt.date | None = None) -> dict[str, Any]:
+    """
+    Compute SEBI Buyback Regulations (2023 Amendment) 4-stage statutory timeline from Ex-Date:
+      - Stage 1 (HOLD_FOR_RECORD_DATE): today < ex_date
+      - Stage 2 (TENDER_WINDOW):        ex_date + 4 .. + 9 NSE trading days (5-day tendering window)
+      - Stage 3 (AWAITING_SETTLEMENT):  ex_date + 10 .. + 13 NSE trading days (RTA processing)
+      - Stage 4 (READY_TO_SETTLE):      >= ex_date + 14 NSE trading days (RTA payout + unaccepted share credit)
+    """
+    today = today_ist or dt.datetime.now(IST).date()
+    try:
+        ex_dt = dt.date.fromisoformat(str(ex_date_str or "")[:10])
+    except ValueError:
+        return {
+            "stage": "READY_TO_SETTLE",
+            "stage_index": 4,
+            "can_settle": True,
+            "est_tender_open": None,
+            "est_tender_close": None,
+            "est_settlement_date": None,
+            "next_action": "Verify RTA credit & settle deal.",
+        }
+
+    tender_open = _add_nse_trading_days(ex_dt, 4)
+    tender_close = _add_nse_trading_days(ex_dt, 9)
+    settle_dt = _add_nse_trading_days(ex_dt, 14)
+
+    if today < ex_dt:
+        stage = "HOLD_FOR_RECORD_DATE"
+        idx = 1
+        can_settle = False
+        next_action = f"Hold through {ex_dt.isoformat()} for Record Date. Do not sell or settle yet."
+    elif today < tender_open:
+        stage = "AWAITING_TENDER_OPEN"
+        idx = 2
+        can_settle = False
+        next_action = f"Ex-Date passed. Tender Window opens ~{tender_open.isoformat()} on Account 2 Broker Console."
+    elif today <= tender_close:
+        stage = "TENDER_WINDOW"
+        idx = 2
+        can_settle = False
+        next_action = f"Tender 100% of shares on Account 2 Broker Console before {tender_close.isoformat()}."
+    elif today < settle_dt:
+        stage = "AWAITING_SETTLEMENT"
+        idx = 3
+        can_settle = False
+        next_action = f"Tender closed. Awaiting RTA payout & unaccepted share credit (~{settle_dt.isoformat()})."
+    else:
+        stage = "READY_TO_SETTLE"
+        idx = 4
+        can_settle = True
+        next_action = "Sell 100% of unaccepted shares at 09:15 open, sweep cash to Account 1, then Settle."
+
+    return {
+        "stage": stage,
+        "stage_index": idx,
+        "can_settle": can_settle,
+        "est_tender_open": tender_open.isoformat(),
+        "est_tender_close": tender_close.isoformat(),
+        "est_settlement_date": settle_dt.isoformat(),
+        "next_action": next_action,
+    }
+
+
 def _default_dual_state() -> dict[str, Any]:
     return {
         "schema_version": 1,
@@ -772,7 +845,10 @@ def build_dual_demat_state(
         "demat2": {
             "label": "Demat 2 · Zero-AMC (Special-Situations Radar)",
             "idle_cash_inr": 0.0,
-            "active_deals": active_deals,
+            "active_deals": [
+                {**d, "lifecycle": compute_buyback_lifecycle(str(d.get("ex_date") or ""), today_ist)}
+                for d in active_deals
+            ],
             "settled_deals": (dual.get("settled_deals") or [])[:25],
             "total_deals_settled": len(dual.get("settled_deals") or []),
             "blotter_count": len(dual.get("blotter") or []),
@@ -847,7 +923,7 @@ def check_dual_demat_lifecycle_alerts(
                     f"`{sym}` goes Ex-Buyback tomorrow (`{ex_iso}`).\nBuy within your Account 1 idle-cash & SEBI ₹1.85L PAN cap in Account 2 before `15:30 IST` today.",
                 )
 
-        # 3 & 4: Active Demat 2 deals (Ex-Date passed -> Tender / Unaccepted exit; Mar-31 FY warning)
+        # 3 & 4: Active Demat 2 deals (Ex-Date, SEBI Tender Open/Close, 09:15 Unaccepted Exit & Settle, Mar-31 FY)
         for d in dual.get("active_deals") or []:
             did = str(d.get("deal_id") or "")
             sym = str(d.get("symbol") or "").upper()
@@ -856,11 +932,30 @@ def check_dual_demat_lifecycle_alerts(
                 ex_dt = dt.date.fromisoformat(ex_iso)
             except ValueError:
                 continue
+            lc = compute_buyback_lifecycle(ex_iso, today)
             if today == ex_dt:
                 _emit(
                     f"EX_DATE|{did}",
                     f"APEX-INDIA: {sym} Ex-Buyback Today",
-                    f"`{sym}` (`{d.get('qty')} sh`) is Ex-Buyback today (`{ex_iso}`).\nWatch for Tender Window opening on your Account 2 Broker Console and prepare to sell 100% of unaccepted shares immediately upon demat credit.",
+                    f"`{sym}` (`{d.get('qty')} sh`) is Ex-Buyback today (`{ex_iso}`).\nHold — SEBI Tender Window opens ~`{lc['est_tender_open']}`.",
+                )
+            if lc.get("est_tender_open") == today_s:
+                _emit(
+                    f"TENDER_OPEN|{did}",
+                    f"APEX-INDIA: Tender {sym} on Broker Console",
+                    f"SEBI Tender Window for `{sym}` (`{d.get('qty')} sh`) opens around today (`{today_s}`).\nTender 100% of shares on your Account 2 Broker Console before `{lc['est_tender_close']}`.",
+                )
+            if lc.get("est_tender_close") == today_s:
+                _emit(
+                    f"TENDER_CLOSE|{did}",
+                    f"APEX-INDIA: Final Day to Tender {sym}",
+                    f"Estimated final day of `{sym}` Tender Window (`{today_s}`). Confirm 100% tendered on Account 2 Console before `15:30 IST`.",
+                )
+            if lc.get("est_settlement_date") == today_s:
+                _emit(
+                    f"SETTLE_EXIT|{did}",
+                    f"APEX-INDIA: Sell Unaccepted {sym} at 09:15 & Settle",
+                    f"SEBI Settlement Window reached for `{sym}` (`{today_s}`).\n1. Check Account 2 for returned unaccepted shares & sell 100% at `09:15 IST` open.\n2. Sweep cash back to Account 1 and tap *Settle & Return Cash* in MaghaWon.",
                 )
             if d.get("fy_boundary_warning") and today.month == 3 and today.day >= 20:
                 _emit(

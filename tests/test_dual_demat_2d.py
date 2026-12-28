@@ -624,6 +624,32 @@ def test_86_dual_demat_lifecycle_alerts_and_settled_drag(tmp_path):
     assert len(alerts2) == 0
 
 
+def test_87_sebi_4_stage_buyback_lifecycle():
+    """Proves SEBI 2023 4-stage lifecycle locks Settle pre-Ex-Date and unlocks on settlement day."""
+    from src.dual_demat_2d import compute_buyback_lifecycle
+
+    # Stage 1: Pre-Ex-Date (2026-12-28 vs Ex-Date 2026-12-29) -> cannot settle
+    s1 = compute_buyback_lifecycle("2026-12-29", today_ist=dt.date(2026, 12, 28))
+    assert s1["stage"] == "HOLD_FOR_RECORD_DATE"
+    assert s1["stage_index"] == 1
+    assert s1["can_settle"] is False
+
+    # Stage 2: Tender Window open -> cannot settle yet
+    t_open = dt.date.fromisoformat(s1["est_tender_open"])
+    s2 = compute_buyback_lifecycle("2026-12-29", today_ist=t_open)
+    assert s2["stage"] == "TENDER_WINDOW"
+    assert s2["stage_index"] == 2
+    assert s2["can_settle"] is False
+
+    # Stage 4: Settlement day -> unlocks Settle & Return Cash
+    s_dt = dt.date.fromisoformat(s1["est_settlement_date"])
+    s4 = compute_buyback_lifecycle("2026-12-29", today_ist=s_dt)
+    assert s4["stage"] == "READY_TO_SETTLE"
+    assert s4["stage_index"] == 4
+    assert s4["can_settle"] is True
+
+
+
 
 
 

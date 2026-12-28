@@ -1795,5 +1795,47 @@ input[type='date'].input {
   min-height: 44px;
 }
 
+/* SEBI 4-Stage Buyback Lifecycle Progress Strip */
+.sebi-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sebi-step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border);
+  opacity: 0.55;
+}
+
+.sebi-step.done {
+  opacity: 0.85;
+  border-color: rgba(52, 211, 153, 0.3);
+  background: rgba(52, 211, 153, 0.06);
+}
+
+.sebi-step.active {
+  opacity: 1;
+  border-color: rgba(214, 179, 106, 0.55);
+  background: rgba(214, 179, 106, 0.09);
+}
+
+.sebi-step-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.sebi-step-date {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+
 
 

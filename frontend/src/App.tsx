@@ -530,7 +530,7 @@ export const App: React.FC = () => {
               </span>
             </div>
 
-            {/* Mobile 1-Tap 6-Strategy Strip */}
+            {/* Mobile 1-Tap 4-Strategy Strip */}
             <div className="mobile-strategy-strip" role="tablist" aria-label="Select Strategy">
               <button
                 type="button"
@@ -539,7 +539,7 @@ export const App: React.FC = () => {
                 className={appMode === 'dual' && view !== 'system' ? 'active-dual' : ''}
                 onClick={selectDynamic2D}
               >
-                V5A + Buybacks
+                2D Buyback
               </button>
               {shadowTrackOptions.map((opt) => (
                 <button
@@ -550,7 +550,7 @@ export const App: React.FC = () => {
                   className={appMode === 'single' && track === opt.id && view !== 'system' ? opt.activeClass : ''}
                   onClick={() => selectShadowTrack(opt.id)}
                 >
-                  {opt.label}
+                  {opt.id === 'PASSIVE_80_20' ? '80/20' : opt.label}
                 </button>
               ))}
             </div>
@@ -1014,18 +1014,8 @@ export const App: React.FC = () => {
                 <div className="card">
                   <div className="card-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <div className="card-title">SHA-256 Execution Ledger</div>
-                      <div className="track-switch">
-                        <button className={ledgerTab === 'all' ? 'active-v4' : ''} onClick={() => setLedgerTab('all')}>
-                          All ({trackBlotter.length})
-                        </button>
-                        <button className={ledgerTab === 'cnc' ? 'active-v4' : ''} onClick={() => setLedgerTab('cnc')}>
-                          Core CNC ({cncCount})
-                        </button>
-                        <button className={ledgerTab === 'mtf' ? 'active-v3' : ''} onClick={() => setLedgerTab('mtf')}>
-                          Pod 3 MTF ({mtfCount})
-                        </button>
-                      </div>
+                      <div className="card-title">SHA-256 Execution Ledger ({trackBlotter.length})</div>
+                      <span className="badge badge-pod1">0× Cash Delivery</span>
                     </div>
                     <div style={{ width: 'min(220px, 100%)' }}>
                       <input className="input" placeholder="Search symbol or pod…" value={blotterFilter} onChange={(e) => setBlotterFilter(e.target.value)} />
@@ -1117,8 +1107,7 @@ export const App: React.FC = () => {
                     <div className="card-title">Cumulative Friction &amp; Charges</div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div className="m-row"><span style={{ color: 'var(--text-muted)' }}>Brokerage, STT, Stamp &amp; GST</span><span className="mono">{inr(activeTrack.total_charges_inr, 2)}</span></div>
-                      <div className="m-row"><span style={{ color: 'var(--text-muted)' }}>CDSL DP &amp; MTF Unpledge</span><span className="mono">{inr(activeTrack.total_dp_inr, 2)}</span></div>
-                      <div className="m-row"><span style={{ color: 'var(--text-muted)' }}>MTF Funded Interest</span><span className="mono">{inr(activeTrack.total_mtf_interest_inr, 2)}</span></div>
+                      <div className="m-row"><span style={{ color: 'var(--text-muted)' }}>CDSL DP Charges</span><span className="mono">{inr(activeTrack.total_dp_inr, 2)}</span></div>
                       <div className="m-row" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
                         <span style={{ fontWeight: 600 }}>Accrued Income Tax</span>
                         <span className="mono warn" style={{ fontWeight: 700 }}>{inr(activeTrack.total_tax_accrued_inr, 2)}</span>
