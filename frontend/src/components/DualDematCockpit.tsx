@@ -24,10 +24,14 @@ interface PanCheck {
   symbol: string;
   demat1_overlap_inr: number;
   pan_overlap_detected: boolean;
+  pan_cap_inr?: number;
+  cash_cap_inr?: number;
+  cash_constrained?: boolean;
   max_safe_cap_inr: number;
   max_safe_qty: number;
   max_safe_deploy_inr: number;
   t2_redeem_by: string | null;
+  redeem_window_missed?: boolean;
   fy_boundary_warning: boolean;
 }
 
@@ -63,6 +67,9 @@ interface RadarOpp {
   offer_price?: number | null;
   passed_gate: boolean;
   seen_date: string;
+  already_logged?: boolean;
+  logged_deployed_inr?: number;
+  logged_qty?: number;
   pan_check: PanCheck;
 }
 
@@ -246,24 +253,42 @@ export const DualDematCockpit: React.FC<Props> = ({
     return () => clearInterval(id);
   }, [fetchDual, refreshNonce]);
 
-  // Live PAN-Level Overlap Calculator for the Deal Form
+  // Live PAN-Level Overlap + Account 1 Idle Cash Cap Calculator for the Deal Form
   const symClean = sym.trim().toUpperCase();
   const ltpNum = parseFloat(buyPrice) || 0;
   const demat1Overlap = (dual?.demat1.holdings || [])
     .filter((h) => h.symbol.toUpperCase() === symClean)
     .reduce((acc, h) => acc + Number(h.value_inr || 0), 0);
-  const maxSafeCap = Math.max(0, Math.min(185_000, 195_000 - demat1Overlap));
+  const existingD2Overlap = (dual?.demat2.active_deals || [])
+    .filter((d) => d.symbol.toUpperCase() === symClean)
+    .reduce((acc, d) => acc + Number(d.deployed_inr || 0), 0);
+  const liveIdleCash = Math.max(
+    0,
+    Number(dual?.demat1.available_arb_mf_inr || 0) - Number(dual?.combined.capital_in_transit_inr || 0),
+  );
+  const panSafeCap = Math.max(0, Math.min(185_000, 195_000 - demat1Overlap - existingD2Overlap));
+  const maxSafeCap = Math.max(0, Math.min(panSafeCap, liveIdleCash));
   const maxSafeQty = ltpNum > 0 ? Math.floor(maxSafeCap / ltpNum) : 0;
 
   const handlePreFillFromRadar = (opp: RadarOpp) => {
+    if (opp.already_logged) {
+      onToast(`${opp.symbol} is already logged in Account 2 — manage it under Holdings.`);
+      return;
+    }
+    if (opp.pan_check.max_safe_qty <= 0) {
+      onToast(`Insufficient idle cash in Account 1 (${inr(liveIdleCash)}) to fund ${opp.symbol}.`);
+      return;
+    }
     setSym(opp.symbol);
-    setDealType(opp.event_type.toUpperCase().includes('DEMERGER') ? 'DEMERGER_SPINOFF' : 'TENDER_BUYBACK');
+    setDealType('TENDER_BUYBACK');
     setBuyPrice(opp.ltp ? String(opp.ltp) : '');
     setOfferPrice(opp.offer_price ? String(opp.offer_price) : '');
-    setQty(opp.pan_check.max_safe_qty > 0 ? String(opp.pan_check.max_safe_qty) : '');
+    setQty(String(opp.pan_check.max_safe_qty));
     setExDate(opp.ex_date || '');
     setShowLogForm(true);
-    onToast(`Pre-filled ${opp.symbol} with PAN-safe max qty (${opp.pan_check.max_safe_qty} sh)`);
+    onToast(
+      `Pre-filled ${opp.symbol}: ${opp.pan_check.max_safe_qty} sh (${inr(opp.pan_check.max_safe_deploy_inr)})`,
+    );
   };
 
   const handleLogDeal = async (e: React.FormEvent) => {
@@ -382,7 +407,7 @@ export const DualDematCockpit: React.FC<Props> = ({
   }
 
   const { combined, demat1, demat2, radar_opportunities, pan_tax, cash_transfers } = dual;
-  const passedOpp = radar_opportunities.find((o) => o.passed_gate);
+  const passedOpp = radar_opportunities.find((o) => o.passed_gate && !o.already_logged && o.pan_check.max_safe_qty > 0);
   const day3Ipo = ipoRadar?.qualifying.find((i) => i.is_day3);
   const hasFyWarn = demat2.active_deals.some((d) => d.fy_boundary_warning);
   const urgentTax = combined.advance_tax.days_remaining <= 14;
@@ -395,8 +420,10 @@ export const DualDematCockpit: React.FC<Props> = ({
     : passedOpp
       ? {
           level: 'warn',
-          text: `Buyback alert: ${passedOpp.symbol} (Est. safe ${inr(passedOpp.pan_check.max_safe_cap_inr)})${
-            passedOpp.pan_check.t2_redeem_by ? ` — redeem Arbitrage MF by ${passedOpp.pan_check.t2_redeem_by}` : ''
+          text: `Buyback alert: ${passedOpp.symbol} (Fundable ${inr(passedOpp.pan_check.max_safe_deploy_inr)})${
+            passedOpp.pan_check.t2_redeem_by && !passedOpp.pan_check.redeem_window_missed
+              ? ` — redeem Arbitrage MF by ${passedOpp.pan_check.t2_redeem_by}`
+              : ''
           }`,
         }
       : day3Ipo
@@ -425,10 +452,15 @@ export const DualDematCockpit: React.FC<Props> = ({
   ].filter((s) => s.val > 0);
 
   const plannedBuyInr = (parseFloat(buyPrice) || 0) * (parseInt(qty, 10) || 0);
-  const projectedPanInr = demat1Overlap + plannedBuyInr;
+  const projectedPanInr = demat1Overlap + existingD2Overlap + plannedBuyInr;
+  const exceedsIdleCash = plannedBuyInr > effectiveArbPool + 1;
   const panUsagePct = Math.min(100, (projectedPanInr / 200_000) * 100);
   const panBarColor =
-    projectedPanInr >= 200_000 ? 'var(--crimson)' : projectedPanInr > 185_000 ? 'var(--amber)' : 'var(--emerald)';
+    projectedPanInr >= 200_000 || exceedsIdleCash
+      ? 'var(--crimson)'
+      : projectedPanInr > 185_000
+        ? 'var(--amber)'
+        : 'var(--emerald)';
 
   const plainBucket = (pod: string) => {
     const u = (pod || '').toUpperCase();
@@ -437,11 +469,6 @@ export const DualDematCockpit: React.FC<Props> = ({
     if (u.includes('POD2')) return 'Monthly Auto-Invest';
     return 'Core Stock';
   };
-
-  const startDate = apiState?.forward_test_start_date || '2026-12-23';
-  const pasTrack = apiState?.tracks.PASSIVE_80_20;
-  const spreadVs8020Pct = pasTrack ? combined.total_return_pct - pasTrack.total_return_pct : 0;
-  const hasAnyRadarAlert = radar_opportunities.length > 0 || (ipoRadar?.qualifying.length ?? 0) > 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -457,13 +484,13 @@ export const DualDematCockpit: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Modal Sheet: Guided Buyback Logger — STRICTLY gated to active Radar suggestions */}
+      {/* Modal Sheet: Guided Buyback Logger — STRICTLY gated to active unlogged Radar suggestions */}
       {showLogForm && radar_opportunities.length > 0 && (
         <div className="sheet-backdrop" onClick={() => setShowLogForm(false)}>
           <section className="sheet-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Log Buyback Deal">
             <div className="card-header">
               <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                <Calculator size={14} color="var(--gold)" /> Log Buyback Deal · SEBI ₹2L Guard
+                <Calculator size={14} color="var(--gold)" /> Log Tender Buyback · Dynamic Cash &amp; ₹2L Guard
               </div>
               <button className="btn" type="button" onClick={() => setShowLogForm(false)}>Close</button>
             </div>
@@ -471,22 +498,22 @@ export const DualDematCockpit: React.FC<Props> = ({
             <div className="guide-steps">
               <div className="guide-step">
                 <span className="guide-num">1</span>
-                <span>Redeem Arbitrage MF 4–5 trading days before Ex-Date (T+2 bank transfer).</span>
+                <span>Only unencumbered Account 1 idle cash ({inr(effectiveArbPool)}) is used — V5A Core equities stay untouched.</span>
               </div>
               <div className="guide-step">
                 <span className="guide-num">2</span>
                 <span>
-                  Buy in Account 2 within safe cap
-                  {symClean && maxSafeQty > 0 ? `: up to ${maxSafeQty} sh (${inr(maxSafeCap)})` : ' (< ₹1.85L)'}.
+                  Buy in Account 2 within fundable cap
+                  {symClean && maxSafeQty > 0 ? `: up to ${maxSafeQty} sh (${inr(maxSafeCap)})` : ' (capped by idle cash & ₹1.85L PAN limit)'}.
                 </span>
               </div>
               <div className="guide-step">
                 <span className="guide-num">3</span>
-                <span>Tender on broker Console &amp; sell 100% of unaccepted shares on return.</span>
+                <span>Tender on broker Console &amp; sell 100% of unaccepted shares immediately on return.</span>
               </div>
             </div>
 
-            {/* Real-Time SEBI ₹2,00,000 PAN Limit Progress Meter */}
+            {/* Real-Time SEBI ₹2,00,000 PAN Limit + Account 1 Idle Cash Guard */}
             <div className="pan-meter">
               <div className="m-row" style={{ fontSize: 12 }}>
                 <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -499,13 +526,18 @@ export const DualDematCockpit: React.FC<Props> = ({
               <div className="bar-track">
                 <div className="bar-seg" style={{ width: `${panUsagePct}%`, background: panBarColor }} />
               </div>
-              <div className="m-row" style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
-                <span>Account 1 overlap: {inr(demat1Overlap)}</span>
+              <div className="m-row" style={{ fontSize: 11.5, color: 'var(--text-dim)', flexWrap: 'wrap', gap: 6 }}>
+                <span>Account 1 idle cash: <strong style={{ color: exceedsIdleCash ? 'var(--crimson)' : 'var(--emerald)' }}>{inr(effectiveArbPool)}</strong></span>
                 <span>
-                  Max safe buy: <strong style={{ color: 'var(--text)' }}>{inr(maxSafeCap)}</strong>
+                  Max fundable: <strong style={{ color: 'var(--text)' }}>{inr(maxSafeCap)}</strong>
                   {maxSafeQty > 0 ? ` (${maxSafeQty} sh)` : ''}
                 </span>
               </div>
+              {exceedsIdleCash && (
+                <div style={{ fontSize: 11.5, color: 'var(--crimson)', marginTop: 4 }}>
+                  Order ({inr(plannedBuyInr)}) exceeds Account 1 idle cash ({inr(effectiveArbPool)}). Reduce quantity so V5A Core equities are not liquidated.
+                </div>
+              )}
             </div>
 
             <form onSubmit={handleLogDeal} className="dual-form-grid">
@@ -514,11 +546,8 @@ export const DualDematCockpit: React.FC<Props> = ({
                 <input className="input mono" placeholder="e.g. TCS" value={sym} onChange={(e) => setSym(e.target.value)} required />
               </label>
               <label className="field-label">
-                <span>Event Type</span>
-                <select className="input" value={dealType} onChange={(e) => setDealType(e.target.value as 'TENDER_BUYBACK' | 'DEMERGER_SPINOFF')}>
-                  <option value="TENDER_BUYBACK">Tender Buyback (&lt; ₹2L Quota)</option>
-                  <option value="DEMERGER_SPINOFF">Demerger Spin-Off</option>
-                </select>
+                <span>Strategy Sleeve</span>
+                <input className="input" value="Tender Buyback (< ₹2L SEBI Quota)" readOnly style={{ opacity: 0.85, cursor: 'default' }} />
               </label>
               <label className="field-label">
                 <span>Buy Price (₹)</span>
@@ -529,7 +558,7 @@ export const DualDematCockpit: React.FC<Props> = ({
                 <input className="input mono" type="number" step="0.05" placeholder="0.00" value={offerPrice} onChange={(e) => setOfferPrice(e.target.value)} />
               </label>
               <label className="field-label">
-                <span>{maxSafeQty > 0 ? `Quantity (Max Safe: ${maxSafeQty})` : 'Quantity'}</span>
+                <span>{maxSafeQty > 0 ? `Quantity (Max Fundable: ${maxSafeQty})` : 'Quantity'}</span>
                 <input className="input mono" type="number" placeholder="0" value={qty} onChange={(e) => setQty(e.target.value)} required />
               </label>
               <label className="field-label">
@@ -539,7 +568,7 @@ export const DualDematCockpit: React.FC<Props> = ({
 
               <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
                 <button className="btn" type="button" onClick={() => setShowLogForm(false)}>Cancel</button>
-                <button className="btn btn-primary" type="submit" disabled={submitting || projectedPanInr >= 200_000}>
+                <button className="btn btn-primary" type="submit" disabled={submitting || projectedPanInr >= 200_000 || exceedsIdleCash || plannedBuyInr <= 0}>
                   {submitting ? 'Saving…' : 'Save Deal'}
                 </button>
               </div>
@@ -703,26 +732,30 @@ export const DualDematCockpit: React.FC<Props> = ({
             </div>
           </section>
 
-          {/* 4. Compact 44px Opportunity Radar Strip (Auto-Expands Only When Opportunities Trigger) */}
-          <section className={`radar-strip ${radar_opportunities.length > 0 || (ipoRadar?.qualifying.length ?? 0) > 0 ? 'has-alert' : ''}`}>
-            <div className="radar-strip-left">
-              <span className={radar_opportunities.length > 0 || (ipoRadar?.qualifying.length ?? 0) > 0 ? 'status-dot-gold' : 'status-dot-ok'} />
-              <strong style={{ color: 'var(--text)', fontWeight: 600 }}>Opportunity Radar</strong>
-              <span>
-                {radar_opportunities.length === 0
-                  ? 'No current buyback strategy suggestions'
-                  : `${radar_opportunities.length} qualifying buyback${radar_opportunities.length > 1 ? 's' : ''}`}
-              </span>
-              <span style={{ color: 'var(--text-dim)' }}>·</span>
-              <span>
-                {(ipoRadar?.qualifying.length ?? 0) === 0
-                  ? `0 qualifying Mainboard IPOs${ipoRadar && ipoRadar.watching.length > 0 ? ` (${ipoRadar.watching.length} watching)` : ''}`
-                  : `${ipoRadar?.qualifying.length} IPO${(ipoRadar?.qualifying.length ?? 0) > 1 ? 's' : ''} >= 25× QIB`}
-              </span>
+          {/* 4. Compact Opportunity Radar Strip (Clean Mobile & Desktop Hierarchy) */}
+          <section className={`radar-strip ${radar_opportunities.some((o) => !o.already_logged) || (ipoRadar?.qualifying.length ?? 0) > 0 ? 'has-alert' : ''}`}>
+            <div className="radar-strip-main">
+              <div className="radar-strip-title">
+                <span className={radar_opportunities.some((o) => !o.already_logged) || (ipoRadar?.qualifying.length ?? 0) > 0 ? 'status-dot-gold' : 'status-dot-ok'} />
+                <strong style={{ color: 'var(--text)', fontWeight: 600 }}>Opportunity Radar</strong>
+              </div>
+              <div className="radar-strip-counts">
+                <span>
+                  {radar_opportunities.length === 0
+                    ? 'No current buyback strategy suggestions'
+                    : `${radar_opportunities.length} buyback${radar_opportunities.length > 1 ? 's' : ''} (${radar_opportunities.filter((o) => o.already_logged).length} logged)`}
+                </span>
+                <span className="radar-sep">·</span>
+                <span>
+                  {(ipoRadar?.qualifying.length ?? 0) === 0
+                    ? `0 qualifying Mainboard IPOs${ipoRadar && ipoRadar.watching.length > 0 ? ` (${ipoRadar.watching.length} watching)` : ''}`
+                    : `${ipoRadar?.qualifying.length} IPO${(ipoRadar?.qualifying.length ?? 0) > 1 ? 's' : ''} ≥ 25× QIB`}
+                </span>
+              </div>
             </div>
-            <span className="mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-              {ipoRadar?.observed_as_of_ist ? `IPO ${ipoRadar.observed_as_of_ist} · ` : ''}Buybacks 19:10 IST
-            </span>
+            <div className="radar-strip-time mono">
+              {ipoRadar?.observed_as_of_ist ? `IPO ${ipoRadar.observed_as_of_ist.slice(11, 16)} IST · ` : ''}Buybacks 19:10 IST
+            </div>
           </section>
 
           {ipoErr && (
@@ -731,42 +764,97 @@ export const DualDematCockpit: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Auto-Expanded Actionable Buybacks (Strictly Gated: Only Shown When Suggestions Exist) */}
+          {/* Auto-Expanded Buyback Alerts (Clean 2x2 Mobile Meta Grid, No Duplicate Pre-Fill) */}
           {radar_opportunities.length > 0 && (
             <section className="card">
-              <div className="card-header">
-                <div className="card-title">Actionable Buyback Alerts ({radar_opportunities.length})</div>
-                <span className="badge badge-pod2">NSE + BSE Tender Radar</span>
+              <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <div className="card-title">Buyback Radar ({radar_opportunities.length})</div>
+                <span className="badge badge-pod2">NSE + BSE Tender</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {radar_opportunities.map((opp) => (
-                  <div key={opp.key} className="m-row" style={{ flexWrap: 'wrap', gap: 10, padding: '12px 14px', borderRadius: 11, background: 'rgba(255,255,255,0.022)', border: '1px solid var(--border)' }}>
-                    <div>
-                      <strong className="mono" style={{ fontSize: 14 }}>{opp.symbol}</strong>{' '}
-                      <span className={`badge ${opp.passed_gate ? 'badge-liq' : ''}`}>
-                        {opp.passed_gate ? 'QUALIFIED' : opp.event_type}
-                      </span>
-                      <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                        Ex-Date: {opp.ex_date || '—'} · Price: {opp.ltp ? inr(opp.ltp, 2) : '—'}
-                        {opp.offer_price ? ` · Offer: ${inr(opp.offer_price, 2)}` : ''}
-                        {opp.pan_check.t2_redeem_by ? ` · Redeem by ${opp.pan_check.t2_redeem_by}` : ''}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <div className="mono" style={{ fontSize: 12, textAlign: 'right' }}>
-                        Est. Cap: <strong style={{ color: 'var(--text)' }}>{inr(opp.pan_check.max_safe_cap_inr)}</strong>
-                        {opp.pan_check.pan_overlap_detected && (
-                          <div style={{ color: 'var(--amber)', fontSize: 11 }}>
-                            Account 1 overlap: {inr(opp.pan_check.demat1_overlap_inr)}
-                          </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {radar_opportunities.map((opp) => {
+                  const isLogged = Boolean(opp.already_logged);
+                  const canFund = opp.pan_check.max_safe_qty > 0;
+                  const cleanType = opp.passed_gate
+                    ? 'Qualified'
+                    : opp.event_type.toUpperCase().includes('BUYBACK')
+                      ? 'Tender Buyback'
+                      : opp.event_type.replace(/_/g, ' ');
+                  return (
+                    <div key={opp.key} className="opp-card">
+                      <div className="opp-card-top">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong className="mono" style={{ fontSize: 15, color: 'var(--text)' }}>{opp.symbol}</strong>
+                          <span className={`badge ${isLogged ? 'badge-liq' : opp.passed_gate ? 'badge-pod2' : ''}`}>
+                            {isLogged ? 'Logged in Account 2' : cleanType}
+                          </span>
+                        </div>
+                        {opp.pan_check.cash_constrained && !isLogged && (
+                          <span className="mono" style={{ fontSize: 11, color: 'var(--amber)' }}>
+                            Capped by idle cash
+                          </span>
                         )}
                       </div>
-                      <button className="btn btn-primary" onClick={() => handlePreFillFromRadar(opp)}>
-                        Pre-Fill &amp; Log
-                      </button>
+
+                      <div className="opp-meta-grid">
+                        <div className="opp-meta-cell">
+                          <span className="opp-meta-label">Ex-Date</span>
+                          <span className="opp-meta-val mono">{opp.ex_date || '—'}</span>
+                        </div>
+                        <div className="opp-meta-cell">
+                          <span className="opp-meta-label">Market Price</span>
+                          <span className="opp-meta-val mono">{opp.ltp ? inr(opp.ltp, 2) : '—'}</span>
+                        </div>
+                        <div className="opp-meta-cell">
+                          <span className="opp-meta-label">{isLogged ? 'Deployed' : 'Fundable Cap'}</span>
+                          <span className="opp-meta-val mono" style={{ color: isLogged ? 'var(--emerald)' : 'var(--text)' }}>
+                            {isLogged
+                              ? `${inr(opp.logged_deployed_inr || 0)} (${opp.logged_qty || 0} sh)`
+                              : canFund
+                                ? `${inr(opp.pan_check.max_safe_deploy_inr)} (${opp.pan_check.max_safe_qty} sh)`
+                                : '₹0 (No idle cash)'}
+                          </span>
+                        </div>
+                        <div className="opp-meta-cell">
+                          <span className="opp-meta-label">Arb MF Redeem By</span>
+                          <span
+                            className="opp-meta-val mono"
+                            style={{ color: opp.pan_check.redeem_window_missed ? 'var(--amber)' : 'var(--text-muted)' }}
+                          >
+                            {opp.pan_check.t2_redeem_by
+                              ? opp.pan_check.redeem_window_missed
+                                ? `${opp.pan_check.t2_redeem_by} (Passed)`
+                                : opp.pan_check.t2_redeem_by
+                              : '—'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {opp.pan_check.pan_overlap_detected && (
+                        <div style={{ fontSize: 11.5, color: 'var(--amber)' }}>
+                          Account 1 holds {inr(opp.pan_check.demat1_overlap_inr)} of {opp.symbol} (deducted from SEBI ₹2L cap).
+                        </div>
+                      )}
+
+                      <div className="opp-card-footer">
+                        {isLogged ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--emerald)' }}>
+                            <CheckCircle2 size={14} />
+                            <span>Active in Account 2 · Settle or void under Holdings</span>
+                          </div>
+                        ) : !canFund ? (
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            Waiting for Account 1 idle cash ({inr(effectiveArbPool)} available) — V5A Core equities stay untouched.
+                          </div>
+                        ) : (
+                          <button className="btn btn-primary opp-cta-btn" onClick={() => handlePreFillFromRadar(opp)}>
+                            Pre-Fill &amp; Log ({opp.pan_check.max_safe_qty} sh)
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}

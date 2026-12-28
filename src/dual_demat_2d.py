@@ -129,9 +129,13 @@ def compute_pan_safe_buyback_cap(
     demat1_holdings: list[dict[str, Any]],
     ex_date: str | None = None,
     lockup_days: int = 40,
+    available_cash_inr: float | None = None,
+    existing_d2_symbol_inr: float = 0.0,
 ) -> dict[str, Any]:
     """
-    Enforce PAN-level SEBI ₹2,00,000 Small-Shareholder Quota across Demat 1 + Demat 2.
+    Enforce PAN-level SEBI ₹2,00,000 Small-Shareholder Quota across Demat 1 + Demat 2
+    AND cap by Account 1's actual unencumbered idle cash (Arb MF + Free Cash) so we
+    never force-sell V5A Core equities to fund a buyback.
     Also checks T+2/T+3 Arbitrage MF redemption lead time (4 actual NSE trading days) and March 31 FY boundary.
     """
     sym_u = (symbol or "").strip().upper()
@@ -140,18 +144,34 @@ def compute_pan_safe_buyback_cap(
         if str(h.get("symbol", "")).strip().upper() == sym_u:
             demat1_overlap_inr += float(h.get("value_inr") or 0.0)
 
-    raw_cap = min(SMALL_SHAREHOLDER_CAP_INR, max(0.0, PAN_SAFETY_BUFFER_INR - demat1_overlap_inr))
+    pan_cap_inr = min(
+        SMALL_SHAREHOLDER_CAP_INR,
+        max(0.0, PAN_SAFETY_BUFFER_INR - demat1_overlap_inr - max(0.0, float(existing_d2_symbol_inr or 0.0))),
+    )
+    if available_cash_inr is not None:
+        cash_cap_inr = max(0.0, float(available_cash_inr))
+        raw_cap = min(pan_cap_inr, cash_cap_inr)
+        cash_constrained = cash_cap_inr < pan_cap_inr
+    else:
+        cash_cap_inr = pan_cap_inr
+        raw_cap = pan_cap_inr
+        cash_constrained = False
+
     safe_qty = int(math.floor(raw_cap / ltp)) if (ltp and ltp > 0) else 0
     safe_deploy_inr = round(safe_qty * ltp, 2) if safe_qty > 0 else 0.0
 
     t2_redeem_by = None
+    redeem_window_missed = False
     fy_boundary_warning = False
     norm_ex = normalize_nse_date(ex_date) if ex_date else ""
+    today_ist = dt.datetime.now(IST).date()
     if norm_ex:
         try:
             ex_dt = dt.date.fromisoformat(norm_ex[:10])
             # 4 actual NSE trading days before Ex-Date for Coin/SoA T+2/T+3 bank transfer
-            t2_redeem_by = _subtract_nse_trading_days(ex_dt, 4).isoformat()
+            redeem_dt = _subtract_nse_trading_days(ex_dt, 4)
+            t2_redeem_by = redeem_dt.isoformat()
+            redeem_window_missed = today_ist > redeem_dt
             est_settle = ex_dt + dt.timedelta(days=int(lockup_days))
             # Check if Ex-Date is in Feb/Mar and settlement crosses March 31
             if ex_dt.month in (2, 3) and est_settle.month >= 4 and est_settle.year == ex_dt.year:
@@ -165,10 +185,14 @@ def compute_pan_safe_buyback_cap(
         "symbol": sym_u,
         "demat1_overlap_inr": round(demat1_overlap_inr, 2),
         "pan_overlap_detected": demat1_overlap_inr > 0.0,
+        "pan_cap_inr": round(pan_cap_inr, 2),
+        "cash_cap_inr": round(cash_cap_inr, 2),
+        "cash_constrained": cash_constrained,
         "max_safe_cap_inr": round(raw_cap, 2),
         "max_safe_qty": safe_qty,
         "max_safe_deploy_inr": safe_deploy_inr,
         "t2_redeem_by": t2_redeem_by,
+        "redeem_window_missed": redeem_window_missed,
         "fy_boundary_warning": fy_boundary_warning,
     }
 
@@ -192,8 +216,9 @@ def record_dual_demat_deal(
     funding_source: str = "DEMAT1_ARB_MF",
     demat1_holdings: list[dict[str, Any]] | None = None,
     state_path: Path = DUAL_DEMAT_STATE_PATH,
+    available_cash_inr: float | None = None,
 ) -> dict[str, Any]:
-    """Log a new paper/tracking Radar deal with strict symbol, date, spread, and PAN-level ₹2L validation."""
+    """Log a new paper/tracking Radar deal with strict symbol, date, spread, idle-cash, and PAN-level ₹2L validation."""
     import re
 
     sym_u = (symbol or "").strip().upper()
@@ -215,13 +240,26 @@ def record_dual_demat_deal(
         raise ValueError("Estimated acceptance must be between 0.0 and 1.0")
 
     deployed_inr = round(qty * buy_price, 2)
+    if available_cash_inr is not None and deployed_inr > float(available_cash_inr) + 1.0:
+        raise ValueError(
+            f"Insufficient idle cash in Account 1! Available idle cash is ₹{float(available_cash_inr):,.2f}, "
+            f"but this order requires ₹{deployed_inr:,.2f}. Never force-sell V5A Core equities to fund a buyback."
+        )
+
     state = load_dual_demat_state(state_path)
     existing_d2_sym_inr = sum(
         float(d.get("deployed_inr") or 0.0)
         for d in (state.get("active_deals") or [])
         if str(d.get("symbol", "")).strip().upper() == sym_u
     )
-    pan_check = compute_pan_safe_buyback_cap(sym_u, buy_price, demat1_holdings or [], ex_date=ex_str)
+    pan_check = compute_pan_safe_buyback_cap(
+        sym_u,
+        buy_price,
+        demat1_holdings or [],
+        ex_date=ex_str,
+        available_cash_inr=available_cash_inr,
+        existing_d2_symbol_inr=existing_d2_sym_inr,
+    )
     total_pan_inr = deployed_inr + pan_check["demat1_overlap_inr"] + existing_d2_sym_inr
     if dtype == "TENDER_BUYBACK" and total_pan_inr >= SEBI_PAN_HARD_LIMIT_INR:
         raise ValueError(
@@ -515,14 +553,30 @@ def build_dual_demat_state(
     combined_ret_pct = round((combined_pnl / v5a_start) * 100.0, 2) if v5a_start > 0 else 0.0
     pan_tax = compute_pan_wide_tax_summary(v5a.get("tax_schedule") or [], settled_deals)
 
-    # Enrich live Radar events with PAN-level overlap check against Demat 1
+    # Enrich live Radar events with PAN-level overlap check + Account 1 idle-cash cap + already_logged guard
+    effective_idle_cash = round(max(0.0, available_arb_pool - capital_in_transit), 2)
+    active_by_symbol: dict[str, list[dict[str, Any]]] = {}
+    for d in active_deals:
+        dsym = str(d.get("symbol") or "").strip().upper()
+        if dsym:
+            active_by_symbol.setdefault(dsym, []).append(d)
+
     seen = load_seen_events(radar_seen_path)
     radar_opps = []
     for key, ev in sorted(seen.items(), key=lambda kv: str(kv[1].get("seen_date", "")), reverse=True)[:12]:
         sym = str(ev.get("symbol") or "").upper()
         ltp = float(ev.get("ltp") or 0.0)
         ex_iso = normalize_nse_date(ev.get("ex_date"))
-        pan_info = compute_pan_safe_buyback_cap(sym, ltp, holdings, ex_date=ex_iso)
+        sym_deals = active_by_symbol.get(sym, [])
+        existing_sym_inr = round(sum(float(d.get("deployed_inr") or 0.0) for d in sym_deals), 2)
+        pan_info = compute_pan_safe_buyback_cap(
+            sym,
+            ltp,
+            holdings,
+            ex_date=ex_iso,
+            available_cash_inr=effective_idle_cash,
+            existing_d2_symbol_inr=existing_sym_inr,
+        )
         radar_opps.append(
             {
                 "key": key,
@@ -533,6 +587,9 @@ def build_dual_demat_state(
                 "offer_price": ev.get("offer_price"),
                 "passed_gate": bool(ev.get("passed_gate", False)),
                 "seen_date": ev.get("seen_date") or "",
+                "already_logged": len(sym_deals) > 0,
+                "logged_deployed_inr": existing_sym_inr,
+                "logged_qty": sum(int(d.get("qty") or 0) for d in sym_deals),
                 "pan_check": pan_info,
             }
         )

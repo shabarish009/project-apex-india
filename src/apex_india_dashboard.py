@@ -2958,7 +2958,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             try:
                 snap = _get_cached_api_state(auth_enabled=auth_enabled, ttl_seconds=5.0)
-                v5a_holdings = ((snap.get("tracks") or {}).get("V5A_CORE") or {}).get("holdings") or []
+                cur_dual = build_dual_demat_state(snap)
+                v5a_holdings = cur_dual["demat1"]["holdings"]
+                effective_idle_cash = max(
+                    0.0,
+                    float(cur_dual["demat1"]["available_arb_mf_inr"]) - float(cur_dual["combined"]["capital_in_transit_inr"]),
+                )
                 deal = record_dual_demat_deal(
                     symbol=str(body.get("symbol", "")),
                     deal_type=str(body.get("deal_type", "TENDER_BUYBACK")),
@@ -2969,6 +2974,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     est_acceptance=float(body["est_acceptance"]) if body.get("est_acceptance") else None,
                     funding_source=str(body.get("funding_source", "DEMAT1_ARB_MF")),
                     demat1_holdings=v5a_holdings,
+                    available_cash_inr=effective_idle_cash,
                 )
                 if should_notify("DUAL_2D", "order_fills"):
                     try:

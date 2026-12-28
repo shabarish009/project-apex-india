@@ -467,5 +467,76 @@ def test_82_daemon_includes_1920_pit_collector_slot():
     assert "19:20" in slots
 
 
+def test_83_dynamic_idle_cash_cap_and_already_logged_guard(tmp_path):
+    """Proves buyback sizing caps by Account 1 idle cash, rejects unfunded orders, and marks logged symbols."""
+    import json
+
+    st_path = tmp_path / "dual_state.json"
+    seen_path = tmp_path / "seen.json"
+    seen_path.write_text(
+        json.dumps(
+            {
+                "VAML|2026-12-29": {
+                    "symbol": "VAML",
+                    "event_type": "BUYBACK_TENDER",
+                    "ex_date": "2026-12-29",
+                    "ltp": 348.20,
+                    "passed_gate": True,
+                    "seen_date": "2026-12-28",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 1. Idle cash (₹1,43,611.84) is less than ₹1.85L PAN cap -> must cap at 412 shares (₹1,43,458.40)
+    cap = compute_pan_safe_buyback_cap("VAML", 348.20, [], ex_date="2026-12-29", available_cash_inr=143_611.84)
+    assert cap["cash_constrained"] is True
+    assert cap["max_safe_qty"] == 412
+    assert cap["max_safe_deploy_inr"] == 143_458.4
+
+    # 2. Attempting to log 531 shares (₹1,84,894.20) when only ₹1,43,611.84 idle cash exists must raise ValueError
+    with pytest.raises(ValueError, match="Insufficient idle cash"):
+        record_dual_demat_deal(
+            symbol="VAML",
+            deal_type="TENDER_BUYBACK",
+            qty=531,
+            buy_price=348.20,
+            ex_date="2026-12-29",
+            state_path=st_path,
+            available_cash_inr=143_611.84,
+        )
+
+    # 3. Logging within idle cash (412 shares) succeeds and marks radar opportunity as already_logged=True
+    record_dual_demat_deal(
+        symbol="VAML",
+        deal_type="TENDER_BUYBACK",
+        qty=412,
+        buy_price=348.20,
+        ex_date="2026-12-29",
+        state_path=st_path,
+        available_cash_inr=143_611.84,
+    )
+    api_snap = {
+        "tracks": {
+            "V5A_CORE": {
+                "nav_inr": 299_694.94,
+                "starting_capital_inr": 300_000.0,
+                "free_cash_inr": 3529.60,
+                "holdings": [
+                    {"symbol": "ARB_FUND_V5", "pod": "TREASURY_ARB_MF", "value_inr": 140_082.24},
+                ],
+                "tax_schedule": [],
+            }
+        }
+    }
+    dual = build_dual_demat_state(api_snap, state_path=st_path, radar_seen_path=seen_path)
+    opp = dual["radar_opportunities"][0]
+    assert opp["already_logged"] is True
+    assert opp["logged_qty"] == 412
+    assert opp["pan_check"]["max_safe_qty"] == 0
+
+
+
 
 

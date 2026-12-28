@@ -1610,12 +1610,27 @@ input[type='date'].input {
   .split-panel {
     grid-template-columns: 1fr;
   }
+  .split-col {
+    padding: 16px 18px;
+  }
   .split-col + .split-col {
     border-left: none;
     border-top: 1px solid var(--border);
   }
+  .scoreboard-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 12px 16px;
+  }
   .scoreboard-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+  .scoreboard-cell {
+    padding: 13px 14px;
+  }
+  .scoreboard-val {
+    font-size: 14.5px;
   }
   .scoreboard-cell:nth-child(3) {
     border-left: none;
@@ -1631,4 +1646,134 @@ input[type='date'].input {
     text-align: center;
   }
 }
+
+/* Crisp Mobile & Desktop Opportunity Radar + Buyback Card Hierarchy */
+.radar-strip-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.radar-strip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.radar-strip-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.radar-sep {
+  color: var(--text-dim);
+}
+
+.radar-strip-time {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.opp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.022);
+  border: 1px solid var(--border);
+}
+
+.opp-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.opp-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.opp-meta-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.opp-meta-label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+.opp-meta-val {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.opp-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+@media (max-width: 640px) {
+  .radar-strip {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 13px 15px;
+  }
+  .radar-strip-main {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    width: 100%;
+  }
+  .radar-strip-counts {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .radar-sep {
+    display: none;
+  }
+  .radar-strip-time {
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    width: 100%;
+  }
+  .opp-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 10px;
+  }
+  .opp-card-footer {
+    justify-content: stretch;
+  }
+  .opp-cta-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 42px;
+  }
+  .guide-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
 
