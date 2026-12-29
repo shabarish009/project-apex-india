@@ -650,10 +650,10 @@ def test_87_sebi_4_stage_buyback_lifecycle():
 
 
 def test_88_capital_routing_plan_all_states():
-    """Proves build_capital_routing_plan outputs exact FROM->VIA->TO steps for funding, return, and standby."""
+    """Proves build_capital_routing_plan reconciles unencumbered buckets, emits 2-leg presets, SIP, T+1, and conflict alerts."""
     from src.dual_demat_2d import build_capital_routing_plan
 
-    # 1. Upcoming qualifying buyback requiring Arb MF redemption + UPI to Account 2
+    # 1. Upcoming qualifying buyback requiring Arb MF redemption + UPI to Account 2 (2-leg presets)
     plan_fund = build_capital_routing_plan(
         v5a={},
         active_deals=[],
@@ -672,20 +672,24 @@ def test_88_capital_routing_plan_all_states():
             }
         ],
         free_cash_inr=20_000.0,
+        unsettled_cash_inr=12_500.0,
         arb_mf_inr=125_000.0,
         effective_idle_cash_inr=145_000.0,
         capital_in_transit_inr=0.0,
-        sip_window_active=False,
+        sip_window_active=True,
+        pod2_sip_inr=0.0,
         today_ist=dt.date(2027, 1, 5),
     )
     fund_route = next(r for r in plan_fund["routes"] if r["id"] == "FUND_BUYBACK_TCS")
     assert fund_route["urgency"] == "ACTION_REQUIRED"
     assert fund_route["amount_inr"] == 140_000.0
-    assert fund_route["transfer_preset"]["direction"] == "DEMAT1_TO_BANK"
-    assert any("Redeem ₹120,000" in s["action"] for s in fund_route["steps"])
+    assert [p["direction"] for p in fund_route["transfer_presets"]] == ["DEMAT1_TO_BANK", "BANK_TO_DEMAT2"]
+    assert any("Redeem ₹120,000" in s["action"] and "15:00 IST" in s["action"] for s in fund_route["steps"])
     assert any("Withdraw ₹20,000" in s["action"] for s in fund_route["steps"])
+    assert any(r["id"] == "V5A_UNSETTLED_T1" for r in plan_fund["routes"])
+    assert any(r["id"] == "V5A_POD2_SIP" for r in plan_fund["routes"])
 
-    # 2. Active deal ready to settle -> Sweep back to Account 1
+    # 2. Active deal ready to settle -> Bucket math reconciles exactly (Arb MF - Transit = Unencumbered)
     plan_ret = build_capital_routing_plan(
         v5a={},
         active_deals=[
@@ -704,10 +708,26 @@ def test_88_capital_routing_plan_all_states():
         sip_window_active=False,
         today_ist=dt.date(2027, 1, 18),
     )
+    b = plan_ret["buckets"]
+    assert round(b["account1_arb_mf_inr"] + b["account1_free_cash_inr"], 2) == b["account1_effective_idle_inr"] == 6_541.60
     ret_route = next(r for r in plan_ret["routes"] if r["id"] == "RETURN_BUYBACK_VAML")
     assert ret_route["urgency"] == "ACTION_REQUIRED"
-    assert ret_route["transfer_preset"]["direction"] == "DEMAT2_TO_BANK"
+    assert [p["direction"] for p in ret_route["transfer_presets"]] == ["DEMAT2_TO_BANK", "BANK_TO_DEMAT1"]
     assert any(r["id"] == "V5A_STANDBY" for r in plan_ret["routes"])
+
+    # 3. Over-allocated conflict guard
+    plan_conflict = build_capital_routing_plan(
+        v5a={},
+        active_deals=[],
+        radar_opps=[],
+        free_cash_inr=0.0,
+        arb_mf_inr=100_000.0,
+        effective_idle_cash_inr=0.0,
+        capital_in_transit_inr=140_000.0,
+        capital_overallocated=True,
+        today_ist=dt.date(2027, 1, 18),
+    )
+    assert any(r["id"] == "CONFLICT_OVERALLOCATED" and r["urgency"] == "CRITICAL" for r in plan_conflict["routes"])
 
 
 

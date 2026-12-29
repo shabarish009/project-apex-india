@@ -867,19 +867,6 @@ export const DualDematCockpit: React.FC<Props> = ({
             </div>
           )}
 
-          {/* 2.5 Strategy-by-Strategy Money Flow & Transfer Routing */}
-          {dual.capital_flow && (
-            <CapitalFlowGuide
-              plan={dual.capital_flow}
-              onPrefillTransfer={(preset: CapitalFlowTransferPreset) => {
-                setXferDir(preset.direction);
-                setXferAmt(String(preset.amount_inr));
-                setXferNote(preset.note);
-                setShowTransferForm(true);
-              }}
-            />
-          )}
-
           {/* 3. Unified Hairline-Divided Two-Account Ledger */}
           <section className="split-panel">
             <div className="split-col">
@@ -946,6 +933,20 @@ export const DualDematCockpit: React.FC<Props> = ({
               </div>
             </div>
           </section>
+
+          {/* 3.5 Strategy-by-Strategy Money Flow & Transfer Routing */}
+          {dual.capital_flow && (
+            <CapitalFlowGuide
+              plan={dual.capital_flow}
+              qualifyingIpos={ipoRadar?.qualifying ?? []}
+              onPrefillTransfer={(preset: CapitalFlowTransferPreset) => {
+                setXferDir(preset.direction);
+                setXferAmt(String(preset.amount_inr));
+                setXferNote(preset.note);
+                setShowTransferForm(true);
+              }}
+            />
+          )}
 
           {/* 4. Compact Opportunity Radar Strip (Clean Mobile & Desktop Hierarchy) */}
           <section className={`radar-strip ${radar_opportunities.some((o) => !o.already_logged) || (ipoRadar?.qualifying.length ?? 0) > 0 ? 'has-alert' : ''}`}>
