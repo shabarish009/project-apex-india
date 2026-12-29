@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Calculator, CheckCircle2, RefreshCw } from 'lucide-react';
 import type { ApiState, BlotterEntry, Holding, NavPoint, TrackKey } from '../types';
 import { HeroPerformanceCanvas } from './HeroPerformanceCanvas';
+import { CapitalFlowGuide, type CapitalFlowPlan, type CapitalFlowTransferPreset } from './CapitalFlowGuide';
 
 interface DualBlotterEntry {
   timestamp_utc: string;
@@ -145,6 +146,7 @@ interface DualDematState {
     amount_inr: number;
     note?: string;
   }[];
+  capital_flow?: CapitalFlowPlan;
   radar_opportunities: RadarOpp[];
 }
 
@@ -863,6 +865,19 @@ export const DualDematCockpit: React.FC<Props> = ({
                 </span>
               </div>
             </div>
+          )}
+
+          {/* 2.5 Strategy-by-Strategy Money Flow & Transfer Routing */}
+          {dual.capital_flow && (
+            <CapitalFlowGuide
+              plan={dual.capital_flow}
+              onPrefillTransfer={(preset: CapitalFlowTransferPreset) => {
+                setXferDir(preset.direction);
+                setXferAmt(String(preset.amount_inr));
+                setXferNote(preset.note);
+                setShowTransferForm(true);
+              }}
+            />
           )}
 
           {/* 3. Unified Hairline-Divided Two-Account Ledger */}

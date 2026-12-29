@@ -649,6 +649,67 @@ def test_87_sebi_4_stage_buyback_lifecycle():
     assert s4["can_settle"] is True
 
 
+def test_88_capital_routing_plan_all_states():
+    """Proves build_capital_routing_plan outputs exact FROM->VIA->TO steps for funding, return, and standby."""
+    from src.dual_demat_2d import build_capital_routing_plan
+
+    # 1. Upcoming qualifying buyback requiring Arb MF redemption + UPI to Account 2
+    plan_fund = build_capital_routing_plan(
+        v5a={},
+        active_deals=[],
+        radar_opps=[
+            {
+                "symbol": "TCS",
+                "ex_date": "2027-01-15",
+                "passed_gate": True,
+                "already_logged": False,
+                "pan_check": {
+                    "max_safe_deploy_inr": 140_000.0,
+                    "max_safe_qty": 35,
+                    "t2_redeem_by": "2027-01-09",
+                    "redeem_window_missed": False,
+                },
+            }
+        ],
+        free_cash_inr=20_000.0,
+        arb_mf_inr=125_000.0,
+        effective_idle_cash_inr=145_000.0,
+        capital_in_transit_inr=0.0,
+        sip_window_active=False,
+        today_ist=dt.date(2027, 1, 5),
+    )
+    fund_route = next(r for r in plan_fund["routes"] if r["id"] == "FUND_BUYBACK_TCS")
+    assert fund_route["urgency"] == "ACTION_REQUIRED"
+    assert fund_route["amount_inr"] == 140_000.0
+    assert fund_route["transfer_preset"]["direction"] == "DEMAT1_TO_BANK"
+    assert any("Redeem ₹120,000" in s["action"] for s in fund_route["steps"])
+    assert any("Withdraw ₹20,000" in s["action"] for s in fund_route["steps"])
+
+    # 2. Active deal ready to settle -> Sweep back to Account 1
+    plan_ret = build_capital_routing_plan(
+        v5a={},
+        active_deals=[
+            {
+                "symbol": "VAML",
+                "qty": 412,
+                "deployed_inr": 143_458.40,
+                "lifecycle": {"stage": "READY_TO_SETTLE", "stage_index": 4, "can_settle": True, "est_settlement_date": "2027-01-18"},
+            }
+        ],
+        radar_opps=[],
+        free_cash_inr=0.0,
+        arb_mf_inr=150_000.0,
+        effective_idle_cash_inr=6_541.60,
+        capital_in_transit_inr=143_458.40,
+        sip_window_active=False,
+        today_ist=dt.date(2027, 1, 18),
+    )
+    ret_route = next(r for r in plan_ret["routes"] if r["id"] == "RETURN_BUYBACK_VAML")
+    assert ret_route["urgency"] == "ACTION_REQUIRED"
+    assert ret_route["transfer_preset"]["direction"] == "DEMAT2_TO_BANK"
+    assert any(r["id"] == "V5A_STANDBY" for r in plan_ret["routes"])
+
+
 
 
 

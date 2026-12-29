@@ -809,6 +809,23 @@ def build_dual_demat_state(
             }
         )
 
+    active_deals_enriched = [
+        {**d, "lifecycle": compute_buyback_lifecycle(str(d.get("ex_date") or ""), today_ist)}
+        for d in active_deals
+    ]
+
+    capital_flow = build_capital_routing_plan(
+        v5a=v5a,
+        active_deals=active_deals_enriched,
+        radar_opps=radar_opps,
+        free_cash_inr=round(free_cash, 2),
+        arb_mf_inr=round(arb_mf_val, 2),
+        effective_idle_cash_inr=effective_idle_cash,
+        capital_in_transit_inr=capital_in_transit,
+        sip_window_active=sip_active,
+        today_ist=today_ist,
+    )
+
     return {
         "ok": True,
         "mode": api_state.get("mode", "PAPER_SHADOW_ONLY_ZERO_LIVE_ORDERS"),
@@ -828,6 +845,7 @@ def build_dual_demat_state(
         },
         "pan_tax": pan_tax,
         "cash_transfers": (dual.get("cash_transfers") or [])[-20:],
+        "capital_flow": capital_flow,
         "demat1": {
             "label": "Demat 1 · Zerodha (V5A Core)",
             "nav_inr": round(v5a_nav, 2),
@@ -835,6 +853,8 @@ def build_dual_demat_state(
             "pod1_equity_inr": round(pod1_val, 2),
             "pod2_sip_inr": round(pod2_val, 2),
             "pod4_gold_inr": round(gold_val, 2),
+            "free_cash_inr": round(free_cash, 2),
+            "arb_mf_only_inr": round(arb_mf_val, 2),
             "available_arb_mf_inr": available_arb_pool,
             "available_arb_mf_pct": round((available_arb_pool / v5a_nav) * 100.0, 1) if v5a_nav > 0 else 0.0,
             "sip_window_active": sip_active,
@@ -845,16 +865,224 @@ def build_dual_demat_state(
         "demat2": {
             "label": "Demat 2 · Zero-AMC (Special-Situations Radar)",
             "idle_cash_inr": 0.0,
-            "active_deals": [
-                {**d, "lifecycle": compute_buyback_lifecycle(str(d.get("ex_date") or ""), today_ist)}
-                for d in active_deals
-            ],
+            "active_deals": active_deals_enriched,
             "settled_deals": (dual.get("settled_deals") or [])[:25],
             "total_deals_settled": len(dual.get("settled_deals") or []),
             "blotter_count": len(dual.get("blotter") or []),
             "blotter": list(reversed((dual.get("blotter") or [])[-50:])),
         },
         "radar_opportunities": radar_opps,
+    }
+
+
+def build_capital_routing_plan(
+    *,
+    v5a: dict[str, Any],
+    active_deals: list[dict[str, Any]],
+    radar_opps: list[dict[str, Any]],
+    free_cash_inr: float,
+    arb_mf_inr: float,
+    effective_idle_cash_inr: float,
+    capital_in_transit_inr: float,
+    sip_window_active: bool,
+    today_ist: dt.date | None = None,
+) -> dict[str, Any]:
+    """
+    Build a deterministic, strategy-by-strategy capital routing plan showing:
+      - Where every rupee currently sits (Account 1 Free Cash, Account 1 Arb MF, Account 2 Transit)
+      - Exact FROM -> VIA -> TO transfer routes, rupee amounts, T+N timelines, and app steps
+      - Priority / conflict rule when V5A Core and Buybacks coincide on a ₹3L total-capital account.
+    """
+    today = today_ist or dt.datetime.now(IST).date()
+    routes: list[dict[str, Any]] = []
+
+    # 1. Upcoming Qualifying Buybacks (not yet logged) -> Fund Account 2 from Account 1 idle cash
+    for opp in radar_opps:
+        if opp.get("already_logged") or not opp.get("passed_gate"):
+            continue
+        sym = str(opp.get("symbol") or "").upper()
+        pan = opp.get("pan_check") or {}
+        needed = round(float(pan.get("max_safe_deploy_inr") or 0.0), 2)
+        max_qty = int(pan.get("max_safe_qty") or 0)
+        ex_iso = str(opp.get("ex_date") or "")
+        redeem_by = pan.get("t2_redeem_by")
+        redeem_missed = bool(pan.get("redeem_window_missed", False))
+        if needed <= 0 or max_qty <= 0:
+            continue
+
+        from_free = round(min(free_cash_inr, needed), 2)
+        from_arb = round(max(0.0, needed - from_free), 2)
+        steps: list[dict[str, str]] = []
+        if from_arb > 0:
+            steps.append({
+                "where": "Zerodha Coin",
+                "action": f"Redeem ₹{from_arb:,.0f} from Arbitrage MF" + (f" by {redeem_by}" if redeem_by else ""),
+                "eta": "T+2 to Bank",
+            })
+        if from_free > 0:
+            steps.append({
+                "where": "Zerodha Console",
+                "action": f"Withdraw ₹{from_free:,.0f} free cash to Bank",
+                "eta": "T+1 to Bank",
+            })
+        steps.append({
+            "where": "Bank → Account 2",
+            "action": f"Transfer ₹{needed:,.0f} via UPI / IMPS to Account 2",
+            "eta": "Instant (₹0 fee)",
+        })
+        steps.append({
+            "where": "Account 2 Broker",
+            "action": f"Buy {max_qty} sh of {sym} before 15:30 IST (Ex-Date {ex_iso})",
+            "eta": "Before Ex-Date",
+        })
+
+        routes.append({
+            "id": f"FUND_BUYBACK_{sym}",
+            "strategy": f"SEBI Buyback · {sym}",
+            "urgency": "WARNING" if redeem_missed else "ACTION_REQUIRED",
+            "status_label": "Tight T+2 Window" if redeem_missed else "Fund Account 2",
+            "amount_inr": needed,
+            "source": "Zerodha Arb MF + Cash" if (from_arb > 0 and from_free > 0) else ("Zerodha Arb MF" if from_arb > 0 else "Zerodha Free Cash"),
+            "via": "Linked Bank (UPI)",
+            "destination": f"Account 2 ({sym})",
+            "timeline": "T+2 (Arb MF) + Instant UPI" if from_arb > 0 else "T+1 (Console) + Instant UPI",
+            "transfer_preset": {
+                "direction": "DEMAT1_TO_BANK",
+                "amount_inr": needed,
+                "note": f"Fund {sym} buyback ({max_qty} sh)",
+            },
+            "steps": steps,
+        })
+
+    # 2. Active Buyback Deals -> Return cash to Account 1 when Ready, or show In-Transit schedule
+    for d in active_deals:
+        sym = str(d.get("symbol") or "").upper()
+        deployed = round(float(d.get("deployed_inr") or 0.0), 2)
+        qty = int(d.get("qty") or 0)
+        lc = d.get("lifecycle") or {}
+        stage = str(lc.get("stage") or "HOLD_FOR_RECORD_DATE")
+        can_settle = bool(lc.get("can_settle", False))
+        est_settle = lc.get("est_settlement_date") or "TBD"
+
+        if can_settle:
+            routes.append({
+                "id": f"RETURN_BUYBACK_{sym}",
+                "strategy": f"Buyback Return · {sym}",
+                "urgency": "ACTION_REQUIRED",
+                "status_label": "Sweep Back to Account 1",
+                "amount_inr": deployed,
+                "source": f"Account 2 ({sym} Payout + Sale)",
+                "via": "Linked Bank (UPI)",
+                "destination": "Zerodha Arb MF (V5A Core)",
+                "timeline": "T+1 (Broker) + Instant UPI + T+1 (Coin)",
+                "transfer_preset": {
+                    "direction": "DEMAT2_TO_BANK",
+                    "amount_inr": deployed,
+                    "note": f"Return {sym} buyback proceeds to Account 1",
+                },
+                "steps": [
+                    {"where": "Account 2 Broker", "action": f"Sell 100% of unaccepted {sym} shares at 09:15 IST open", "eta": "T+1 cash"},
+                    {"where": "Account 2 → Bank", "action": "Withdraw sale proceeds (RTA accepted payout arrives directly in Bank)", "eta": "T+1 to Bank"},
+                    {"where": "Bank → Zerodha", "action": "Add full proceeds to Zerodha via UPI", "eta": "Instant"},
+                    {"where": "Zerodha Coin", "action": "Park returned cash back into Arbitrage MF (6.85% p.a.) & tap Settle", "eta": "T+1 NAV"},
+                ],
+            })
+        else:
+            routes.append({
+                "id": f"TRANSIT_BUYBACK_{sym}",
+                "strategy": f"Buyback In Transit · {sym}",
+                "urgency": "IN_TRANSIT",
+                "status_label": f"Stage {lc.get('stage_index', 1)}/4 · Est. Return {est_settle}",
+                "amount_inr": deployed,
+                "source": f"Account 2 ({qty} sh {sym})",
+                "via": "SEBI RTA Escrow",
+                "destination": "Account 1 (Auto-Return)",
+                "timeline": f"Est. Settlement ~{est_settle}",
+                "transfer_preset": None,
+                "steps": [
+                    {"where": "Current Action", "action": str(lc.get("next_action") or "Hold for SEBI timeline."), "eta": f"Stage {lc.get('stage_index', 1)}/4"},
+                    {"where": "Conflict Guard", "action": f"If V5A Core needs cash now, use remaining ₹{effective_idle_cash_inr:,.0f} in Zerodha Arb MF first — do not sell {sym} early.", "eta": "Protected"},
+                ],
+            })
+
+    # 3. V5A Core (Account 1) -> Pending orders or idle cash sweep
+    pending_orders = v5a.get("pending_orders") or []
+    pending_buy_inr = round(
+        sum(float(o.get("notional_inr") or o.get("amount_inr") or 0.0) for o in pending_orders if str(o.get("side", "")).upper() == "BUY"),
+        2,
+    )
+    if pending_buy_inr > 0:
+        shortfall = round(max(0.0, pending_buy_inr - free_cash_inr), 2)
+        v5a_steps = []
+        if shortfall > 0:
+            v5a_steps.append({
+                "where": "Zerodha Coin",
+                "action": f"Redeem ₹{shortfall:,.0f} from Arbitrage MF to cover V5A Core buy orders",
+                "eta": "T+2 to Bank → UPI to Zerodha",
+            })
+        v5a_steps.append({
+            "where": "Zerodha Kite",
+            "action": f"Execute {len(pending_orders)} queued V5A Core order(s) totaling ₹{pending_buy_inr:,.0f}",
+            "eta": "Next 09:15 IST open",
+        })
+        routes.append({
+            "id": "FUND_V5A_PENDING",
+            "strategy": "V5A Core · Rebalance",
+            "urgency": "ACTION_REQUIRED",
+            "status_label": "Redeem Arb MF" if shortfall > 0 else "Ready in Zerodha",
+            "amount_inr": pending_buy_inr,
+            "source": "Zerodha Arb MF" if shortfall > 0 else "Zerodha Free Cash",
+            "via": "Bank → Kite (UPI)" if shortfall > 0 else "Direct (In Zerodha)",
+            "destination": "V5A Core Equities",
+            "timeline": "T+2" if shortfall > 0 else "Instant (T+0)",
+            "transfer_preset": None,
+            "steps": v5a_steps,
+        })
+    elif free_cash_inr >= 5_000.0:
+        routes.append({
+            "id": "SWEEP_V5A_IDLE",
+            "strategy": "V5A Core · Cash Sweep",
+            "urgency": "OPTIMIZE",
+            "status_label": "Park Idle Cash (6.85%)",
+            "amount_inr": free_cash_inr,
+            "source": "Zerodha Free Cash",
+            "via": "Zerodha Coin",
+            "destination": "Arbitrage MF Sleeve",
+            "timeline": "T+1 NAV (₹0 lock-in)",
+            "transfer_preset": None,
+            "steps": [
+                {"where": "Zerodha Coin", "action": f"Invest ₹{free_cash_inr:,.0f} idle cash into Arbitrage MF (6.85% p.a., taxed as equity)", "eta": "T+1 NAV"},
+                {"where": "Why", "action": "Earns ~6.85% p.a. while staying ready for V5A Core rebalances or future SEBI Buybacks.", "eta": "Continuous"},
+            ],
+        })
+    else:
+        routes.append({
+            "id": "V5A_STANDBY",
+            "strategy": "V5A Core · Standby",
+            "urgency": "STANDBY",
+            "status_label": "No Transfer Needed Today",
+            "amount_inr": effective_idle_cash_inr,
+            "source": "Zerodha Arb MF",
+            "via": "Parked (6.85% p.a.)",
+            "destination": "Ready for V5A / Buybacks",
+            "timeline": "T+2 on demand",
+            "transfer_preset": None,
+            "steps": [
+                {"where": "Account 1 (Zerodha)", "action": f"₹{effective_idle_cash_inr:,.0f} unencumbered cash is parked in Arbitrage MF earning ~6.85% p.a.", "eta": "Active"},
+                {"where": "Next Trigger", "action": "No manual movement needed until a V5A rebalance, Monthly SIP window, or new SEBI Buyback fires.", "eta": "Auto-monitored"},
+            ],
+        })
+
+    return {
+        "as_of_date": today.isoformat(),
+        "priority_rule": "Priority 1: V5A Core (Equities + SIP) → Priority 2: SEBI Buybacks (Idle Cash Only) → Priority 3: Arbitrage MF Sweep",
+        "buckets": {
+            "account1_free_cash_inr": round(free_cash_inr, 2),
+            "account1_arb_mf_inr": round(arb_mf_inr, 2),
+            "account1_effective_idle_inr": round(effective_idle_cash_inr, 2),
+            "account2_in_transit_inr": round(capital_in_transit_inr, 2),
+        },
+        "routes": routes,
     }
 
 
